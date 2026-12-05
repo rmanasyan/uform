@@ -8,8 +8,8 @@ defmodule Uform.Planning.ReplannerTest do
     %Step{
       key: key,
       name: key,
-      from: 0,
-      to: 1,
+      from: opts[:from] || 0,
+      to: opts[:to] || 1,
       minutes: minutes,
       importance: :core,
       status: opts[:status] || :pending
@@ -28,8 +28,8 @@ defmodule Uform.Planning.ReplannerTest do
   test "detects added and removed" do
     d = Replanner.diff(steps(~w(a b c)), [step("a"), step("d", 100), step("e", 30)], nil, nil)
 
-    assert d.added == ["d", "e"]
-    assert d.removed == ["b", "c"]
+    assert d.added == [{"d", 1}, {"e", 1}]
+    assert d.removed == [{"b", 1}, {"c", 1}]
     assert d.moved == []
     assert d.delta_minutes == 130 - 120
     assert d.delta_finish_days == nil
@@ -49,15 +49,34 @@ defmodule Uform.Planning.ReplannerTest do
 
   test "one moved step is reported alone" do
     d = Replanner.diff(steps(~w(a b c)), steps(~w(b c a)), nil, nil)
-    assert d.moved == ["a"]
+    assert d.moved == [{"a", 1}]
     assert d.added == [] and d.removed == []
   end
 
   test "added and removed steps do not count as moves" do
     d = Replanner.diff(steps(~w(a x b c)), steps(~w(a b y c)), nil, nil)
     assert d.moved == []
-    assert d.added == ["y"]
-    assert d.removed == ["x"]
+    assert d.added == [{"y", 1}]
+    assert d.removed == [{"x", 1}]
+  end
+
+  test "a raised goal is an added step even when its key is already done" do
+    elixir_done = step("elixir", 600, to: 3, status: :done)
+    old = [elixir_done, step("phoenix", 300, to: 3)]
+    new = [elixir_done, step("elixir", 900, from: 3, to: 4), step("phoenix", 300, to: 3)]
+
+    d = Replanner.diff(old, new, nil, nil)
+
+    assert d.added == [{"elixir", 4}]
+    assert d.removed == []
+    assert d.moved == []
+    assert d.delta_minutes == 900
+  end
+
+  test "a step whose starting level or estimate changed is the same step" do
+    d = Replanner.diff([step("sql", 480, to: 2)], [step("sql", 300, from: 1, to: 2)], nil, nil)
+
+    assert %Diff{added: [], removed: [], moved: [], delta_minutes: -180} = d
   end
 
   test "rebase keeps done steps first and renumbers" do
@@ -70,6 +89,33 @@ defmodule Uform.Planning.ReplannerTest do
     assert Enum.map(rebased.steps, & &1.position) == [1, 2, 3, 4]
     assert Enum.map(rebased.steps, & &1.status) == [:done, :done, :pending, :pending]
     assert rebased.total_minutes == 120
+  end
+
+  test "rebase keeps a step that raises a done skill to a higher level" do
+    done = [step("elixir", 600, to: 3, status: :done)]
+    raised = [step("elixir", 900, from: 3, to: 4), step("phoenix", 300, to: 3)]
+
+    rebased = Replanner.rebase(done, %Plan{steps: raised, skipped: [], total_minutes: 1200})
+
+    assert Enum.map(rebased.steps, &Step.id/1) == [{"elixir", 3}, {"elixir", 4}, {"phoenix", 3}]
+    assert Enum.map(rebased.steps, & &1.status) == [:done, :pending, :pending]
+    assert Enum.map(rebased.steps, & &1.position) == [1, 2, 3]
+    assert rebased.total_minutes == 1200
+  end
+
+  test "rebase drops only the steps a done step already covers" do
+    # Given out of order on purpose: the highest done level for a key wins.
+    done = [
+      step("elixir", 300, from: 2, to: 3, status: :done),
+      step("elixir", 600, to: 2, status: :done)
+    ]
+
+    stale = [step("elixir", 400, from: 1, to: 3), step("ecto", 500, to: 3)]
+
+    rebased = Replanner.rebase(done, %Plan{steps: stale, skipped: [], total_minutes: 900})
+
+    assert Enum.map(rebased.steps, &Step.id/1) == [{"elixir", 3}, {"elixir", 2}, {"ecto", 3}]
+    assert rebased.total_minutes == 500
   end
 
   property "diffing a plan against itself is empty" do
@@ -98,7 +144,7 @@ defmodule Uform.Planning.ReplannerTest do
         )
 
       assert d.added == [] and d.removed == []
-      assert Enum.all?(d.moved, &(&1 in Enum.map(keys, fn k -> "k#{k}" end)))
+      assert Enum.all?(d.moved, &(&1 in Enum.map(keys, fn k -> {"k#{k}", 1} end)))
       # the unmoved remainder keeps its relative order, so at most n-1 move for n > 0
       assert length(d.moved) <= max(length(keys) - 1, 0)
     end

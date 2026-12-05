@@ -37,4 +37,24 @@ defmodule Uform.Planning.Step do
           status: :pending | :done | :skipped,
           position: pos_integer() | nil
         }
+
+  @typedoc "A step's identity: its skill key and target level."
+  @type id :: {String.t(), 1..4}
+
+  @doc """
+  The step's identity, `{key, to}`.
+
+  A fresh plan holds at most one step per key, but after
+  `Uform.Planning.Replanner.rebase/2` a done step and the pending step that
+  raises the same skill further share a key, so steps are told apart by key
+  and target level. A step whose starting level or estimate changed keeps
+  its identity.
+
+      iex> step = %Uform.Planning.Step{key: "elixir", name: "Elixir", from: 3, to: 4,
+      ...>   minutes: 900, importance: :core}
+      iex> Uform.Planning.Step.id(step)
+      {"elixir", 4}
+  """
+  @spec id(t()) :: id()
+  def id(%__MODULE__{key: key, to: to}), do: {key, to}
 end
