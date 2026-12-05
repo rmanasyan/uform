@@ -17,7 +17,10 @@ defmodule Uform.Planning.GapAnalysis do
         }
 
   @doc """
-  Analyzes `targets` against `levels`. Excluded skills are never required; when
+  Analyzes `targets` against `levels`. Prerequisites are expanded only from
+  requirements that are gaps (current < target): a skill the learner already
+  has at the required level satisfies its own prerequisites, so it appears in
+  `met` but pulls nothing in. Excluded skills are never required; when
   they are prerequisites they are reported in `assumed` instead.
   """
   @spec analyze(Graph.t(), %{key() => 0..4}, [Target.t()], MapSet.t(key())) :: t()
@@ -27,7 +30,7 @@ defmodule Uform.Planning.GapAnalysis do
           not MapSet.member?(excluded, t.key),
           do: {t.key, t.level, t.importance, :goal}
 
-    {required, assumed} = propagate(seeds, graph, excluded, %{}, %{})
+    {required, assumed} = propagate(seeds, graph, levels, excluded, %{}, %{})
 
     reqs =
       required
@@ -59,21 +62,31 @@ defmodule Uform.Planning.GapAnalysis do
 
   # Worklist over {key, level, importance, reason}. A key is re-expanded only
   # when its level or importance rises, so cycles still terminate.
-  defp propagate([], _graph, _excluded, required, assumed), do: {required, assumed}
+  defp propagate([], _graph, _levels, _excluded, required, assumed), do: {required, assumed}
 
-  defp propagate([{key, level, importance, reason} | rest], graph, excluded, required, assumed) do
+  defp propagate(
+         [{key, level, importance, reason} | rest],
+         graph,
+         levels,
+         excluded,
+         required,
+         assumed
+       ) do
     {old_level, old_imp, reasons} = Map.get(required, key, {0, :recommended, []})
     new_level = max(old_level, level)
     new_imp = if :core in [old_imp, importance], do: :core, else: :recommended
     new_reasons = if reason in reasons, do: reasons, else: [reason | reasons]
     required = Map.put(required, key, {new_level, new_imp, new_reasons})
 
-    if {new_level, new_imp} == {old_level, old_imp} and old_level > 0 do
-      propagate(rest, graph, excluded, required, assumed)
+    unchanged? = {new_level, new_imp} == {old_level, old_imp} and old_level > 0
+    met? = Map.get(levels, key, 0) >= new_level
+
+    if unchanged? or met? do
+      propagate(rest, graph, levels, excluded, required, assumed)
     else
       {work, assumed} = expand(graph, key, new_imp, excluded, assumed)
 
-      propagate(Enum.reverse(work) ++ rest, graph, excluded, required, assumed)
+      propagate(Enum.reverse(work) ++ rest, graph, levels, excluded, required, assumed)
     end
   end
 

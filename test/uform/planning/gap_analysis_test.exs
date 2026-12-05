@@ -54,7 +54,15 @@ defmodule Uform.Planning.GapAnalysisTest do
   test "skills at or above target are met" do
     res = analyze(%{"g" => 3, "p" => 2, "r" => 1}, [%Target{key: "g", level: 3}])
     assert res.gaps == []
-    assert Enum.map(res.met, & &1.key) == ["g", "p", "r"]
+    assert Enum.map(res.met, & &1.key) == ["g"]
+  end
+
+  test "prerequisites of already-met skills are not required" do
+    g = Graph.from_parts([skill("a"), skill("b")], [pre("b", "a", 3)], [])
+    res = GapAnalysis.analyze(g, %{"b" => 3}, [%Target{key: "b", level: 2}], MapSet.new())
+    assert Enum.map(res.met, & &1.key) == ["b"]
+    assert res.gaps == []
+    assert res.assumed == []
   end
 
   test "excluded prerequisite is assumed, not a gap" do
@@ -96,5 +104,6 @@ defmodule Uform.Planning.GapAnalysisTest do
     assert %Requirement{current: 1, target: 2} = sql
     assert {:prerequisite_of, "postgresql"} in sql.reasons
     assert {:prerequisite_of, "ecto"} in sql.reasons
+    refute Enum.any?(res.gaps ++ res.met, &(&1.key == "api"))
   end
 end
