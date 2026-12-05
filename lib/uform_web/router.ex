@@ -63,7 +63,7 @@ defmodule UformWeb.Router do
       live "/today", TodayLive, :index
       live "/path", PathLive, :index
       live "/gaps", GapsLive, :index
-      live "/progress", ShellLive, :progress
+      live "/progress", ProgressLive, :index
       live "/profile", ProfileLive, :edit
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
