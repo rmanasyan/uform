@@ -44,7 +44,8 @@ defmodule UformWeb.PageControllerTest do
 
       liveview = step.("liveview")
       lead = text.("hero-step-liveview")
-      assert lead =~ Format.duration(liveview.base_minutes)
+      # a reading keeps one decimal, so the struck 11 h baseline reads "11.0 h"
+      assert lead =~ "#{hours(liveview.base_minutes)} h"
       assert lead =~ "#{Format.discount(liveview.discount)} from React.js"
 
       assert text.("hero-step-phoenix") =~
@@ -56,6 +57,13 @@ defmodule UformWeb.PageControllerTest do
 
       total = steps |> Enum.reject(&(&1.status == :skipped)) |> Enum.sum_by(& &1.est_minutes)
       assert text.("hero-path") =~ Format.duration(total)
+    end
+
+    test "names the steps it leaves out between the ones it shows", %{conn: conn} do
+      doc = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+      rows = doc |> LazyHTML.query("#hero-path ol > li") |> Enum.map(&squish(LazyHTML.text(&1)))
+
+      assert [_elixir, "ExUnit and OTP", _phoenix, "Ecto", _liveview] = rows
     end
 
     test "offers the demo and sign-up to a visitor", %{conn: conn} do
@@ -79,6 +87,79 @@ defmodule UformWeb.PageControllerTest do
       assert doc |> LazyHTML.query("#demo-form") |> Enum.count() == 0
     end
   end
+
+  describe "the panels" do
+    test "show the demo plan's savings, goal, week and a real replan", %{conn: conn} do
+      today = Date.utc_today()
+      {:ok, outcome} = Demo.plan(today)
+      {:ok, dropped} = Demo.plan(today, ["docker"])
+      {:ok, steady} = outcome.paces.steady
+      {:ok, steady_dropped} = dropped.paces.steady
+
+      doc = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+      text = fn sel -> doc |> LazyHTML.query(sel) |> LazyHTML.text() |> squish() end
+
+      ids = doc |> LazyHTML.query("#how [id^=bento-transfer-]") |> LazyHTML.attribute("id")
+
+      assert ids ==
+               ~w(bento-transfer-liveview bento-transfer-exunit bento-transfer-phoenix bento-transfer-ecto)
+
+      assert text.("#bento-transfer-exunit") =~ "−34% from Jest"
+
+      assert text.("#bento-goal") =~ "Elixir Backend Developer"
+      assert text.("#bento-goal") =~ "React.js expert"
+
+      assert text.("#bento-week") =~ "3 sessions of 20 min a day"
+      assert text.("#bento-week") =~ "Finish " <> Format.date(steady.finish_on, today)
+
+      days = Date.diff(steady_dropped.finish_on, steady.finish_on)
+      assert text.("#bento-change") =~ "Alex drops Docker"
+      assert text.("#bento-diff") =~ Format.days_shift(days)
+      assert text.("#bento-diff") =~ "Docker to working"
+    end
+  end
+
+  describe "the close" do
+    test "ends a visitor's page on the demo", %{conn: conn} do
+      doc = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
+
+      assert doc
+             |> LazyHTML.query(
+               ~s(#close form#close-demo-form[action="/demo"] input[data-local-date])
+             )
+             |> Enum.count() == 1
+
+      assert doc |> LazyHTML.query("#close #close-try-demo") |> Enum.count() == 1
+    end
+
+    test "sends a signed-in visitor to today's session", %{conn: conn} do
+      conn = conn |> log_in_user(AccountsFixtures.user_fixture()) |> get(~p"/")
+      doc = conn |> html_response(200) |> LazyHTML.from_document()
+
+      assert doc |> LazyHTML.query(~s(#close a#close-continue[href="/today"])) |> Enum.count() ==
+               1
+
+      assert doc |> LazyHTML.query("#close-demo-form") |> Enum.count() == 0
+    end
+
+    test "keeps tab-bar room only for a signed-in visitor", %{conn: conn} do
+      classes = fn conn ->
+        conn
+        |> get(~p"/")
+        |> html_response(200)
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("main#main")
+        |> LazyHTML.attribute("class")
+        |> hd()
+        |> String.split()
+      end
+
+      refute "pb-28" in classes.(conn)
+      assert "pb-28" in classes.(log_in_user(conn, AccountsFixtures.user_fixture()))
+    end
+  end
+
+  defp hours(minutes), do: :erlang.float_to_binary(round(minutes / 6) / 10, decimals: 1)
 
   defp squish(text), do: text |> String.split() |> Enum.join(" ")
 end

@@ -125,7 +125,11 @@ defmodule UformWeb.Layouts do
 
     <main
       id="main"
-      class={["mx-auto px-4 pt-6 pb-28 sm:px-6 sm:pt-10 shell:pb-16", @column]}
+      class={[
+        "mx-auto px-4 pt-6 sm:px-6 sm:pt-10",
+        if(@user, do: "pb-28 shell:pb-16", else: "pb-16"),
+        @column
+      ]}
     >
       <%= if @held? do %>
         <div class="max-w-xl">{render_slot(@inner_block)}</div>

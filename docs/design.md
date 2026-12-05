@@ -74,6 +74,7 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 **Type:**
 - `font-sans` and `font-display` are both Host Grotesk; `font-mono` is Atkinson Hyperlegible Mono. All three are self-hosted, latin subset, SIL OFL; the licences sit beside them in `priv/static/fonts/`.
 - `tracking-display` (−0.03em) is for heads; `tracking-wordmark` (−0.02em) is the wordmark's only.
+- `tracking-point` (−0.2em) closes the mono's decimal point, which the face sets in a full cell ("6 . 4"). A reading puts its last whole digit and the point in it, and sets the space before its unit in the body face, so "6.4 h" reads as one figure; the text stays "6.4 h". The landing page's `reading/1` does this; `UformWeb.Format` keeps the plain space, which the app's tests and copy rely on.
 - The scale runs at a ratio of 1.2: `text-xs` 12, `sm` 14, `base` 16, `lg` 19, `xl` 23, `2xl` 28, `3xl` 33.
 - App screens stop at `3xl`. `text-4xl` (section, fluid to 56) and `text-5xl` (display, fluid to 84) are the landing page's only.
 

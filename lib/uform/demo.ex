@@ -52,11 +52,14 @@ defmodule Uform.Demo do
   @doc """
   Alex's plan from the pure planner (`Uform.Planning.build/1`) as of
   `today`: the steps, order and estimates `seed/2` stores, before any
-  progress, with no database. The landing page draws its hero from it, so
-  the hero can't drift from the demo.
+  progress, with no database. The landing page draws its hero and panels
+  from it, so they can't drift from the demo.
+
+  `excluded` drops goal skills by key, as removing a skill on the Gaps
+  screen does: the page shows what dropping one would change.
   """
-  @spec plan(Date.t()) :: {:ok, Outcome.t()} | {:error, {:cycle, [String.t()]}}
-  def plan(%Date{} = today) do
+  @spec plan(Date.t(), [String.t()]) :: {:ok, Outcome.t()} | {:error, {:cycle, [String.t()]}}
+  def plan(%Date{} = today, excluded \\ []) when is_list(excluded) do
     alex = Personas.alex()
     catalog = Catalog.dev()
     {:ok, template} = Catalog.goal_template(catalog, alex.goal_template)
@@ -67,7 +70,8 @@ defmodule Uform.Demo do
       experience_years: alex.experience_years,
       targets: template.targets,
       availability: alex.availability,
-      from: today
+      from: today,
+      excluded: MapSet.new(excluded)
     })
   end
 

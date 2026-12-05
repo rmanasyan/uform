@@ -11,13 +11,11 @@
   >
     <div class="min-w-0">
       <h1 id="hero-title" class="text-5xl text-ink">
-        <span class="whitespace-nowrap">Learn your</span>
-        <span class="whitespace-nowrap">next stack,</span>
-        <span class="whitespace-nowrap">20 minutes</span>
-        <span class="whitespace-nowrap">at a time.</span>
+        <span class="whitespace-nowrap">Skip what</span>
+        <span class="whitespace-nowrap">carries over.</span>
       </h1>
       <p class="mt-6 max-w-sm text-lg text-ink-muted text-pretty">
-        uform skips what carries over and orders the rest, prerequisites first.
+        uform plans the rest of your next stack in 20-minute sessions.
       </p>
       <div class="mt-8 flex flex-wrap items-center gap-3">
         <%= if @current_scope && @current_scope.user do %>
@@ -27,9 +25,7 @@
         <% else %>
           <.form for={%{}} id="demo-form" action={~p"/demo"} method="post">
             <input type="hidden" name="today" value="" data-local-date />
-            <.button id="try-demo" type="submit" variant="primary" size="lg">
-              <.icon name="hero-play-mini" class="size-5" /> Try the demo
-            </.button>
+            <.button id="try-demo" type="submit" variant="primary" size="lg">Try the demo</.button>
           </.form>
           <.button id="hero-sign-up" size="lg" navigate={~p"/users/register"}>Sign up</.button>
         <% end %>
@@ -44,8 +40,9 @@
     </div>
 
     <%!-- The product, live: three steps of the demo plan in the planner's
-         order, the last opened to its transfer reading, and a skipped step
-         with the planner's reason. One surface, cut by hairlines. --%>
+         order (the steps between them named), the last opened to its
+         transfer reading, and a skipped step with the planner's reason.
+         One surface, cut by hairlines. --%>
     <figure
       id="hero-path"
       data-slot="hero"
@@ -54,95 +51,243 @@
     >
       <figcaption class="flex items-baseline justify-between gap-4 border-b border-line px-5 py-3">
         <h2 class="text-sm font-medium tracking-normal text-ink">Alex's path</h2>
-        <p class="text-sm text-ink-muted" phx-no-format><span class="font-mono tabular-nums text-ink">{Format.duration(@hero.total_minutes)}</span> in <span class="font-mono tabular-nums">{@hero.step_count}</span> steps</p>
+        <p class="text-sm text-ink-muted">
+          <.reading minutes={@page.hero.total_minutes} class="text-ink" /> in
+          <span class="font-mono tabular-nums">{@page.hero.step_count}</span>
+          steps
+        </p>
       </figcaption>
 
       <ol class="divide-y divide-line">
-        <li :for={step <- @hero.steps} id={"hero-step-#{step.key}"} class="px-5 py-3.5">
-          <div class="flex items-start gap-3">
-            <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-chip border border-line-strong font-mono text-sm tabular-nums text-ink-muted">
-              {step.position}
-            </span>
-            <%= if step.key == @hero.lead do %>
-              <div class="min-w-0 flex-1 pb-1.5">
-                <h3 class="text-lg text-ink">{step.name}</h3>
-                <p :if={needs(step, @hero.names)} class="text-sm text-ink-muted">
-                  {needs(step, @hero.names)}
-                </p>
-                <%!-- The transfer reading: the estimate at display size, the
-                     struck baseline above it, and what took the time off. --%>
-                <p class="mt-5 flex flex-col-reverse font-mono tabular-nums">
-                  <span class="text-ink" phx-no-format><span class="text-5xl tracking-tighter">{value(step.minutes)}</span><span class="text-2xl text-ink-muted"> {unit(step.minutes)}</span></span>
-                  <span class="text-xl text-ink-faint">
-                    <span class="sr-only">instead of</span>
-                    <span class="line-through decoration-ink-faint" phx-no-format>{Format.duration(step.base_minutes)}</span>
-                  </span>
-                </p>
-                <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                  <span :if={step.transfer_from} phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@hero.names, step.transfer_from)}</span></span>
-                  <span :if={experience(step)} class="text-ink-muted" phx-no-format><span class="font-mono tabular-nums">{experience(step)}</span> for experience</span>
-                </p>
-                <.estimate_bar
-                  minutes={step.minutes}
-                  base_minutes={step.base_minutes}
-                  discount={step.discount}
-                  show_label={false}
-                  class="mt-4"
-                />
-              </div>
-            <% else %>
-              <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
-                <h3 class="text-lg text-ink">{step.name}</h3>
-                <p class="text-right font-mono text-sm tabular-nums text-ink">
-                  {Format.duration(step.minutes)}
-                </p>
-                <p :if={needs(step, @hero.names)} class="text-sm text-ink-muted">
-                  {needs(step, @hero.names)}
-                </p>
-                <p :if={step.transfer_from} class="col-start-2 text-right text-sm" phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@hero.names, step.transfer_from)}</span></p>
-              </div>
-            <% end %>
-          </div>
-        </li>
+        <%= for row <- @page.hero.rows do %>
+          <%= case row do %>
+            <% {:gap, steps} -> %>
+              <li class="flex items-center gap-3 px-5 py-2 text-sm text-ink-faint">
+                <span class="flex w-7 shrink-0 justify-center" aria-hidden="true">
+                  <.icon name="hero-ellipsis-vertical-mini" class="size-4" />
+                </span>
+                <span>{PlanText.join(Enum.map(steps, & &1.name))}</span>
+              </li>
+            <% {:step, step} -> %>
+              <li id={"hero-step-#{step.key}"} class="flex items-start gap-3 px-5 py-3.5">
+                <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-chip border border-line-strong font-mono text-sm tabular-nums text-ink-muted">
+                  {step.position}
+                </span>
+                <%= if step.key == @page.hero.lead do %>
+                  <div class="min-w-0 flex-1 pb-1">
+                    <h3 class="text-lg text-ink">{step.name}</h3>
+                    <p :if={needs(step, @page.names)} class="text-sm text-ink-muted">
+                      {needs(step, @page.names)}
+                    </p>
+                    <%!-- The transfer reading: the estimate at display size,
+                         the struck baseline above it, and what took the time
+                         off beneath. Read aloud: "6.4 h instead of 11.0 h". --%>
+                    <p class="mt-4 flex flex-col-reverse">
+                      <.reading
+                        minutes={step.minutes}
+                        class="text-5xl tracking-tighter text-ink"
+                        unit_class="text-2xl tracking-normal text-ink-muted"
+                      />
+                      <span class="text-xl text-ink-faint">
+                        <span class="sr-only">instead of</span>
+                        <.reading
+                          minutes={step.base_minutes}
+                          class="line-through decoration-ink-faint"
+                        />
+                      </span>
+                    </p>
+                    <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                      <span :if={step.transfer_from} phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@page.names, step.transfer_from)}</span></span>
+                      <span :if={experience(step)} class="text-ink-muted" phx-no-format><span class="font-mono tabular-nums">{experience(step)}</span> for experience</span>
+                    </p>
+                    <.estimate_bar
+                      minutes={step.minutes}
+                      base_minutes={step.base_minutes}
+                      discount={step.discount}
+                      show_label={false}
+                      class="mt-4"
+                    />
+                  </div>
+                <% else %>
+                  <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
+                    <h3 class="text-lg text-ink">{step.name}</h3>
+                    <p class="text-right text-sm">
+                      <.reading minutes={step.minutes} class="text-ink" />
+                    </p>
+                    <p :if={needs(step, @page.names)} class="text-sm text-ink-muted">
+                      {needs(step, @page.names)}
+                    </p>
+                    <p
+                      :if={step.transfer_from}
+                      class="col-start-2 text-right text-sm"
+                      phx-no-format
+                    ><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@page.names, step.transfer_from)}</span></p>
+                  </div>
+                <% end %>
+              </li>
+          <% end %>
+        <% end %>
       </ol>
 
-      <.step_card
-        :if={@hero.skipped}
+      <div
+        :if={@page.hero.skipped}
         id="hero-step-fp"
-        frame={false}
-        state={:skipped}
-        name={@hero.skipped.name}
-        from={@hero.skipped.from}
-        to={@hero.skipped.to}
-        minutes={@hero.skipped.minutes}
-        base_minutes={@hero.skipped.base_minutes}
-        skip_reason={PlanText.skipped_reason(@hero.skipped, @hero.names)}
-        class="border-t border-line px-5 py-4"
-      />
+        class="flex items-start gap-3 border-t border-line px-5 py-4"
+      >
+        <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-chip border border-dashed border-line-strong text-ink-faint">
+          <.icon name="hero-forward-mini" class="size-4" />
+          <span class="sr-only">Skipped</span>
+        </span>
+        <div class="min-w-0 flex-1">
+          <h3 class="text-lg text-ink-muted">{@page.hero.skipped.name}</h3>
+          <%= if @page.hero.skipped.transfer_from && @page.hero.skipped.discount > 0 do %>
+            <p class="text-sm text-ink-muted" phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(@page.hero.skipped.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@page.names, @page.hero.skipped.transfer_from)}</span> leaves under {skip_below()}.</p>
+          <% else %>
+            <p class="text-sm text-ink-muted">
+              {PlanText.skipped_reason(@page.hero.skipped, @page.names)}
+            </p>
+          <% end %>
+        </div>
+      </div>
     </figure>
   </section>
 
-  <section class="grid gap-8 border-t border-line pt-10 sm:grid-cols-3">
-    <div>
-      <.icon name="hero-bolt" class="size-6 text-sun-soft-ink" />
-      <h2 class="mt-2 font-display text-lg font-semibold text-ink">Skip what you know</h2>
-      <p class="mt-1 text-sm text-ink-muted text-pretty">
-        Years of React shorten LiveView. Every saving shows where it comes from.
-      </p>
+  <%!-- Bento: four panels cut from one surface, the transfers the lead.
+       Each holds the product's own reading of the demo plan. --%>
+  <section id="how" aria-labelledby="how-title" class="pt-6 pb-24 shell:pt-4 shell:pb-36">
+    <h2 id="how-title" class="max-w-3xl text-4xl text-ink">Years of React shorten LiveView.</h2>
+
+    <div class="mt-12 grid gap-px overflow-hidden rounded-card border border-line bg-line shell:grid-cols-12">
+      <article id="bento-skip" class="min-w-0 bg-surface p-6 sm:p-8 shell:col-span-7">
+        <h3 class="text-2xl text-ink">Skip what you know</h3>
+        <ul class="mt-8 space-y-5">
+          <li :for={step <- @page.transfers} id={"bento-transfer-#{step.key}"}>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
+              <span class="font-medium text-ink">{step.name}</span>
+              <span phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@page.names, step.transfer_from)}</span></span>
+            </div>
+            <.estimate_bar
+              minutes={step.minutes}
+              base_minutes={step.base_minutes}
+              discount={step.discount}
+              show_label={false}
+              class="mt-2"
+            />
+          </li>
+        </ul>
+      </article>
+
+      <article id="bento-goal" class="min-w-0 bg-surface p-6 sm:p-8 shell:col-span-5">
+        <h3 class="text-2xl text-ink">Where you're heading</h3>
+        <dl class="mt-8 space-y-6">
+          <div>
+            <dt class="text-sm text-ink-muted">Goal</dt>
+            <dd class="mt-1 text-xl text-ink">{@page.goal}</dd>
+          </div>
+          <div>
+            <dt class="text-sm text-ink-muted">Alex knows</dt>
+            <dd>
+              <ul class="mt-1 divide-y divide-line">
+                <li
+                  :for={{key, level} <- @page.known}
+                  class="flex items-center justify-between gap-4 py-2 text-sm"
+                >
+                  <span class="text-ink">{PlanText.skill_name(@page.names, key)}</span>
+                  <span class="inline-flex items-center gap-2 text-ink-muted">
+                    <.level_bars level={level} class="text-primary" />
+                    {Format.level_name(level)}
+                  </span>
+                </li>
+              </ul>
+            </dd>
+          </div>
+        </dl>
+      </article>
+
+      <article
+        id="bento-week"
+        class="min-w-0 bg-surface p-6 sm:p-8 shell:col-span-7 shell:col-start-6 shell:row-start-2"
+      >
+        <h3 class="text-2xl text-ink">Fits your week</h3>
+        <p class="mt-2 text-ink-muted">Miss one and the plan moves.</p>
+        <ol class="mt-8 grid grid-cols-7 gap-1.5">
+          <li
+            :for={day <- 1..7}
+            class={[
+              "flex min-h-24 flex-col rounded-control p-2",
+              day in @page.week.study_days && "bg-sun-soft text-sun-soft-ink",
+              day not in @page.week.study_days && "bg-sunk text-ink-faint"
+            ]}
+          >
+            <span class="text-xs font-medium" aria-hidden="true">
+              {String.first(Format.weekday(day))}
+            </span>
+            <span class="sr-only">{Format.weekday(day)}</span>
+            <span
+              :if={day in @page.week.study_days}
+              class="mt-auto flex flex-col gap-1"
+            >
+              <span class="sr-only">{@page.week.sessions} sessions</span>
+              <span
+                :for={_ <- 1..@page.week.sessions}
+                class="h-1.5 rounded-chip bg-primary"
+                aria-hidden="true"
+              />
+            </span>
+          </li>
+        </ol>
+        <div class="mt-6 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-line pt-4 text-sm text-ink-muted">
+          <p>
+            <span class="font-mono tabular-nums text-ink">{@page.week.sessions}</span>
+            sessions of <.reading minutes={@page.week.session_minutes} class="text-ink" /> a day
+          </p>
+          <p>
+            Finish
+            <.measured text={Format.date(@page.week.finish_on, @page.today)} class="text-ink" />
+          </p>
+        </div>
+      </article>
+
+      <article
+        id="bento-change"
+        class="min-w-0 bg-surface p-6 sm:p-8 shell:col-span-5 shell:col-start-1 shell:row-start-2"
+      >
+        <h3 class="text-2xl text-ink">Change course any time</h3>
+        <p class="mt-2 text-ink-muted text-pretty">
+          Edit the goal or drop a skill. Done steps stay done.
+        </p>
+        <p class="mt-8 text-sm font-medium text-ink">
+          Alex drops {PlanText.join(
+            Enum.map(@page.change.dropped, &PlanText.skill_name(@page.names, &1))
+          )}
+        </p>
+        <.diff_list id="bento-diff" diff={@page.change.diff} names={@page.names} class="mt-3" />
+      </article>
     </div>
-    <div>
-      <.icon name="hero-calendar-days" class="size-6 text-primary" />
-      <h2 class="mt-2 font-display text-lg font-semibold text-ink">Fits your week</h2>
-      <p class="mt-1 text-sm text-ink-muted text-pretty">
-        Short sessions on your days. Miss one and the plan moves, with the new finish date right there.
-      </p>
-    </div>
-    <div>
-      <.icon name="hero-arrows-right-left" class="size-6 text-ink-muted" />
-      <h2 class="mt-2 font-display text-lg font-semibold text-ink">Change course any time</h2>
-      <p class="mt-1 text-sm text-ink-muted text-pretty">
-        Edit the goal or drop a skill. Done steps stay done, and you see exactly what changed.
-      </p>
+  </section>
+
+  <%!-- The close: one statement, then the demo again. --%>
+  <section id="close" aria-labelledby="close-title" class="border-t border-line pt-20 shell:pt-28">
+    <h2 id="close-title" class="text-5xl text-ink">
+      <span class="whitespace-nowrap">Learn the stack</span>
+      <span class="whitespace-nowrap">you're moving to,</span>
+      <span class="whitespace-nowrap">20 minutes</span>
+      <span class="whitespace-nowrap">at a time.</span>
+    </h2>
+    <div class="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3">
+      <%= if @current_scope && @current_scope.user do %>
+        <.button id="close-continue" variant="primary" size="lg" navigate={~p"/today"}>
+          Open today's session
+        </.button>
+      <% else %>
+        <.form for={%{}} id="close-demo-form" action={~p"/demo"} method="post">
+          <input type="hidden" name="today" value="" data-local-date />
+          <.button id="close-try-demo" type="submit" variant="primary" size="lg">
+            Try the demo
+          </.button>
+        </.form>
+        <p class="text-sm text-ink-muted">No email needed.</p>
+      <% end %>
     </div>
   </section>
 </Layouts.app>
