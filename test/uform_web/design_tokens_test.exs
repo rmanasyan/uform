@@ -2,10 +2,9 @@ defmodule UformWeb.DesignTokensTest do
   @moduledoc """
   Guards the design tokens in `assets/css/app.css` (docs/design.md, D9).
 
-  Every text and fill pair must pass WCAG 2.2 AA in both themes: the light
-  values in the `@theme` block and the dark values in `[data-theme="dark"]`,
-  which inherits any token it doesn't override. The type tokens must name
-  the self-hosted faces.
+  Every text and fill pair must pass WCAG 2.2 AA, read from the `@theme`
+  block (the app is light only, so there is one set of values). The type
+  tokens must name the self-hosted faces.
   """
   use ExUnit.Case, async: true
 
@@ -49,17 +48,24 @@ defmodule UformWeb.DesignTokensTest do
     {"ok-soft-ink", "ok-soft", 4.5},
     # Control edges (WCAG 1.4.11, non-text contrast).
     {"line-strong", "surface", 3.0},
-    {"line-strong", "canvas", 3.0}
+    {"line-strong", "canvas", 3.0},
+    {"line-strong", "sunk", 3.0}
   ]
 
-  for theme <- [:light, :dark], {fg, bg, min} <- @pairs do
-    test "#{theme}: #{fg} on #{bg} reaches #{min}:1" do
-      colours = colours(unquote(theme))
+  for {fg, bg, min} <- @pairs do
+    test "#{fg} on #{bg} reaches #{min}:1" do
+      colours = hex_colours(theme_block())
       ratio = contrast(fetch!(colours, unquote(fg)), fetch!(colours, unquote(bg)))
 
       assert ratio >= unquote(min),
-             "#{unquote(fg)} on #{unquote(bg)} is #{Float.round(ratio, 2)}:1 in the #{unquote(theme)} theme"
+             "#{unquote(fg)} on #{unquote(bg)} is #{Float.round(ratio, 2)}:1"
     end
+  end
+
+  test "the app is light only: no dark theme block or variant" do
+    refute css() =~ "data-theme"
+    refute css() =~ "@custom-variant dark"
+    assert css() =~ ~r/:root\s*\{[^}]*color-scheme:\s*light;/
   end
 
   test "the type tokens name the theme's faces" do
@@ -90,12 +96,6 @@ defmodule UformWeb.DesignTokensTest do
   defp css, do: File.read!(@css_path)
 
   defp theme_block, do: block_after(css(), "@theme {")
-
-  defp colours(:light), do: hex_colours(theme_block())
-
-  defp colours(:dark) do
-    Map.merge(colours(:light), hex_colours(block_after(css(), ~s([data-theme="dark"] {))))
-  end
 
   defp hex_colours(block) do
     ~r/--color-([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/

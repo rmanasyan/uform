@@ -76,7 +76,7 @@ defmodule UformWeb.Dev.StyleguideLive do
       <.header>
         Style guide
         <:subtitle>
-          Tokens and components in every state. Toggle the theme in the top bar to check dark mode.
+          Tokens and components in every state. The app is light only.
         </:subtitle>
       </.header>
 

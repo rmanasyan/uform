@@ -92,7 +92,6 @@ defmodule UformWeb.Layouts do
           </ul>
         </nav>
         <div class="ml-auto flex items-center gap-2">
-          <.theme_toggle class={@user && "hidden sm:flex"} />
           <.account_menu :if={@user} user={@user} />
           <div :if={!@user} class="flex items-center gap-1">
             <.button variant="ghost" size="sm" navigate={~p"/users/log-in"}>
@@ -210,10 +209,6 @@ defmodule UformWeb.Layouts do
             )}
           </p>
         </div>
-        <div class="flex items-center justify-between px-3 py-2 sm:hidden">
-          <span class="text-sm text-ink-muted">{gettext("Theme")}</span>
-          <.theme_toggle />
-        </div>
         <.link
           navigate={~p"/users/settings"}
           class="flex items-center gap-2 rounded-control px-3 py-2 text-sm text-ink hover:bg-sunk"
@@ -315,53 +310,6 @@ defmodule UformWeb.Layouts do
         {gettext("Reconnecting…")}
         <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
       </.flash>
-    </div>
-    """
-  end
-
-  @doc """
-  Switches between the system, light and dark themes. The choice is kept in
-  localStorage and applied before paint by the script in `root.html.heex`,
-  which also sets `aria-pressed` on every `[data-phx-theme]` button (the
-  theme isn't known on the server, so LiveView patches leave that attribute
-  alone). Each button has a 44 px tall tap target.
-  """
-  attr :class, :any, default: nil
-
-  def theme_toggle(assigns) do
-    ~H"""
-    <div
-      class={["relative flex items-center rounded-full border border-line bg-sunk p-0.5", @class]}
-      role="group"
-      aria-label={gettext("Colour theme")}
-    >
-      <span
-        class={[
-          "absolute top-0.5 left-0.5 size-8 rounded-full bg-surface shadow-raise",
-          "transition-[left] duration-(--motion-base) ease-out-soft",
-          "[[data-theme=light]_&]:left-[2.125rem] [[data-theme=dark]_&]:left-[4.125rem]",
-          "[[data-theme-source=system]_&]:!left-0.5"
-        ]}
-        aria-hidden="true"
-      />
-      <button
-        :for={
-          {theme, icon, label} <- [
-            {"system", "hero-computer-desktop-micro", gettext("System theme")},
-            {"light", "hero-sun-micro", gettext("Light theme")},
-            {"dark", "hero-moon-micro", gettext("Dark theme")}
-          ]
-        }
-        type="button"
-        class="relative flex size-8 items-center justify-center rounded-full text-ink-muted after:absolute after:inset-x-0 after:-inset-y-1.5 hover:text-ink"
-        phx-click={JS.dispatch("phx:set-theme")}
-        phx-mounted={JS.ignore_attributes(["aria-pressed"])}
-        data-phx-theme={theme}
-        aria-label={label}
-        title={label}
-      >
-        <.icon name={icon} class="size-4" />
-      </button>
     </div>
     """
   end

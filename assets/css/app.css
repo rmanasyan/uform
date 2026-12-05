@@ -1,6 +1,6 @@
 /* Hallmark · shape: Bento Grid (/) · genre: modern-minimal · theme: Console (deal 1/3, seed planner-turns-developer-skills-81ee·14f06055·2026-12-05·r0) · redesign: full · draw: 04fa22 · job: try
- * hero: Settled (/) · nav: slab, the shared top bar · footer: statement · imagery: the product · signature: the transfer reading, a step's hours in the measured face with its baseline struck · console: paper (light), graphite (dark)
- * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · modes: light+dark · contrast: pass · fold: pending (Task 5) · v2.0.0 */
+ * hero: Settled (/) · nav: slab, the shared top bar · footer: statement · imagery: the product · signature: the transfer reading, a step's hours in the measured face with its baseline struck · console: paper (light only)
+ * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · modes: light · contrast: pass · fold: pending (Task 5) · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H3 E4 S4 R4 V4 · weakest: H, the screens are still walls of equal cards; this pass sets only the system, and Tasks 4 to 6 recompose each screen around its one object */
 /* Hallmark · scope: this one stylesheet serves the page / and eight app screens (/today /path /gaps /profile /progress /users/settings /users/log-in /users/register); the stamp keeps the page form, and every sloplint run over an app screen passes --scope app (docs/design.md, Page rules) */
 
@@ -8,7 +8,7 @@
    The locked system and its usage rules: docs/design.md. Components use these
    tokens only; Tailwind's default palette is switched off so a raw colour can't
    slip in. Colours are hex so test/uform_web/design_tokens_test.exs can check
-   every pair in both themes. */
+   every pair. The app is light only (D9): there is no dark theme. */
 
 @import "tailwindcss" source(none);
 @import "phoenix-colocated/uform/colocated.css";
@@ -43,7 +43,7 @@
 }
 
 @theme {
-  /* Colour, light: Console's paper colourway. Dark values are further down.
+  /* Colour: Console's paper colourway, the app's one theme (light only).
      Amber is the person (primary action, current step, today, the u);
      cool is the instrument (estimates, versions, time saved by transfer). */
   --color-*: initial;
@@ -184,55 +184,6 @@
   color-scheme: light;
 }
 
-/* Colour, dark: Console's graphite colourway. line-strong is lifted from
-   Console's oklch(42%) to oklch(52%) so control edges reach 3:1 on surface. */
-[data-theme="dark"] {
-  color-scheme: dark;
-
-  --color-canvas: #0d1013;
-  --color-surface: #15191c;
-  --color-sunk: #06080b;
-  --color-line: #2d3135;
-  --color-line-strong: #646a70;
-
-  --color-ink: #eceff2;
-  --color-ink-muted: #c3c8cc;
-  --color-ink-faint: #9da2a8;
-
-  --color-primary: #f7b83d;
-  --color-primary-hover: #ffcc69;
-  --color-primary-ink: #1c0e00;
-  --color-primary-soft: #38280a;
-  --color-primary-soft-ink: #f5c66d;
-
-  --color-sun: #f7b83d;
-  --color-sun-ink: #1c0e00;
-  --color-sun-soft: #38280a;
-  --color-sun-soft-ink: #f5c66d;
-
-  --color-cool: #6ebcfc;
-  --color-cool-soft: #142e43;
-  --color-cool-soft-ink: #99d1ff;
-
-  --color-ok: #61cb7c;
-  --color-ok-soft: #162519;
-  --color-ok-soft-ink: #8fe1a1;
-
-  --color-danger: #f66d67;
-  --color-danger-hover: #ff8880;
-  --color-danger-ink: #200a08;
-  --color-danger-soft: #2f1a18;
-  --color-danger-soft-ink: #ffb4ad;
-
-  --color-warn-soft: #3b220d;
-  --color-warn-soft-ink: #ffbf7f;
-
-  --color-ai-soft: #142e43;
-  --color-ai-soft-ink: #99d1ff;
-
-  --color-shade: #050608;
-}
-
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-fast: 0ms;
@@ -255,9 +206,6 @@
 @custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
 @custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
 
-/* Use the data attribute for dark mode  */
-@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
-
 /* Make LiveView wrapper divs transparent for layout */
 [data-phx-session],
 [data-phx-teleported-src] {
@@ -278,11 +226,6 @@
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     caret-color: var(--color-primary);
-  }
-
-  /* Light on dark reads heavier: running text drops 50 units in dark. */
-  [data-theme="dark"] body {
-    font-weight: 350;
   }
 
   /* Heads: one weight, tight, never synthesised, and never wider than their box. */

@@ -197,7 +197,7 @@ lib/uform_web/
 
 - **Stack: our own design system, no daisyUI.** LiveView plus Tailwind v4 only. We own every component, so the design is easy to change.
   - **Remove daisyUI:** take the plugin and theme out of `assets/css/app.css`, delete `assets/vendor/daisyui*`, and rewrite the generated `core_components.ex` with our own Tailwind classes. The generated auth pages are restyled the same way.
-  - **Design tokens:** colors (light and dark through CSS variables), type scale, spacing, radius, shadows and motion durations/easings, defined in `@theme` in `app.css`. Components only use tokens, never raw hex values.
+  - **Design tokens:** colors (light only, through CSS variables; no dark theme, D9), type scale, spacing, radius, shadows and motion durations/easings, defined in `@theme` in `app.css`. Components only use tokens, never raw hex values.
   - **Components:** our own HEEx function components in `uform_components.ex`, for example button, field, level_picker, skill_chip, step_card, budget_meter, ai_badge, diff_list, timeline, sheet/modal and toast. Heroicons stay (Phoenix bundles them).
   - **Living style guide:** a dev-only `/dev/styleguide` LiveView shows every component in every state, so design iteration is quick and the qa-verifier can screenshot it.
   - **Direction:** set by the `frontend-design` skill before the first screen: calm and focused, a "personal trainer for skills", distinctive rather than templated. Polish passes use `emil-design-eng` and `web-animation-design` for micro-interactions, with `prefers-reduced-motion` respected.
@@ -235,7 +235,7 @@ lib/uform_web/
   - `.claude/agents/`:
     - `elixir-reviewer`: reviews for idiomatic Elixir/OTP and context boundaries.
     - `qa-verifier`: drives the app in the browser against the C1–C5 criteria and takes screenshots.
-    - `ui-reviewer`: reviews screens like a product designer (hierarchy, layout, states, copy, accessibility, dark mode, generated tells) from screenshots at desktop and 375 px.
+    - `ui-reviewer`: reviews screens like a product designer (hierarchy, layout, states, copy, accessibility, generated tells) from screenshots at desktop and 375 px.
     - `worklog-scribe`: drafts terse Dn entries and checks trailer coverage.
   - `.claude/commands/`:
     - `/decision`: adds the next Dn block.

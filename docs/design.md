@@ -2,16 +2,16 @@
 
 The locked system, set by a full Hallmark redesign (M3.5, decision D9). Every screen and every later task reads this first. Change it on purpose: this file is the rule.
 
-- The tokens live in `assets/css/app.css` (`@theme` for light, `[data-theme="dark"]` for dark), and that file is the source of truth for every value.
+- The tokens live in `assets/css/app.css` (`@theme`), and that file is the source of truth for every value. The app is light only: there is no dark theme and no theme switch.
 - The components live in `lib/uform_web/components/` (`core_components.ex`, `uform_components.ex`, `path_components.ex`, `layouts.ex`), and every state is shown at `/dev/styleguide` (dev only).
-- `test/uform_web/design_tokens_test.exs` checks every text and fill pair below in both themes.
+- `test/uform_web/design_tokens_test.exs` checks every text and fill pair below, and that no dark theme creeps back.
 
 ## System
 
 - **Genre:** modern-minimal (a developer tool).
-- **Theme:** Console, Hallmark deal 1/3 (seed `planner-turns-developer-skills-81ee·14f06055·2026-12-05·r0`). Light is Console's `paper` colourway and dark is its `graphite` colourway, on the existing `[data-theme]` toggle.
+- **Theme:** Console, Hallmark deal 1/3 (seed `planner-turns-developer-skills-81ee·14f06055·2026-12-05·r0`), in its `paper` colourway only. The app is light only, by the user's call under D9: `color-scheme: light` on `:root`, one `theme-color`, no `[data-theme]` block and no `dark:` variant.
 - **Shapes:** `/` is a page: Bento Grid (draw 04fa22), a Settled hero, a slab nav and a statement footer. Every other route is an app screen.
-- **Axes:** dark/grotesk-sans/chromatic-amber, posture restrained, modes light+dark.
+- **Axes:** dark/grotesk-sans/chromatic-amber (as dealt), posture restrained, modes light.
 
 ## Direction
 
@@ -45,7 +45,7 @@ uform is an instrument kept by a careful person. The ground is neutral, so the t
 
 ## Tokens (Tailwind utilities)
 
-Tailwind's default palette is off (`--color-*: initial`): only these colours exist, so `bg-gray-100` silently renders nothing. Colours are hex. Never hard-code a colour or a dark variant: the variables switch with the theme.
+Tailwind's default palette is off (`--color-*: initial`): only these colours exist, so `bg-gray-100` silently renders nothing. Colours are hex. Never hard-code a colour, and never add a `dark:` variant: there is one theme.
 
 | Role | Utilities | Use |
 |---|---|---|
@@ -59,17 +59,16 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 | Danger | `bg-danger text-danger-ink`, `hover:bg-danger-hover`, `bg-danger-soft text-danger-soft-ink`, `text-danger` | destructive actions, errors, a diff's removed row |
 | Over budget | `bg-warn-soft text-warn-soft-ink` | over the deadline: an amber deviation |
 | Coach / LLM | `bg-ai-soft text-ai-soft-ink` | coach output; the same cool tint, since the coach is an instrument |
-| **Shade** (new) | inside `shadow-float` only | the colour of a floating shadow, never text. Near-black in both themes, so a shadow never turns into a light glow in dark |
+| **Shade** (new) | inside `shadow-float` only | the colour of a floating shadow, never text. Near-black, so a shadow reads as depth, never as a tint |
 
-**Pairs** (each passes WCAG 2.2 AA in both themes, checked by the token test):
+**Pairs** (each passes WCAG 2.2 AA, checked by the token test):
 - `ink`, `ink-muted` and `ink-faint` on `canvas`, `surface` and `sunk`;
 - `primary`, `cool`, `ok` and `danger` as text on `canvas` and `surface`;
 - every `X-ink` on `X` (and on `X-hover`);
 - every `X-soft-ink` on `X-soft`;
-- `line-strong` on `surface` and on `canvas` at 3:1.
+- `line-strong` on `surface`, `canvas` and `sunk` at 3:1 (a control edge, an input on its well).
 
 **Departures from Console's own values:**
-- Dark `line-strong` is `#646a70` (oklch 52%), lifted from Console's `rule-2` at oklch 42% (2.10:1), so control edges reach 3:1 on `surface`.
 - Console's light colourway gives only the ground, ink, amber and cool. The other light tokens are derived on the same hues, and the light amber fill takes a near-white `primary-ink`, because dark ink on it is only 3.6:1.
 
 **Type:**
