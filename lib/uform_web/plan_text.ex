@@ -41,6 +41,43 @@ defmodule UformWeb.PlanText do
   def skill_name(names, key), do: Map.get(names, key, key)
 
   @doc """
+  Up to `limit` `{key, name}` pairs from `names` whose name contains `query`,
+  ignoring case and surrounding spaces, leaving out the keys in `exclude`.
+  Names that start with the query come first, then shorter names, then the
+  rest alphabetically. A blank query matches nothing.
+
+  ## Examples
+
+      iex> names = %{"elixir" => "Elixir", "ecto" => "Ecto", "exunit" => "ExUnit", "u-nx" => "Nx for Elixir"}
+      iex> UformWeb.PlanText.search_skills(names, "elix", [])
+      [{"elixir", "Elixir"}, {"u-nx", "Nx for Elixir"}]
+      iex> UformWeb.PlanText.search_skills(names, " E ", ["ecto"], 2)
+      [{"elixir", "Elixir"}, {"exunit", "ExUnit"}]
+      iex> UformWeb.PlanText.search_skills(names, "  ", [])
+      []
+  """
+  @spec search_skills(%{String.t() => String.t()}, String.t(), [String.t()], pos_integer()) ::
+          [{String.t(), String.t()}]
+  def search_skills(names, query, exclude, limit \\ 8) when is_binary(query) do
+    case query |> String.trim() |> String.downcase() do
+      "" ->
+        []
+
+      needle ->
+        exclude = MapSet.new(exclude)
+
+        names
+        |> Enum.filter(fn {key, name} ->
+          key not in exclude and String.contains?(String.downcase(name), needle)
+        end)
+        |> Enum.sort_by(fn {_key, name} ->
+          {not String.starts_with?(String.downcase(name), needle), String.length(name), name}
+        end)
+        |> Enum.take(limit)
+    end
+  end
+
+  @doc """
   Why a skill is in the plan: `"Goal requires it"` first, then one line
   naming every skill it is a prerequisite of. Reasons are core reasons or the
   stored maps (`%{"kind" => "goal"}`).

@@ -64,7 +64,7 @@ defmodule UformWeb.Router do
       live "/path", ShellLive, :path
       live "/gaps", ShellLive, :gaps
       live "/progress", ShellLive, :progress
-      live "/profile", ShellLive, :profile
+      live "/profile", ProfileLive, :edit
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
     end
