@@ -1,0 +1,357 @@
+defmodule Uform.Paths do
+  @moduledoc """
+  Versioned learning paths, scoped to a user.
+
+  `generate/2` plans from the profile (`Uform.Profiles.planning_input/2`) and
+  stores the result as the profile's active `LearningPath`. When one exists,
+  its done steps are carried into the new version (keeping `done_at`), the
+  old version is marked `:superseded`, and the diff between the old and new
+  pending steps is stored on the new path. Done steps are immutable: the new
+  plan is built from levels that already include them.
+
+  Study time is logged with `log_session/4` and `log_missed/2`. Schedules are
+  never stored: `progress/2` recomputes them on every read from the remaining
+  minutes and `today`, so a missed day pushes the finish date out.
+
+  ## Remaining minutes and lineage
+
+  A pending step's remaining minutes are `max(est_minutes - logged, 0)`.
+  `logged` is the sum of the profile's `:done` sessions, across every path
+  version, for the step's `skill_key`, counting only sessions whose recorded
+  `to_level` is above the highest level a done step of that skill already
+  reached. Partial progress therefore follows the skill through replans, while
+  time spent on a finished step (Elixir 0 to 3) is not charged against the step
+  that raises it further (Elixir 3 to 4).
+
+  Every function takes a `Uform.Accounts.Scope` first and only touches that
+  user's rows. Changes broadcast `{:path_changed, path_id}` on
+  `"user:<id>:paths"`; see `subscribe/1`.
+  """
+
+  import Ecto.Query, warn: false
+
+  alias Ecto.Multi
+  alias Uform.Accounts.Scope
+  alias Uform.Paths.{LearningPath, PathStep, Progress, StudySession}
+  alias Uform.Planning
+  alias Uform.Planning.{Replanner, Scheduler, Step}
+  alias Uform.Profiles
+  alias Uform.Repo
+
+  ## Subscriptions
+
+  @doc "Subscribes the caller to `{:path_changed, path_id}` messages for this user."
+  @spec subscribe(Scope.t()) :: :ok | {:error, term()}
+  def subscribe(%Scope{user: user}), do: Phoenix.PubSub.subscribe(Uform.PubSub, topic(user.id))
+
+  defp topic(user_id), do: "user:#{user_id}:paths"
+
+  defp broadcast({:ok, _} = result, %Scope{user: user}, path_id) do
+    Phoenix.PubSub.broadcast(Uform.PubSub, topic(user.id), {:path_changed, path_id})
+    result
+  end
+
+  defp broadcast(other, _scope, _path_id), do: other
+
+  ## Reading
+
+  @doc "The active path with its steps ordered by position (skipped steps last), or `nil`."
+  @spec active_path(Scope.t()) :: LearningPath.t() | nil
+  def active_path(%Scope{user: user}) do
+    steps = from s in PathStep, order_by: [asc: s.position, asc: s.skill_key]
+
+    Repo.one(
+      from p in LearningPath,
+        join: pr in assoc(p, :profile),
+        where: pr.user_id == ^user.id and p.status == :active,
+        preload: [steps: ^steps]
+    )
+  end
+
+  ## Generating
+
+  @doc """
+  Plans the user's active goal from `today` and stores it as the active path.
+
+  The first call creates version 1. Later calls supersede the active version:
+  its done steps are kept (with `done_at`), the plan is built from levels
+  raised to those steps' targets, and the new path stores a JSON-safe `diff`:
+  `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
+  "delta_minutes" => n, "delta_finish_days" => n | nil}`. `finish_on` and
+  `total_minutes` come from the schedule at the profile's pace.
+  """
+  @spec generate(Scope.t(), Date.t()) ::
+          {:ok, LearningPath.t()}
+          | {:error, :no_profile | :no_goal | {:cycle, [String.t()]} | Ecto.Changeset.t()}
+  def generate(%Scope{} = scope, %Date{} = today) do
+    old = active_path(scope)
+    done_steps = done_steps(old)
+
+    with {:ok, input} <- Profiles.planning_input(scope, today),
+         input = %{input | levels: raise_levels(input.levels, done_steps)},
+         {:ok, outcome} <- Planning.build(input) do
+      plan = Replanner.rebase(done_steps, outcome.plan)
+      finish_on = finish_on(outcome.paces, input.availability.pace)
+      profile = Profiles.get_profile(scope)
+
+      attrs = %{
+        version: if(old, do: old.version + 1, else: 1),
+        total_minutes: plan.total_minutes,
+        finish_on: finish_on,
+        budget_snapshot: budget_snapshot(input.availability),
+        diff: old && encode_diff(old, plan, finish_on)
+      }
+
+      persist(scope, old, profile, attrs, plan, outcome.plan.skipped)
+    end
+  end
+
+  defp done_steps(nil), do: []
+
+  defp done_steps(%LearningPath{steps: steps}) do
+    for %PathStep{status: :done} = ps <- steps, do: PathStep.to_step(ps, 0)
+  end
+
+  # The new plan starts where the done steps ended.
+  defp raise_levels(levels, done_steps) do
+    Enum.reduce(done_steps, levels, fn %Step{key: key, to: to}, acc ->
+      Map.update(acc, key, to, &max(&1, to))
+    end)
+  end
+
+  defp finish_on(paces, pace) do
+    case Map.fetch!(paces, pace) do
+      {:ok, schedule} -> schedule.finish_on
+      {:error, :no_study_time} -> nil
+    end
+  end
+
+  defp budget_snapshot(availability) do
+    %{
+      "weekly_minutes" => availability.weekly_minutes,
+      "session_minutes" => availability.session_minutes,
+      "study_days" => availability.study_days,
+      "pace" => Atom.to_string(availability.pace),
+      "deadline" => availability.deadline && Date.to_iso8601(availability.deadline)
+    }
+  end
+
+  defp encode_diff(old, plan, new_finish) do
+    old_pending = for %PathStep{status: :pending} = ps <- old.steps, do: PathStep.to_step(ps, 0)
+    new_pending = Enum.filter(plan.steps, &(&1.status == :pending))
+    diff = Replanner.diff(old_pending, new_pending, old.finish_on, new_finish)
+
+    %{
+      "added" => encode_ids(diff.added),
+      "removed" => encode_ids(diff.removed),
+      "moved" => encode_ids(diff.moved),
+      "delta_minutes" => diff.delta_minutes,
+      "delta_finish_days" => diff.delta_finish_days
+    }
+  end
+
+  defp encode_ids(ids), do: Enum.map(ids, fn {key, to} -> %{"key" => key, "to" => to} end)
+
+  defp persist(scope, old, profile, attrs, plan, skipped) do
+    done_at = old_done_at(old)
+    now = DateTime.utc_now(:second)
+
+    step_changesets =
+      Enum.map(plan.steps, fn step ->
+        PathStep.changeset(
+          step,
+          if(step.status == :done, do: Map.get(done_at, Step.id(step), now))
+        )
+      end) ++ Enum.map(skipped, &PathStep.changeset(%{&1 | status: :skipped, position: nil}))
+
+    path =
+      %LearningPath{profile_id: profile.id, goal_id: profile.active_goal.id}
+      |> LearningPath.changeset(attrs)
+      |> Ecto.Changeset.put_assoc(:steps, step_changesets)
+
+    Multi.new()
+    |> Multi.run(:supersede, fn repo, _ ->
+      if old do
+        {:ok, repo.update!(Ecto.Changeset.change(old, status: :superseded))}
+      else
+        {:ok, nil}
+      end
+    end)
+    |> Multi.insert(:path, path)
+    |> Repo.transaction()
+    |> case do
+      {:ok, %{path: path}} -> {:ok, path}
+      {:error, _step, changeset, _changes} -> {:error, changeset}
+    end
+    |> case do
+      {:ok, path} -> broadcast({:ok, active_path(scope)}, scope, path.id)
+      error -> error
+    end
+  end
+
+  defp old_done_at(nil), do: %{}
+
+  defp old_done_at(%LearningPath{steps: steps}) do
+    for %PathStep{status: :done} = ps <- steps, into: %{} do
+      {{ps.skill_key, ps.to_level}, ps.done_at}
+    end
+  end
+
+  ## Progress logging
+
+  @doc "Marks a pending step of the active path done now. Idempotent for done steps."
+  @spec complete_step(Scope.t(), Ecto.UUID.t()) :: {:ok, PathStep.t()} | {:error, :not_found}
+  def complete_step(%Scope{} = scope, step_id) do
+    with {:ok, step} <- fetch_step(scope, step_id, [:pending, :done]) do
+      if step.status == :done do
+        {:ok, step}
+      else
+        step
+        |> Ecto.Changeset.change(status: :done, done_at: DateTime.utc_now(:second))
+        |> Repo.update()
+        |> broadcast(scope, step.path_id)
+      end
+    end
+  end
+
+  @doc """
+  Records `minutes` of done study on a pending step of the active path.
+  Returns `{:error, :not_found}` for any other step, and a changeset error
+  for non-positive minutes.
+  """
+  @spec log_session(Scope.t(), Ecto.UUID.t(), pos_integer(), Date.t()) ::
+          {:ok, StudySession.t()} | {:error, :not_found | Ecto.Changeset.t()}
+  def log_session(%Scope{} = scope, step_id, minutes, %Date{} = on_date) do
+    with {:ok, step} <- fetch_step(scope, step_id, [:pending]) do
+      attrs = %{
+        skill_key: step.skill_key,
+        to_level: step.to_level,
+        on_date: on_date,
+        minutes: minutes,
+        status: :done
+      }
+
+      %StudySession{path_id: step.path_id, step_id: step.id}
+      |> StudySession.changeset(attrs)
+      |> Repo.insert()
+      |> broadcast(scope, step.path_id)
+    end
+  end
+
+  @doc "Records a missed study day on the active path."
+  @spec log_missed(Scope.t(), Date.t()) :: {:ok, StudySession.t()} | {:error, :no_path}
+  def log_missed(%Scope{} = scope, %Date{} = on_date) do
+    case active_path(scope) do
+      nil ->
+        {:error, :no_path}
+
+      path ->
+        %StudySession{path_id: path.id}
+        |> StudySession.changeset(%{on_date: on_date, minutes: 0, status: :missed})
+        |> Repo.insert()
+        |> broadcast(scope, path.id)
+    end
+  end
+
+  defp fetch_step(%Scope{user: user}, step_id, statuses) do
+    with {:ok, id} <- Ecto.UUID.cast(step_id),
+         %PathStep{} = step <-
+           Repo.one(
+             from s in PathStep,
+               join: p in assoc(s, :path),
+               join: pr in assoc(p, :profile),
+               where:
+                 s.id == ^id and pr.user_id == ^user.id and p.status == :active and
+                   s.status in ^statuses
+           ) do
+      {:ok, step}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  ## Progress
+
+  @doc """
+  Progress on the active path as of `today`. Schedules at every pace are
+  recomputed from the remaining minutes (see the module doc) starting at
+  `today`, so they are never stale.
+  """
+  @spec progress(Scope.t(), Date.t()) :: {:ok, Progress.t()} | {:error, :no_path | :no_profile}
+  def progress(%Scope{} = scope, %Date{} = today) do
+    with %{} = profile <- Profiles.get_profile(scope) || {:error, :no_profile},
+         %LearningPath{} = path <- active_path(scope) || {:error, :no_path} do
+      logged = logged_minutes(path)
+
+      scheduled =
+        for %PathStep{status: :pending} = ps <- path.steps,
+            do: PathStep.to_step(ps, logged_for(logged, ps))
+
+      availability = %Planning.Availability{
+        weekly_minutes: profile.weekly_minutes,
+        session_minutes: profile.session_minutes,
+        study_days: profile.study_days,
+        pace: profile.pace,
+        deadline: profile.deadline
+      }
+
+      {:ok,
+       %Progress{
+         path: path,
+         next_step: Enum.find(path.steps, &(&1.status == :pending)),
+         done_count: Enum.count(path.steps, &(&1.status == :done)),
+         step_count: Enum.count(path.steps, &(&1.status != :skipped)),
+         remaining_minutes: Step.pending_minutes(scheduled),
+         paces: Scheduler.compare_paces(scheduled, availability, today),
+         selected: profile.pace,
+         missed_this_week: missed_this_week(path, today)
+       }}
+    end
+  end
+
+  # %{skill_key => [{to_level, minutes}]} over every version of the profile's
+  # path; the done-step ceiling is applied per step in `logged_for/2`.
+  defp logged_minutes(%LearningPath{} = path) do
+    from(s in StudySession,
+      join: p in LearningPath,
+      on: p.id == s.path_id,
+      where: p.profile_id == ^path.profile_id and s.status == :done,
+      group_by: [s.skill_key, s.to_level],
+      select: {s.skill_key, s.to_level, sum(s.minutes)}
+    )
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), fn {_, to, sum} -> {to || 0, sum} end)
+    |> then(&{&1, done_ceilings(path)})
+  end
+
+  defp done_ceilings(path) do
+    for %PathStep{status: :done} = s <- path.steps, reduce: %{} do
+      acc -> Map.update(acc, s.skill_key, s.to_level, &max(&1, s.to_level))
+    end
+  end
+
+  defp logged_for({by_key, ceilings}, %PathStep{skill_key: key}) do
+    ceiling = Map.get(ceilings, key, 0)
+
+    by_key
+    |> Map.get(key, [])
+    |> Enum.filter(fn {to, _} -> to > ceiling end)
+    |> Enum.sum_by(fn {_, sum} -> sum end)
+  end
+
+  defp missed_this_week(%LearningPath{profile_id: profile_id}, today) do
+    monday = Date.beginning_of_week(today)
+    sunday = Date.end_of_week(today)
+
+    Repo.aggregate(
+      from(s in StudySession,
+        join: p in LearningPath,
+        on: p.id == s.path_id,
+        where:
+          p.profile_id == ^profile_id and s.status == :missed and
+            s.on_date >= ^monday and s.on_date <= ^sunday
+      ),
+      :count
+    )
+  end
+end

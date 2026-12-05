@@ -1,0 +1,230 @@
+defmodule Uform.PathsTest do
+  use Uform.DataCase, async: true
+
+  import Uform.AccountsFixtures
+
+  alias Uform.Demo.Personas
+  alias Uform.Paths
+  alias Uform.Paths.{LearningPath, PathStep, Progress}
+  alias Uform.Profiles
+
+  # A Monday.
+  @today ~D[2026-12-07]
+
+  defp alex_attrs do
+    alex = Personas.alex()
+    a = alex.availability
+
+    %{
+      "display_name" => alex.name,
+      "experience_years" => alex.experience_years,
+      "weekly_minutes" => a.weekly_minutes,
+      "session_minutes" => a.session_minutes,
+      "study_days" => a.study_days,
+      "pace" => "steady",
+      "deadline" => Date.to_iso8601(a.deadline),
+      "skills" =>
+        for {key, level} <- alex.levels do
+          %{"skill_key" => key, "level" => level, "years" => 1}
+        end
+    }
+  end
+
+  defp goal_scope do
+    scope = user_scope_fixture()
+    {:ok, _} = Profiles.save_profile(scope, alex_attrs())
+    {:ok, _} = Profiles.set_goal_from_template(scope, Personas.alex().goal_template)
+    scope
+  end
+
+  defp planned_scope do
+    scope = goal_scope()
+    {:ok, path} = Paths.generate(scope, @today)
+    {scope, path}
+  end
+
+  defp pending(path), do: Enum.filter(path.steps, &(&1.status == :pending))
+
+  describe "generate/2" do
+    test "creates version 1 with ordered steps" do
+      {scope, path} = planned_scope()
+
+      assert %LearningPath{version: 1, status: :active, diff: nil} = path
+      assert path.total_minutes > 0
+      assert %Date{} = path.finish_on
+      assert path.goal_id == Profiles.get_profile(scope).active_goal.id
+
+      positioned = Enum.reject(path.steps, &is_nil(&1.position))
+      assert Enum.map(positioned, & &1.position) == Enum.to_list(1..length(positioned))
+      assert Enum.sum_by(pending(path), & &1.est_minutes) == path.total_minutes
+
+      # prerequisites first
+      index = positioned |> Enum.with_index() |> Map.new(fn {s, i} -> {s.skill_key, i} end)
+
+      for s <- positioned, req <- s.requires do
+        assert index[req] < index[s.skill_key]
+      end
+
+      assert %LearningPath{id: id} = Paths.active_path(scope)
+      assert id == path.id
+    end
+
+    test "stores skipped steps without a position" do
+      {_scope, path} = planned_scope()
+      skipped = Enum.filter(path.steps, &(&1.status == :skipped))
+      assert Enum.all?(skipped, &is_nil(&1.position))
+    end
+
+    test "after progress keeps done steps, supersedes the old version and stores a JSON-safe diff" do
+      {scope, v1} = planned_scope()
+      [first | _] = pending(v1)
+      {:ok, done} = Paths.complete_step(scope, first.id)
+
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, v2} = Paths.generate(scope, Date.add(@today, 1))
+
+      assert v2.version == 2
+      assert v2.status == :active
+      assert Repo.get!(LearningPath, v1.id).status == :superseded
+
+      kept = Enum.find(v2.steps, &(&1.status == :done))
+      assert {kept.skill_key, kept.to_level} == {first.skill_key, first.to_level}
+      assert kept.done_at == done.done_at
+      assert kept.position == 1
+
+      diff = v2.diff
+
+      assert Enum.sort(Map.keys(diff)) ==
+               ~w(added delta_finish_days delta_minutes moved removed)
+
+      assert %{"key" => _, "to" => _} = hd(diff["added"])
+      assert is_integer(diff["delta_minutes"])
+      assert {:ok, _} = Jason.encode(diff)
+      # round trips through the database as plain JSON
+      assert Repo.get!(LearningPath, v2.id).diff == diff
+
+      # only one active version
+      assert Repo.aggregate(from(p in LearningPath, where: p.status == :active), :count) == 1
+    end
+
+    test "raising a goal level keeps the done step and adds the higher-level step" do
+      scope = goal_scope()
+      {:ok, v1} = Paths.generate(scope, @today)
+
+      raisable = Enum.find(pending(v1), &(&1.to_level < 4 and &1.importance == :core))
+      {:ok, _} = Paths.complete_step(scope, raisable.id)
+      {:ok, _} = Profiles.add_goal_skill(scope, raisable.skill_key, raisable.to_level + 1)
+
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      for_key = Enum.filter(v2.steps, &(&1.skill_key == raisable.skill_key))
+      done = Enum.find(for_key, &(&1.status == :done))
+      higher = Enum.find(for_key, &(&1.status == :pending))
+
+      assert done.to_level == raisable.to_level
+      assert higher.from_level == raisable.to_level
+      assert higher.to_level == raisable.to_level + 1
+
+      assert %{"key" => raisable.skill_key, "to" => raisable.to_level + 1} in v2.diff["added"]
+    end
+
+    test "no profile / no goal / no path errors" do
+      scope = user_scope_fixture()
+      assert {:error, :no_profile} = Paths.generate(scope, @today)
+      assert {:error, :no_profile} = Paths.progress(scope, @today)
+
+      {:ok, _} = Profiles.save_profile(scope, alex_attrs())
+      assert {:error, :no_goal} = Paths.generate(scope, @today)
+      assert {:error, :no_path} = Paths.progress(scope, @today)
+      assert {:error, :no_path} = Paths.log_missed(scope, @today)
+      assert Paths.active_path(scope) == nil
+      assert {:error, :not_found} = Paths.complete_step(scope, Ecto.UUID.generate())
+      assert {:error, :not_found} = Paths.complete_step(scope, "nope")
+    end
+  end
+
+  describe "progress" do
+    test "complete_step/2 and log_session/4 change progress" do
+      {scope, path} = planned_scope()
+      {:ok, p0} = Paths.progress(scope, @today)
+
+      assert %Progress{done_count: 0, remaining_minutes: remaining} = p0
+      assert remaining == path.total_minutes
+      assert p0.step_count == length(pending(path))
+      assert p0.next_step.id == hd(pending(path)).id
+      assert p0.selected == :steady
+
+      first = hd(pending(path))
+      assert {:ok, _} = Paths.log_session(scope, first.id, 15, @today)
+      {:ok, p1} = Paths.progress(scope, @today)
+      assert p1.remaining_minutes == remaining - min(15, first.est_minutes)
+      assert p1.next_step.id == first.id
+
+      assert {:ok, %PathStep{status: :done, done_at: %DateTime{}}} =
+               Paths.complete_step(scope, first.id)
+
+      {:ok, p2} = Paths.progress(scope, @today)
+      assert p2.done_count == 1
+      assert p2.remaining_minutes == remaining - first.est_minutes
+      assert p2.next_step.id == Enum.at(pending(path), 1).id
+    end
+
+    test "partial progress survives a replan" do
+      {scope, v1} = planned_scope()
+      target = Enum.find(pending(v1), &(&1.est_minutes > 40))
+      {:ok, _} = Paths.log_session(scope, target.id, 30, @today)
+
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, v2} = Paths.generate(scope, @today)
+      {:ok, progress} = Paths.progress(scope, @today)
+
+      # the logged 30 minutes still count against the same skill
+      assert progress.remaining_minutes == v2.total_minutes - 30
+    end
+
+    test "a missed day moves the finish date later" do
+      {scope, _path} = planned_scope()
+      {:ok, now} = Paths.progress(scope, @today)
+      {:ok, later} = Paths.progress(scope, Date.add(@today, 3))
+
+      assert {:ok, a} = now.paces.steady
+      assert {:ok, b} = later.paces.steady
+      assert Date.compare(b.finish_on, a.finish_on) == :gt
+
+      assert {:ok, _} = Paths.log_missed(scope, @today)
+      {:ok, p} = Paths.progress(scope, @today)
+      assert p.missed_this_week == 1
+      {:ok, p} = Paths.progress(scope, Date.add(@today, 7))
+      assert p.missed_this_week == 0
+    end
+
+    test "log_session/4 validates minutes and ignores other users' steps" do
+      {scope, path} = planned_scope()
+      first = hd(pending(path))
+      assert {:error, %Ecto.Changeset{}} = Paths.log_session(scope, first.id, 0, @today)
+
+      {other, _} = planned_scope()
+      assert {:error, :not_found} = Paths.log_session(other, first.id, 10, @today)
+      assert {:error, :not_found} = Paths.complete_step(other, first.id)
+    end
+  end
+
+  test "broadcasts path changes" do
+    scope = goal_scope()
+    Paths.subscribe(scope)
+    {:ok, path} = Paths.generate(scope, @today)
+    path_id = path.id
+    assert_receive {:path_changed, ^path_id}
+    {:ok, _} = Paths.log_missed(scope, @today)
+    assert_receive {:path_changed, ^path_id}
+  end
+
+  test "PathStep.to_step/2 is pure and clamps remaining minutes" do
+    {_scope, path} = planned_scope()
+    ps = hd(pending(path))
+    assert PathStep.to_step(ps, 0).minutes == ps.est_minutes
+    assert PathStep.to_step(ps, ps.est_minutes + 10).minutes == 0
+    done = %{ps | status: :done}
+    assert PathStep.to_step(done, 5).minutes == ps.est_minutes
+  end
+end
