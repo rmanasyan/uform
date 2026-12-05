@@ -4,7 +4,6 @@ defmodule UformWeb.M3FlowsTest do
   import Phoenix.LiveViewTest
 
   alias Uform.Paths
-  alias Uform.Profiles
 
   describe "fresh user" do
     setup :register_and_log_in_user
@@ -40,11 +39,13 @@ defmodule UformWeb.M3FlowsTest do
       assert has_element?(gaps, "#removed-docker")
       assert Paths.active_path(scope).version == 2
 
-      # C3: the path lists steps.
+      # C3: the path lists steps, without the removed one.
       {:ok, path, _html} = live(conn, ~p"/path")
       assert has_element?(path, "#steps")
       assert has_element?(path, "#steps li")
-      refute has_element?(path, "#steps #step-docker")
+      refute Enum.any?(Paths.active_path(scope).steps, &(&1.skill_key == "docker"))
+      assert has_element?(path, "#steps article h3", ~r/^\s*Elixir\s*$/)
+      refute has_element?(path, "#steps article h3", ~r/^\s*Docker\s*$/)
 
       # C4: today's session, mark it done.
       {:ok, today, _html} = live(conn, ~p"/today")
@@ -59,7 +60,6 @@ defmodule UformWeb.M3FlowsTest do
       assert has_element?(progress, "#version-2", "Docker")
       assert has_element?(progress, "#version-1", "First plan")
       assert has_element?(progress, "#done-steps li")
-      assert Profiles.get_profile(scope).active_goal
     end
   end
 

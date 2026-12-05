@@ -333,6 +333,40 @@ defmodule UformWeb.TodayLiveTest do
     refute has_element?(view, "#notice", "over by")
   end
 
+  describe "today comes from the browser" do
+    setup %{scope: scope} do
+      path_fixture(scope, Date.utc_today())
+      :ok
+    end
+
+    test "the connect param sets the date the screen plans from", %{conn: conn, scope: scope} do
+      tomorrow = Date.add(Date.utc_today(), 1)
+
+      {:ok, view, _html} =
+        conn
+        |> put_connect_params(%{"today" => Date.to_iso8601(tomorrow)})
+        |> live(~p"/today")
+
+      assert has_element?(view, "h1", Format.long_date(tomorrow))
+
+      # "I missed yesterday" means the browser's yesterday
+      view |> element("#missed-yesterday") |> render_click()
+      assert missed_days(scope) == [Date.utc_today()]
+    end
+
+    test "a date far from UTC falls back to the UTC date", %{conn: conn} do
+      far = Date.add(Date.utc_today(), 5)
+
+      {:ok, view, _html} =
+        conn
+        |> put_connect_params(%{"today" => Date.to_iso8601(far)})
+        |> live(~p"/today")
+
+      assert has_element?(view, "h1", Format.long_date(Date.utc_today()))
+      refute has_element?(view, "h1", Format.long_date(far))
+    end
+  end
+
   test "no profile shows the way to the wizard", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/today")
 

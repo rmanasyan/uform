@@ -65,3 +65,4 @@ From `uform_components.ex`:
 - Copy says what happens: buttons are verbs ("Mark done", "Add to goal"), and the toast repeats the verb ("Marked done"). Errors say what to fix, and an empty state names the one action.
 - Every interactive element is a real `<button>`, `<a>` or `<input>`, gets an `id` for tests, and shows the global focus ring. Check every page at 375 px; the tab bar sits at the bottom there.
 - Anything that loads asynchronously shows a `skeleton` until it arrives.
+- Collections (steps, gaps, versions) are plain assigns, not streams: they are small, derived from the plan and reloaded whole.
