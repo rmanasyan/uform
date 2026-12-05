@@ -52,7 +52,7 @@
       <figcaption class="flex items-baseline justify-between gap-4 border-b border-line px-5 py-3">
         <h2 class="text-sm font-medium tracking-normal text-ink">Alex's path</h2>
         <p class="text-sm text-ink-muted">
-          <.reading minutes={@page.hero.total_minutes} class="text-ink" /> in
+          <.reading minutes={@page.hero.total_minutes} fixed class="text-ink" /> in
           <span class="font-mono tabular-nums">{@page.hero.step_count}</span>
           steps
         </p>
@@ -85,6 +85,7 @@
                     <p class="mt-4 flex flex-col-reverse">
                       <.reading
                         minutes={step.minutes}
+                        fixed
                         class="text-5xl tracking-tighter text-ink"
                         unit_class="text-2xl tracking-normal text-ink-muted"
                       />
@@ -92,6 +93,7 @@
                         <span class="sr-only">instead of</span>
                         <.reading
                           minutes={step.base_minutes}
+                          fixed
                           class="line-through decoration-ink-faint"
                         />
                       </span>
@@ -112,7 +114,7 @@
                   <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
                     <h3 class="text-lg text-ink">{step.name}</h3>
                     <p class="text-right text-sm">
-                      <.reading minutes={step.minutes} class="text-ink" />
+                      <.reading minutes={step.minutes} fixed class="text-ink" />
                     </p>
                     <p :if={needs(step, @page.names)} class="text-sm text-ink-muted">
                       {needs(step, @page.names)}
@@ -239,11 +241,12 @@
         <div class="mt-6 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-line pt-4 text-sm text-ink-muted">
           <p>
             <span class="font-mono tabular-nums text-ink">{@page.week.sessions}</span>
-            sessions of <.reading minutes={@page.week.session_minutes} class="text-ink" /> a day
+            sessions of <.reading minutes={@page.week.session_minutes} fixed class="text-ink" />
+            a day
           </p>
           <p>
             Finish
-            <.measured text={Format.date(@page.week.finish_on, @page.today)} class="text-ink" />
+            <.reading text={Format.date(@page.week.finish_on, @page.today)} class="text-ink" />
           </p>
         </div>
       </article>

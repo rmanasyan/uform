@@ -348,7 +348,70 @@ defmodule UformWeb.UformComponents do
   defp origin_title(:user), do: gettext("A skill you added")
   defp origin_title(:ai), do: gettext("Added by the coach")
 
-  ## Estimates and steps
+  ## Readings, estimates and steps
+
+  @doc """
+  A reading: a value the planner measured, in the measured face, set so it
+  reads as one figure. The mono gives its decimal point and its spaces a
+  full cell ("6 . 4  h"), so the last whole digit and the point sit in
+  `tracking-point` and every space is the body face's, a third as wide
+  (docs/design.md, Type). The text is unchanged ("6.4 h"), for screen
+  readers and tests.
+
+  Give `minutes` for a duration, written as `UformWeb.Format.duration/1`
+  writes it ("2 h", "6.4 h", "45 min"), or with `fixed` with one decimal
+  on every hour count ("2.0 h"), so a column of readings lines up. Give
+  `text` for any other reading: a finish date, "3 of 9". `unit_class`
+  sizes a duration's unit apart from its value.
+
+      <.reading minutes={384} class="text-3xl" unit_class="text-lg" />
+      <.reading text={Format.date(finish_on, today)} />
+  """
+  attr :minutes, :integer, default: nil
+  attr :text, :string, default: nil
+  attr :fixed, :boolean, default: false
+  attr :class, :any, default: nil
+  attr :unit_class, :any, default: nil
+  attr :rest, :global
+
+  def reading(assigns) do
+    {value, unit} = reading_value(assigns)
+    assigns = assign(assigns, runs: reading_runs(value), unit: unit)
+
+    ~H"""
+    <span class={["font-mono whitespace-nowrap tabular-nums", @class]} {@rest} phx-no-format><span :for={{class, run} <- @runs} class={class}>{run}</span><span :if={@unit} class={@unit_class}><span class="font-sans"> </span>{@unit}</span></span>
+    """
+  end
+
+  defp reading_value(%{minutes: minutes, fixed: fixed}) when is_integer(minutes) do
+    [value, unit] = String.split(duration_text(minutes, fixed), " ", parts: 2)
+    {value, unit}
+  end
+
+  defp reading_value(%{text: text}) when is_binary(text), do: {text, nil}
+
+  defp duration_text(minutes, true) when minutes >= 60,
+    do: :erlang.float_to_binary(round(minutes / 6) / 10, decimals: 1) <> " h"
+
+  defp duration_text(minutes, _fixed), do: Format.duration(minutes)
+
+  # {class, text} runs: plain text (no class), the last whole digit and the
+  # point closed up in tracking-point, and every space in the body face.
+  defp reading_runs(text) do
+    text
+    |> String.split(" ")
+    |> Enum.map(&point_runs/1)
+    |> Enum.intersperse([{"font-sans", " "}])
+    |> List.flatten()
+    |> Enum.reject(fn {_class, run} -> run == "" end)
+  end
+
+  defp point_runs(word) do
+    case Regex.run(~r/^(.*?)(\d)\.(\d.*)$/u, word) do
+      [_word, lead, last, rest] -> [{nil, lead}, {"tracking-point", last <> "."}, {nil, rest}]
+      nil -> [{nil, word}]
+    end
+  end
 
   @doc """
   The signature: the transfer reading.
@@ -407,15 +470,13 @@ defmodule UformWeb.UformComponents do
         />
       </div>
       <p :if={@show_label} class="mt-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-sm">
-        <.reading parts={@estimate} class="text-ink" />
+        <.phrase parts={@estimate} class="text-ink" />
         <span :if={@saved > 0} class="text-ink-faint">
           <span class="sr-only">{gettext("instead of")}</span>
-          <span class="font-mono tabular-nums line-through decoration-ink-faint">
-            {Format.duration(@base_minutes)}
-          </span>
+          <.reading minutes={@base_minutes} class="line-through decoration-ink-faint" />
         </span>
-        <.reading :if={@transfer} parts={@transfer} class="text-primary" />
-        <.reading
+        <.phrase :if={@transfer} parts={@transfer} class="text-primary" />
+        <.phrase
           :if={@experience}
           parts={@experience}
           class="text-ink-muted"
@@ -426,22 +487,19 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  # A run of text whose figures are in the measured face. Each part is
-  # {text, face}; the spaces live inside the texts, so the run reads as one
-  # phrase ("11.4 h left of 11.8 h") to a screen reader and to tests.
+  # A run of text whose figures are readings. Each part is {text, face}
+  # (`:figure`, `:saving` in cool, or plain `:text`); the spaces live inside
+  # the texts, so the run reads as one phrase ("11.4 h left of 11.8 h") to a
+  # screen reader and to tests.
   attr :parts, :list, required: true
   attr :class, :any, default: nil
   attr :rest, :global
 
-  defp reading(assigns) do
+  defp phrase(assigns) do
     ~H"""
-    <span class={@class} {@rest}><span :for={{text, face} <- @parts} class={face_class(face)}>{text}</span></span>
+    <span class={@class} {@rest} phx-no-format><%= for {text, face} <- @parts do %><%= if face == :text do %>{text}<% else %><.reading text={text} class={face == :saving && "text-cool"} /><% end %><% end %></span>
     """
   end
-
-  defp face_class(:figure), do: "font-mono tabular-nums"
-  defp face_class(:saving), do: "font-mono tabular-nums text-cool"
-  defp face_class(:text), do: nil
 
   defp estimate_parts(minutes, progress) when progress > 0 do
     [
@@ -487,18 +545,28 @@ defmodule UformWeb.UformComponents do
   defp pct(part, whole), do: Float.round(part / whole * 100, 2)
 
   @doc """
-  One step of a learning path: its place in the order, the skill and level
-  change, the estimate bar, why it's needed, and actions.
+  One step of a learning path, as a row of the path's record: its place in
+  the order, the skill and level change, its hours as a reading beside the
+  struck baseline, the transfer and experience that explain them, why the
+  step is needed, and actions.
 
-  `state` is `:current` (today's step: the amber edge and the bright-amber
-  marker), `:pending`, `:done` (an ok check) or `:skipped`. A skipped step
-  takes no study time, so it shows no level change or bar: it says why it
-  was skipped instead (`skip_reason`, e.g. from
-  `UformWeb.PlanText.skipped_reason/2`), or "Not scheduled" without one.
+  `state` is `:current` (today's step: the bright-amber marker), `:pending`,
+  `:done` (an ok check; it keeps its reading but no bar, note or reasons)
+  or `:skipped`. A skipped step takes no study time, so it shows no level
+  change, reading or bar: it says why it was skipped instead
+  (`skip_reason`, e.g. from `UformWeb.PlanText.skipped_reason/2`, or "Not
+  scheduled" without one) and keeps its transfer note.
+
+  From `sm` the reading and its bar sit in a right-hand column, so a list
+  of steps reads as a ledger of hours; on phones they follow the name.
+  `lead` sets a screen's one lead step (Today): its hours at display size,
+  the bar under the whole row, and on phones the details running under the
+  marker.
 
   `frame` (default `true`) draws the step as its own card. Pass
   `frame={false}` for a row inside a surface that already frames it (a
-  panel, or a list divided by lines); the caller then sets the padding.
+  panel, or a list divided by lines); the caller then sets the padding and
+  the current row's tint (`bg-sun-soft`).
   """
   attr :id, :string, required: true
   attr :position, :integer, default: nil
@@ -517,26 +585,40 @@ defmodule UformWeb.UformComponents do
   attr :origin, :atom, default: :kit
   attr :state, :atom, default: :pending, values: [:current, :pending, :done, :skipped]
   attr :skip_reason, :string, default: nil, doc: "why a skipped step is skipped"
+  attr :lead, :boolean, default: false, doc: "the screen's one lead step, at display size"
   attr :frame, :boolean, default: true, doc: "draw the step as its own card"
   attr :class, :any, default: nil
   slot :actions
   slot :inner_block
 
   def step_card(assigns) do
+    %{minutes: minutes, progress: progress, base_minutes: base} = assigns
+
+    assigns =
+      assign(assigns,
+        left: if(progress > 0, do: max(minutes - progress, 0), else: minutes),
+        saved: max(base - minutes, 0),
+        transfer: transfer_parts(assigns.discount, assigns.transfer_from),
+        experience: experience_parts(assigns.experience_factor),
+        settled: assigns.state in [:done, :skipped]
+      )
+
     ~H"""
     <article
       id={@id}
       class={[
         @frame && "rounded-card border bg-surface p-4 sm:p-5",
-        @frame && @state == :current && "border-primary",
-        @frame && @state != :current && "border-line",
+        @frame && if(@state == :current, do: "border-primary", else: "border-line"),
         @class
       ]}
       aria-current={@state == :current && "step"}
     >
-      <div class="flex items-start gap-3">
+      <div class={[
+        "grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 sm:gap-x-6",
+        @state != :skipped && "sm:grid-cols-[1.75rem_minmax(0,1fr)_auto]"
+      ]}>
         <span class={[
-          "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-chip font-mono text-sm tabular-nums",
+          "mt-0.5 flex size-7 items-center justify-center rounded-chip font-mono text-sm tabular-nums",
           @state == :current && "bg-sun text-sun-ink",
           @state == :pending && "border border-line-strong text-ink-muted",
           @state == :done && "bg-ok-soft text-ok-soft-ink",
@@ -553,11 +635,12 @@ defmodule UformWeb.UformComponents do
               {@position}
           <% end %>
         </span>
-        <div class="min-w-0 flex-1">
+
+        <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 class={[
-              "font-display text-lg text-ink",
-              @state in [:done, :skipped] && "text-ink-muted"
+              if(@lead, do: "text-xl", else: "text-lg"),
+              if(@settled, do: "text-ink-muted", else: "text-ink")
             ]}>
               {@name}
             </h3>
@@ -568,24 +651,85 @@ defmodule UformWeb.UformComponents do
             {@skip_reason || gettext("Not scheduled")}
           </p>
           <.level_change :if={@state != :skipped} from={@from} to={@to} class="mt-1" />
+        </div>
+
+        <%!-- The reading: what's left (or the estimate), what it's left of,
+             and the struck baseline. Read aloud: "11.4 h left of 11.8 h
+             instead of 14 h". --%>
+        <div
+          :if={@state != :skipped}
+          class={[
+            "mt-3 min-w-0 sm:col-start-3 sm:row-start-1 sm:mt-0 sm:text-right",
+            if(@lead, do: "col-span-2 sm:col-end-4", else: "col-start-2 sm:row-end-3")
+          ]}
+        >
+          <p class={[
+            "flex sm:flex-col sm:items-end",
+            if(@lead, do: "flex-col items-start", else: "flex-wrap items-baseline gap-x-2")
+          ]}>
+            <.reading
+              minutes={@left}
+              class={[
+                if(@lead, do: "text-3xl", else: "text-base"),
+                if(@state == :done, do: "text-ink-muted", else: "text-ink")
+              ]}
+              unit_class={@lead && "text-lg text-ink-muted"}
+            />
+            <span
+              :if={@progress > 0 or @saved > 0}
+              class="flex flex-wrap items-baseline gap-x-2 text-sm text-ink-muted sm:justify-end"
+            >
+              <span :if={@progress > 0}>
+                {gettext("left of")} <.reading minutes={@minutes} class="text-ink" />
+              </span>
+              <span :if={@saved > 0} class="text-ink-faint">
+                <span class="sr-only">{gettext("instead of")}</span>
+                <.reading minutes={@base_minutes} class="line-through decoration-ink-faint" />
+              </span>
+            </span>
+          </p>
           <.estimate_bar
-            :if={@state != :skipped}
+            :if={!@lead and @state != :done}
             minutes={@minutes}
             base_minutes={@base_minutes}
             progress={@progress}
-            discount={@discount}
-            transfer_from={@transfer_from}
-            experience_factor={@experience_factor}
-            class="mt-3"
+            show_label={false}
+            class="mt-2 w-full sm:ml-auto sm:w-28"
+          />
+        </div>
+
+        <div class={[
+          "min-w-0",
+          if(@lead, do: "col-span-2 sm:col-start-2 sm:col-end-4", else: "col-start-2 sm:row-start-2")
+        ]}>
+          <.estimate_bar
+            :if={@lead and @state != :skipped}
+            minutes={@minutes}
+            base_minutes={@base_minutes}
+            progress={@progress}
+            show_label={false}
+            class="mt-4"
           />
           <p
-            :if={@transfer_note && @state not in [:done, :skipped]}
+            :if={@state != :skipped and (@transfer || @experience)}
+            class="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm"
+          >
+            <.phrase :if={@transfer} parts={@transfer} class="text-primary" />
+            <.phrase
+              :if={@experience}
+              parts={@experience}
+              class="text-ink-muted"
+              title={gettext("Estimates scale with your years as a developer")}
+            />
+          </p>
+          <p
+            :if={@transfer_note && @state != :done}
             class="mt-2 max-w-prose text-sm text-ink-muted text-pretty"
           >
             {@transfer_note}
           </p>
           <ul
-            :if={@reasons != [] && @state not in [:done, :skipped]}
+            :if={@reasons != [] && !@settled}
             class="mt-2 max-w-prose space-y-0.5 text-sm text-ink-muted"
           >
             <li :for={reason <- @reasons} class="flex items-start gap-1.5">
@@ -594,7 +738,10 @@ defmodule UformWeb.UformComponents do
             </li>
           </ul>
           {render_slot(@inner_block)}
-          <div :if={@actions != []} class="mt-4 flex flex-wrap items-center gap-2">
+          <div
+            :if={@actions != []}
+            class={["flex flex-wrap items-center gap-2", if(@lead, do: "mt-5", else: "mt-3")]}
+          >
             {render_slot(@actions)}
           </div>
         </div>
@@ -658,11 +805,9 @@ defmodule UformWeb.UformComponents do
     <div id={@id} class={["min-w-0", @class]}>
       <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p class="text-sm text-ink-muted">
-          <span class="font-mono text-lg tabular-nums text-ink">
-            {Format.duration(@remaining_minutes)}
-          </span>
+          <.reading minutes={@remaining_minutes} class="text-lg text-ink" />
           {gettext("to go, finishing")}
-          <span class="font-mono tabular-nums text-ink">{Format.date(@finish_on, @today)}</span>
+          <.reading text={Format.date(@finish_on, @today)} class="text-ink" />
         </p>
         <%= cond do %>
           <% is_nil(@deadline) -> %>
@@ -695,7 +840,7 @@ defmodule UformWeb.UformComponents do
         <span>{gettext("Today")}</span>
         <span>
           {gettext("Deadline")}
-          <span class="font-mono tabular-nums">{Format.date(@deadline, @today)}</span>
+          <.reading text={Format.date(@deadline, @today)} />
         </span>
       </div>
     </div>
@@ -1110,10 +1255,15 @@ defmodule UformWeb.UformComponents do
   An in-page confirmation that something happened, for example "Step
   done". Flash messages use the same look through `flash/1`; an in-page
   toast doesn't float, so it casts no shadow.
+
+  `inset` draws it as the last zone of a panel, below the controls that
+  caused it, so it never pushes them away: no edge or radius of its own,
+  only a line above (the caller sets the padding to the panel's).
   """
   attr :id, :string, default: nil
   attr :kind, :atom, default: :info, values: [:info, :success, :warn, :error]
   attr :title, :string, default: nil
+  attr :inset, :boolean, default: false
   attr :class, :any, default: nil
   slot :inner_block, required: true
 
@@ -1123,7 +1273,8 @@ defmodule UformWeb.UformComponents do
       id={@id}
       role={if @kind == :error, do: "alert", else: "status"}
       class={[
-        "flex items-start gap-3 rounded-card border px-4 py-3 text-sm motion-safe:animate-rise",
+        "flex items-start gap-3 px-4 py-3 text-sm motion-safe:animate-rise",
+        if(@inset, do: "border-t", else: "rounded-card border"),
         @kind == :info && "border-line bg-surface text-ink",
         @kind == :success && "border-ok-soft bg-ok-soft text-ok-soft-ink",
         @kind == :warn && "border-warn-soft bg-warn-soft text-warn-soft-ink",

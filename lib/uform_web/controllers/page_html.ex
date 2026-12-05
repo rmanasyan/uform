@@ -148,46 +148,4 @@ defmodule UformWeb.PageHTML do
 
   # The skip threshold, "30 min", for a skipped step's reason.
   defp skip_below, do: Format.duration(Estimator.skip_below_minutes())
-
-  # A duration as an instrument reading in the mono: hours always with one
-  # decimal ("11.0 h", so a column of readings lines up), minutes under an
-  # hour. The last whole digit and the point sit in `tracking-point`, which
-  # closes the mono's full-width point, and the space before the unit is
-  # the body face's, a third as wide as the mono's. The text still reads
-  # "6.4 h". `unit_class` sizes the unit apart from the value.
-  attr :minutes, :integer, required: true
-  attr :class, :any, default: nil
-  attr :unit_class, :any, default: nil
-
-  defp reading(assigns) do
-    assigns = assign(assigns, reading_parts(assigns.minutes))
-
-    ~H"""
-    <span class={["font-mono whitespace-nowrap tabular-nums", @class]} phx-no-format><%= if @tenth do %>{@lead}<span class="tracking-point">{@last}.</span>{@tenth}<% else %>{@whole}<% end %><span class={@unit_class}><span class="font-sans"> </span>{@unit}</span></span>
-    """
-  end
-
-  defp reading_parts(minutes) when minutes < 60,
-    do: %{whole: Integer.to_string(minutes), tenth: nil, lead: nil, last: nil, unit: "min"}
-
-  defp reading_parts(minutes) do
-    [whole, tenth] =
-      (round(minutes / 6) / 10) |> :erlang.float_to_binary(decimals: 1) |> String.split(".")
-
-    {lead, last} = String.split_at(whole, -1)
-    %{whole: whole, tenth: tenth, lead: lead, last: last, unit: "h"}
-  end
-
-  # Measured text that isn't a duration (a finish date) in the mono, with
-  # the body face's narrower spaces between its words.
-  attr :text, :string, required: true
-  attr :class, :any, default: nil
-
-  defp measured(assigns) do
-    assigns = assign(assigns, :words, Enum.with_index(String.split(assigns.text, " ")))
-
-    ~H"""
-    <span class={["font-mono whitespace-nowrap tabular-nums", @class]} phx-no-format><%= for {word, i} <- @words do %><span :if={i > 0} class="font-sans"> </span>{word}<% end %></span>
-    """
-  end
 end

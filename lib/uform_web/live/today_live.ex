@@ -292,18 +292,9 @@ defmodule UformWeb.TodayLive do
         </:subtitle>
       </.header>
 
-      <.toast :if={@notice} id="notice" kind={@notice.kind} class="mb-6">
-        {@notice.text}
-        <div :if={@notice.undo} class="mt-2">
-          <.button id="undo" size="sm" phx-click="undo">Undo</.button>
-        </div>
-      </.toast>
-
       <%= case @status do %>
         <% :loading -> %>
-          <.panel id="today-loading" class="p-5 sm:p-6">
-            <.skeleton lines={5} label="Loading today's session" />
-          </.panel>
+          <.session_skeleton />
         <% :no_profile -> %>
           <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
@@ -321,47 +312,54 @@ defmodule UformWeb.TodayLive do
               </.button>
             </:actions>
           </.empty_state>
+          <%!-- after the last Mark done: what happened, with its Undo --%>
+          <.notice_toast :if={@notice} notice={@notice} class="mt-4" />
         <% :ready -> %>
-          <div class="space-y-8">
-            <.session
-              progress={@progress}
-              schedule={@schedule}
-              session_minutes={@session_minutes}
-              names={@names}
-              origins={@origins}
-              today={@today}
-            />
-            <.next_up step={@next_up} progress={@progress} />
-            <.standing
-              progress={@progress}
-              schedule={@schedule}
-              deadline={@deadline}
-              today={@today}
-            />
-          </div>
+          <.session
+            progress={@progress}
+            schedule={@schedule}
+            session_minutes={@session_minutes}
+            names={@names}
+            origins={@origins}
+            today={@today}
+            notice={@notice}
+          />
+          <.standing
+            progress={@progress}
+            schedule={@schedule}
+            deadline={@deadline}
+            today={@today}
+            next_up={@next_up}
+          />
       <% end %>
     </Layouts.app>
     """
   end
 
+  # The one lead panel: when to study, the step to study (its hours left as
+  # the reading) with its actions, what the last action did, and a missed day.
+  # The notice comes after the actions, so it never pushes them away.
   attr :progress, Progress, required: true
   attr :schedule, Schedule, default: nil
   attr :session_minutes, :integer, required: true
   attr :names, :map, required: true
   attr :origins, :map, required: true
   attr :today, Date, required: true
+  attr :notice, :map, default: nil
 
   defp session(assigns) do
     assigns = assign(assigns, :step, assigns.progress.next_step)
 
     ~H"""
-    <.panel id="session" tone="today" class="p-4 sm:p-6" aria-labelledby="session-when">
-      <h2 id="session-when" class="font-display text-xl font-semibold tracking-tight text-ink">
-        {session_title(@schedule, @today, @progress.logged_today)}
-      </h2>
-      <p class="mt-0.5 text-sm text-ink-muted">
-        Log each {Format.duration(@session_minutes)} session as you finish it.
-      </p>
+    <.panel id="session" tone="today" class="overflow-hidden" aria-labelledby="session-when">
+      <div class="px-4 py-4 sm:px-6 sm:pt-5">
+        <h2 id="session-when" class="text-lg text-ink">
+          {session_title(@schedule, @today, @progress.logged_today)}
+        </h2>
+        <p class="mt-0.5 text-sm text-ink-muted">
+          Log each <.reading minutes={@session_minutes} class="text-ink" /> session as you finish it.
+        </p>
+      </div>
       <.path_step
         id={"step-#{@step.id}"}
         step={@step}
@@ -369,25 +367,48 @@ defmodule UformWeb.TodayLive do
         state={:current}
         remaining={@progress.step_remaining[@step.id]}
         origin={@origins[@step.skill_key]}
-        class="mt-4"
+        lead
+        frame={false}
+        class="border-t border-line px-4 py-5 sm:px-6"
       >
+        <%!-- on phones the two study actions share the first row and Skip
+             takes the full row under them --%>
         <:actions>
-          <.button id="mark-done" variant="primary" phx-click="done" phx-value-id={@step.id}>
+          <.button
+            id="mark-done"
+            variant="primary"
+            phx-click="done"
+            phx-value-id={@step.id}
+            class="max-sm:flex-1"
+          >
             Mark done
           </.button>
-          <.button id="log-session" phx-click="log" phx-value-id={@step.id}>
+          <.button id="log-session" phx-click="log" phx-value-id={@step.id} class="max-sm:flex-1">
             Log {Format.duration(@session_minutes)}
           </.button>
-          <.button id="skip-step" variant="ghost" phx-click="skip" phx-value-id={@step.id}>
+          <.button
+            id="skip-step"
+            variant="ghost"
+            phx-click="skip"
+            phx-value-id={@step.id}
+            class="max-sm:w-full"
+          >
             Skip, I know it
           </.button>
         </:actions>
       </.path_step>
-      <div class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p :if={@progress.missed_this_week > 0} id="missed-week" class="text-sm text-ink-muted">
+      <.notice_toast :if={@notice} notice={@notice} inset class="sm:px-6" />
+      <div class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-1.5 sm:px-6">
+        <p :if={@progress.missed_this_week > 0} id="missed-week" class="py-1.5 text-sm text-ink-muted">
           {missed_line(@progress.missed_this_week)}
         </p>
-        <.button id="missed-yesterday" variant="ghost" size="sm" phx-click="missed" class="ml-auto">
+        <.button
+          id="missed-yesterday"
+          variant="ghost"
+          size="sm"
+          phx-click="missed"
+          class="-ml-4 sm:-mr-3 sm:ml-auto"
+        >
           I missed yesterday
         </.button>
       </div>
@@ -395,58 +416,37 @@ defmodule UformWeb.TodayLive do
     """
   end
 
-  attr :step, :any, required: true, doc: "the pending step after the current one, or nil"
-  attr :progress, Progress, required: true
+  # What the last action did, with an Undo after Mark done or Skip. `inset`
+  # draws it as the session panel's zone under the actions.
+  attr :notice, :map, required: true
+  attr :inset, :boolean, default: false
+  attr :class, :any, default: nil
 
-  defp next_up(assigns) do
+  defp notice_toast(assigns) do
     ~H"""
-    <section id="next-up" aria-labelledby="next-up-title">
-      <h2 id="next-up-title" class="font-display text-lg font-semibold tracking-tight text-ink">
-        Next up
-      </h2>
-      <p :if={@step} class="mt-1 flex flex-wrap items-baseline gap-x-2">
-        <span class="font-medium text-ink">{@step.name}</span>
-        <span class="text-sm text-ink-muted tabular-nums">
-          {Format.duration(@progress.step_remaining[@step.id])}
-        </span>
-      </p>
-      <p :if={!@step} class="mt-1 text-sm text-ink-muted">
-        Nothing after this. It's the last step of your path.
-      </p>
-    </section>
+    <.toast id="notice" kind={@notice.kind} inset={@inset} class={@class}>
+      {@notice.text}
+      <div :if={@notice.undo} class="mt-2">
+        <.button id="undo" size="sm" phx-click="undo">Undo</.button>
+      </div>
+    </.toast>
     """
   end
 
+  # Beneath the session: the path's remaining hours and finish date against
+  # the deadline, then the step after this one and the steps done.
   attr :progress, Progress, required: true
   attr :schedule, Schedule, default: nil
   attr :deadline, Date, default: nil
   attr :today, Date, required: true
+  attr :next_up, :any, required: true, doc: "the pending step after the current one, or nil"
 
   defp standing(assigns) do
     ~H"""
-    <section id="standing" aria-labelledby="standing-title" class="space-y-5">
-      <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="standing-title" class="font-display text-lg font-semibold tracking-tight text-ink">
-          Your path
-        </h2>
-        <.link
-          navigate={~p"/path"}
-          id="see-path"
-          class="rounded-control text-sm font-medium text-primary hover:underline"
-        >
-          See the whole path
-        </.link>
-      </div>
-      <div>
-        <p id="steps-done" class="mb-2 text-sm text-ink-muted tabular-nums">
-          {@progress.done_count} of {@progress.step_count} steps done
-        </p>
-        <.progress_bar
-          id="steps-progress"
-          value={@progress.done_count}
-          max={@progress.step_count}
-          label="Steps done"
-        />
+    <section id="standing" aria-labelledby="standing-title" class="mt-10">
+      <div class="flex flex-wrap items-center justify-between gap-x-4">
+        <h2 id="standing-title" class="text-lg text-ink">Your path</h2>
+        <.link navigate={~p"/path"} id="see-path" class={link_class()}>See the whole path</.link>
       </div>
       <.budget_meter
         id="budget"
@@ -454,16 +454,74 @@ defmodule UformWeb.TodayLive do
         finish_on={PlanText.finish_on(@progress)}
         deadline={@deadline}
         remaining_minutes={@progress.remaining_minutes}
+        class="mt-3"
       />
       <.link
         :if={@schedule && @schedule.fits_deadline == false}
         navigate={~p"/path#suggestions"}
         id="fix-budget"
-        class="inline-block rounded-control text-sm font-medium text-primary hover:underline"
+        class={["mt-2", link_class()]}
       >
         Get back on schedule
       </.link>
+      <div class="mt-6 divide-y divide-line border-y border-line text-sm">
+        <div id="next-up" class="flex items-baseline gap-x-4 py-3">
+          <p class="w-20 shrink-0 text-ink-muted">Next up</p>
+          <%= if @next_up do %>
+            <p class="min-w-0 flex-1 font-medium text-ink">{@next_up.name}</p>
+            <.reading minutes={@progress.step_remaining[@next_up.id]} class="text-ink" />
+          <% else %>
+            <p class="min-w-0 flex-1 text-ink-muted">
+              Nothing after this. It's the last step of your path.
+            </p>
+          <% end %>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+          <p id="steps-done" class="text-ink-muted">
+            <.reading text={"#{@progress.done_count} of #{@progress.step_count}"} class="text-ink" />
+            steps done
+          </p>
+          <.progress_bar
+            id="steps-progress"
+            value={@progress.done_count}
+            max={@progress.step_count}
+            label="Steps done"
+            class="min-w-32 flex-1"
+          />
+        </div>
+      </div>
     </section>
+    """
+  end
+
+  # The shared text link, with a 44 px target on phones.
+  defp link_class, do: "link inline-flex items-center text-sm font-medium max-sm:min-h-11"
+
+  # The session panel's shape while the socket connects.
+  defp session_skeleton(assigns) do
+    ~H"""
+    <div id="today-loading" role="status" aria-label="Loading today's session" aria-busy="true">
+      <div class="rounded-card border border-line bg-surface">
+        <div class="space-y-2.5 px-4 py-4 sm:px-6 sm:pt-5">
+          <div class="skeleton h-5 w-52 max-w-full" />
+          <div class="skeleton h-3.5 w-72 max-w-full" />
+        </div>
+        <div class="flex gap-3 border-t border-line px-4 py-5 sm:gap-6 sm:px-6">
+          <div class="skeleton size-7 shrink-0" />
+          <div class="min-w-0 flex-1">
+            <div class="skeleton h-6 w-40 max-w-full" />
+            <div class="skeleton mt-2.5 h-3.5 w-28" />
+            <div class="skeleton mt-4 h-9 w-24 sm:hidden" />
+            <div class="skeleton mt-5 h-2 w-full" />
+            <div class="mt-6 flex gap-2">
+              <div class="skeleton h-10 w-28" />
+              <div class="skeleton h-10 w-28" />
+            </div>
+          </div>
+          <div class="skeleton hidden h-9 w-24 sm:block" />
+        </div>
+      </div>
+    </div>
     """
   end
 end

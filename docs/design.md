@@ -74,7 +74,7 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 **Type:**
 - `font-sans` and `font-display` are both Host Grotesk; `font-mono` is Atkinson Hyperlegible Mono. All three are self-hosted, latin subset, SIL OFL; the licences sit beside them in `priv/static/fonts/`.
 - `tracking-display` (−0.03em) is for heads; `tracking-wordmark` (−0.02em) is the wordmark's only.
-- `tracking-point` (−0.2em) closes the mono's decimal point, which the face sets in a full cell ("6 . 4"). A reading puts its last whole digit and the point in it, and sets the space before its unit in the body face, so "6.4 h" reads as one figure; the text stays "6.4 h". The landing page's `reading/1` does this; `UformWeb.Format` keeps the plain space, which the app's tests and copy rely on.
+- `tracking-point` (−0.2em) closes the mono's decimal point, which the face sets in a full cell ("6 . 4"). A reading puts its last whole digit and the point in it, and sets the space before its unit in the body face, so "6.4 h" reads as one figure; the text stays "6.4 h". `reading/1` (`uform_components.ex`) does this for every reading, on the page and the app screens, and sets every other space in a reading (a date's) in the body face too; `UformWeb.Format` keeps the plain space, which the app's tests and copy rely on.
 - The scale runs at a ratio of 1.2: `text-xs` 12, `sm` 14, `base` 16, `lg` 19, `xl` 23, `2xl` 28, `3xl` 33.
 - App screens stop at `3xl`. `text-4xl` (section, fluid to 56) and `text-5xl` (display, fluid to 84) are the landing page's only.
 
@@ -184,19 +184,20 @@ From `uform_components.ex` and `path_components.ex`:
 |---|---|
 | `panel` | A block of content. `tone="today"` marks the one thing to do now (amber); `tone="sunk"` for secondary content. |
 | `tag` | Small status labels: `neutral`, `primary`, `sun`, `warn`, `danger`, `ai`, and (new) `ok` (done, fits) and `cool` (a reading). |
+| `reading` | Any measured value in running text or a column: a duration (`minutes`, as `Format.duration` writes it, or `fixed` for one decimal on every hour) or other `text` (a date, "3 of 9"), in the mono with the point closed and body-face spaces. |
 | `stat` | A figure (in the mono) and its label (remaining hours, finish date). |
 | `field` | A fieldset around a custom control (level picker, day picker). |
 | `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). |
 | `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "added" (to the kit graph). |
 | `estimate_bar` | Any explained duration: the signature (see Direction). |
-| `step_card`, `path_step` | A path step: `:current` (amber edge, bright-amber marker), `:pending`, `:done` (ok check), `:skipped` (no level change or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason/2`), with an `actions` slot. `frame={false}` draws it as a row inside a surface that already frames it. |
+| `step_card`, `path_step` | A path step as a row of the record: from `sm` its hours sit in a right-hand column (the reading, what it's left of, the struck baseline, a small bar), so a list reads as a ledger. `:current` (bright-amber marker; as a row, the caller tints it `bg-sun-soft`), `:pending`, `:done` (ok check; reading kept, no bar, note or reasons), `:skipped` (no level change, reading or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason/2`, and keeps its transfer note), with an `actions` slot. `frame={false}` draws it as a row inside a surface that already frames it; `lead` is a screen's one lead step (Today), its hours at display size. |
 | `progress_bar`, `budget_meter` | Steps done; the finish date against the deadline (fits / over by N days). |
 | `segmented` | The pace switcher (Sprint / Steady / Gentle with finish dates). |
 | `timeline` | Versions or steps in order: a trail on one 1px spine. |
 | `diff_list` | A replan diff (the stored path `diff` map): added rows in ok, removed rows in danger. |
 | `ai_badge` | Where coach text came from: `:ai`, `:cached`, `:fallback` (with reason), `:loading` (M4). |
 | `sheet`, `show_sheet/2`, `hide_sheet/2` | Modal dialogs: a bottom sheet on phones. Render with `:if` plus `show`, and close with `on_cancel`. |
-| `toast` | An in-page confirmation (flash uses the same look). |
+| `toast` | An in-page confirmation (flash uses the same look). `inset` draws it as a panel's last zone, under the controls that caused it, so it never pushes them away. |
 | `skeleton`, `empty_state` | Async loading; nothing yet (an unfilled frame, the icon beside the title, with the one action that fixes it). |
 
 `UformWeb.Format` formats durations (`7.5 h`, `45 min`), signed deltas, dates (`Tue 8 Dec`, with the year only when it differs), level names and paces. It's aliased as `Format` in every template.

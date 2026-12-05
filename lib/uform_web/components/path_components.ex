@@ -17,7 +17,8 @@ defmodule UformWeb.PathComponents do
   planner's threshold). `names` maps skill keys to names (see
   `UformWeb.PlanText.names/1`); `position` overrides the stored one, for a
   list numbered without skipped steps. `frame={false}` draws it as a row
-  inside a surface that already frames it (see `step_card/1`).
+  inside a surface that already frames it, and `lead` as a screen's one
+  lead step (see `step_card/1`).
   """
   attr :id, :string, required: true
   attr :step, PathStep, required: true
@@ -26,6 +27,7 @@ defmodule UformWeb.PathComponents do
   attr :remaining, :integer, default: nil, doc: "minutes left on a pending step"
   attr :position, :integer, default: nil
   attr :origin, :atom, default: :kit, doc: "where the skill comes from (`:kit`, `:added`, ...)"
+  attr :lead, :boolean, default: false
   attr :frame, :boolean, default: true
   attr :class, :any, default: nil
   slot :actions
@@ -39,7 +41,7 @@ defmodule UformWeb.PathComponents do
         transfer_from:
           step.transfer_from && PlanText.skill_name(assigns.names, step.transfer_from),
         reasons: PlanText.reasons(step.reasons, assigns.names, step.importance),
-        skip_reason: assigns.state == :skipped && PlanText.skipped_reason(step, assigns.names)
+        skip_reason: skip_reason(assigns.state, step, assigns.names)
       )
 
     ~H"""
@@ -60,7 +62,8 @@ defmodule UformWeb.PathComponents do
       importance={@step.importance}
       origin={@origin}
       state={@state}
-      skip_reason={@skip_reason || nil}
+      skip_reason={@skip_reason}
+      lead={@lead}
       frame={@frame}
       class={@class}
     >
@@ -68,6 +71,9 @@ defmodule UformWeb.PathComponents do
     </.step_card>
     """
   end
+
+  defp skip_reason(:skipped, step, names), do: PlanText.skipped_reason(step, names)
+  defp skip_reason(_state, _step, _names), do: nil
 
   defp progress(_step, nil), do: 0
   defp progress(%PathStep{est_minutes: est}, remaining), do: max(est - remaining, 0)
