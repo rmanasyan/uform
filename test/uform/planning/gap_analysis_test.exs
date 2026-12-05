@@ -1,6 +1,7 @@
 defmodule Uform.Planning.GapAnalysisTest do
   use ExUnit.Case, async: true
 
+  alias Uform.Demo.Personas
   alias Uform.Planning.{GapAnalysis, Requirement, Target}
   alias Uform.Skills.{Catalog, Graph, Prerequisite, Skill}
 
@@ -99,24 +100,7 @@ defmodule Uform.Planning.GapAnalysisTest do
   end
 
   test "alex needs sql 1→2 as a prerequisite of postgresql and ecto" do
-    levels = %{
-      "javascript" => 4,
-      "typescript" => 4,
-      "reactjs" => 4,
-      "nextjs" => 3,
-      "html" => 4,
-      "css" => 4,
-      "tailwind" => 3,
-      "jest" => 3,
-      "git" => 3,
-      "nodejs" => 2,
-      "rest-api" => 3,
-      "graphql" => 2,
-      "sql" => 1,
-      "docker" => 1,
-      "linux" => 1,
-      "figma" => 2
-    }
+    levels = Personas.alex().levels
 
     catalog = Catalog.dev()
     {:ok, template} = Catalog.goal_template(catalog, "elixir-backend-developer")
