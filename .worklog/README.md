@@ -75,7 +75,7 @@ git log --oneline -- .worklog/README.md
 - **Choice:** the kit JSON stays verbatim, alongside `.exs` files for extensions, prerequisites, affinities and goals, compiled by `Uform.Skills.Catalog`. The DB holds only user data and skills added by users or the AI (M2).
 - **Why:** curriculum changes are reviewable diffs, the algorithms do no IO, and bad references fail at compile time. Trade-off: a new kit-level skill needs a deploy.
 - **Agent's role:** the agent proposed the layout and drafted the curriculum data. I review the printed plan for Alex at Gate B.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `45f6b3a`, `adccf64`, `223a318`, `fb4b827`, `68febc2`, `9a364bc`, `51d45f5`, `adb4311`
 - **Looking back:** filled in on day 5
 
 ### D5. Estimate time from level bands, transfer and real weekly availability
@@ -87,7 +87,7 @@ git log --oneline -- .worklog/README.md
 - **Choice:** bands of 2, 8, 20 and 40 h, a complexity factor, the best affinity discount capped at 60%, and an experience factor. Steps under 30 minutes are skipped with the reason shown. Sessions of 20 minutes by default fall on chosen days, with Sprint, Steady and Gentle paces.
 - **Why:** every number can be explained on screen and tested, and the LLM may only explain or nudge within ±30%. Trade-off: the estimates are coarse.
 - **Agent's role:** the agent proposed the model and the constants. I chose the signature features (skip what you know, fits your real life) that it serves. While building, the controlling agent ruled that prerequisites expand only from gaps (a skill you already have covers its own prerequisites) and tuned the demo data (functional programming complexity 0.5 plus a React→FP affinity) so the plan visibly skips what Alex knows.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `212dfcb`, `603656d`, `8bac591`, `01366e1`, `d087389`, `d787069`, `3da0abf`, `fe455f0`, `91b98a5`, `190ba4a`, `d6e02bd`, `423ee60`, `1d3add1`, `cb02d56`
 - **Looking back:** filled in on day 5
 
 ### D6. Order steps with our own priority topological sort in a pure core
@@ -99,7 +99,7 @@ git log --oneline -- .worklog/README.md
 - **Choice:** Kahn's algorithm over the gap subgraph, with ready steps sorted by importance, then minutes, then name. Diffs use a longest increasing subsequence to report only the steps that truly moved. StreamData properties cover the invariants.
 - **Why:** about 50 lines, no dependency, a deterministic order, and properties that check prerequisites-first on random graphs. Trade-off: we own the edge cases.
 - **Agent's role:** the agent chose the algorithm and wrote the property tests first. I accepted it as part of the PRD.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `7b85b60`, `c2845e9`, `01366e1`, `d087389`, `d787069`, `3da0abf`, `488a32f`, `190ba4a`, `d6e02bd`, `423ee60`, `65dacc3`, `d2ff573`
 - **Looking back:** filled in on day 5
 
 ## Anything else
