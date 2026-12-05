@@ -733,7 +733,7 @@ defmodule UformWeb.UformComponents do
         {gettext("Same steps in the same order.")}
       </p>
       <p :if={@diff["budget_changed"] == true} class="text-sm text-ink-muted">
-        {gettext("Planned with your updated week.")}
+        {gettext("Planned with your updated week or deadline.")}
       </p>
       <div :for={group <- @groups} class="text-sm">
         <p class="mb-1 font-medium text-ink">{group.title}</p>

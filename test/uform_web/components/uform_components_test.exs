@@ -151,7 +151,7 @@ defmodule UformWeb.UformComponentsTest do
 
     assert text =~ "no change"
     assert text =~ "same finish date"
-    assert text =~ "Planned with your updated week."
+    assert text =~ "Planned with your updated week or deadline."
   end
 
   test "segmented/1 sends the choice as phx-value-option, one id per option" do

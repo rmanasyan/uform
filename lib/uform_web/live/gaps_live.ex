@@ -542,6 +542,7 @@ defmodule UformWeb.GapsLive do
         :if={@step}
         minutes={@step.minutes}
         base_minutes={@step.base_minutes}
+        experience_factor={@step.experience_factor}
         discount={@step.discount}
         transfer_from={@step.transfer_from && PlanText.skill_name(@names, @step.transfer_from)}
         class="mt-3"

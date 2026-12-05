@@ -57,7 +57,8 @@ defmodule UformWeb.Dev.StyleguideLive do
   end
 
   @impl true
-  def handle_event("pace", %{"value" => pace}, socket), do: {:noreply, assign(socket, pace: pace)}
+  def handle_event("pace", %{"option" => pace}, socket),
+    do: {:noreply, assign(socket, pace: pace)}
 
   def handle_event("change", %{"sample" => params}, socket),
     do: {:noreply, assign(socket, form: to_form(params, as: :sample))}
