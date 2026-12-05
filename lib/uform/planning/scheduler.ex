@@ -1,0 +1,130 @@
+defmodule Uform.Planning.Scheduler do
+  @moduledoc """
+  Lays an ordered path out as short study sessions on the learner's study
+  days, and checks the result against an optional deadline.
+  """
+
+  alias Uform.Planning.{Availability, Schedule, Step}
+
+  @multipliers %{sprint: 1.5, steady: 1.0, gentle: 0.6}
+  @paces [:sprint, :steady, :gentle]
+
+  @doc """
+  Schedules the pending steps of `steps` from `from` (inclusive).
+
+  Each study day holds `round(weekly_minutes * pace / study_days)` minutes,
+  filled in sessions of at most `session_minutes`; a step that does not fit
+  in the day carries over to the next study day. Returns
+  `{:error, :no_study_time}` when there is no time to study at all.
+  """
+  @spec schedule([Step.t()], Availability.t(), Date.t()) ::
+          {:ok, Schedule.t()} | {:error, :no_study_time}
+  def schedule(steps, %Availability{} = availability, %Date{} = from) do
+    with {:ok, schedule} <- build(steps, availability, from) do
+      {:ok, apply_deadline(schedule, steps, availability, from)}
+    end
+  end
+
+  @doc """
+  Schedules the same path at each pace, for side-by-side comparison.
+  A pace with no study time (see `schedule/3`) is dropped from the map.
+  """
+  @spec compare_paces([Step.t()], Availability.t(), Date.t()) :: %{
+          optional(Availability.pace()) => Schedule.t()
+        }
+  def compare_paces(steps, %Availability{} = availability, %Date{} = from) do
+    for pace <- @paces,
+        {:ok, schedule} <- [schedule(steps, %{availability | pace: pace}, from)],
+        into: %{},
+        do: {pace, schedule}
+  end
+
+  defp build(steps, availability, from) do
+    case daily_minutes(availability) do
+      0 ->
+        {:error, :no_study_time}
+
+      daily ->
+        pending = Enum.filter(steps, &(&1.status == :pending and &1.minutes > 0))
+
+        sessions =
+          fill(pending, availability, daily, next_study_day(from, availability), daily, [])
+
+        {:ok,
+         %Schedule{
+           sessions: sessions,
+           finish_on: sessions |> List.last() |> then(&(&1 && &1.date)),
+           total_minutes: pending_minutes(steps),
+           daily_minutes: daily,
+           pace: availability.pace
+         }}
+    end
+  end
+
+  defp daily_minutes(%Availability{study_days: []}), do: 0
+
+  defp daily_minutes(%Availability{} = a) do
+    round(a.weekly_minutes * Map.fetch!(@multipliers, a.pace) / length(Enum.uniq(a.study_days)))
+  end
+
+  defp pending_minutes(steps),
+    do: for(%Step{status: :pending, minutes: m} <- steps, reduce: 0, do: (acc -> acc + m))
+
+  # Walks study days, giving `left` minutes of room to each day.
+  defp fill([], _a, _daily, _day, _left, acc), do: Enum.reverse(acc)
+
+  defp fill([%Step{} = step | rest], a, daily, day, left, acc) do
+    chunk = Enum.min([a.session_minutes, step.minutes, left])
+    session = %{date: day, step_key: step.key, minutes: chunk}
+    remaining = step.minutes - chunk
+    left = left - chunk
+    rest = if remaining > 0, do: [%{step | minutes: remaining} | rest], else: rest
+
+    if left == 0 do
+      fill(rest, a, daily, next_study_day(Date.add(day, 1), a), daily, [session | acc])
+    else
+      fill(rest, a, daily, day, left, [session | acc])
+    end
+  end
+
+  defp next_study_day(date, %Availability{study_days: days} = a) do
+    if Date.day_of_week(date) in days,
+      do: date,
+      else: next_study_day(Date.add(date, 1), a)
+  end
+
+  defp apply_deadline(schedule, _steps, %Availability{deadline: nil}, _from), do: schedule
+
+  defp apply_deadline(%Schedule{finish_on: nil} = schedule, _steps, _a, _from),
+    do: %{schedule | fits_deadline: true}
+
+  defp apply_deadline(schedule, steps, %Availability{deadline: deadline} = a, from) do
+    if Date.compare(schedule.finish_on, deadline) != :gt do
+      %{schedule | fits_deadline: true}
+    else
+      %{schedule | fits_deadline: false, suggestions: suggestions(schedule, steps, a, from)}
+    end
+  end
+
+  defp suggestions(schedule, steps, availability, from) do
+    faster =
+      for pace <- faster_paces(availability.pace),
+          {:ok, s} <- [build(steps, %{availability | pace: pace}, from)],
+          Date.compare(s.finish_on, availability.deadline) != :gt,
+          do: {:switch_pace, pace, s.finish_on}
+
+    dropped =
+      for %Step{status: :pending, importance: :recommended, minutes: m} <- steps,
+          reduce: 0,
+          do: (acc -> acc + m)
+
+    drop = if dropped > 0, do: [{:drop_recommended, dropped}], else: []
+
+    faster ++ drop ++ [{:extend_deadline, schedule.finish_on}]
+  end
+
+  defp faster_paces(pace) do
+    mult = Map.fetch!(@multipliers, pace)
+    Enum.filter(@paces, &(Map.fetch!(@multipliers, &1) > mult))
+  end
+end
