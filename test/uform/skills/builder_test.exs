@@ -99,4 +99,47 @@ defmodule Uform.Skills.BuilderTest do
     dir = fixture(tmp_dir, "extensions.exs", ~s|[%{key: "zig", name: "Zig"}]|)
     assert_raise ArgumentError, ~r/missing required field :category/, fn -> Builder.build(dir) end
   end
+
+  @tag :tmp_dir
+  test "rejects a goal target that is not a {key, level, importance} tuple", %{tmp_dir: tmp_dir} do
+    dir =
+      fixture(
+        tmp_dir,
+        "goals.exs",
+        ~s|[%{key: "g", kind: :role, title: "G", targets: [{"css", 3, :core}, {"html", 2}]}]|
+      )
+
+    assert_raise ArgumentError, ~r/goal "g".*\{"html", 2\}/, fn -> Builder.build(dir) end
+  end
+
+  @tag :tmp_dir
+  test "rejects a malformed kit entry", %{tmp_dir: tmp_dir} do
+    kit = @source |> Path.join("skills.json") |> File.read!() |> Jason.decode!()
+    dir = fixture(tmp_dir, "skills.json", Jason.encode!(kit ++ [%{"id" => 999}]))
+
+    assert_raise ArgumentError, ~r/kit entry.*999.*skills\.json/, fn -> Builder.build(dir) end
+  end
+
+  @tag :tmp_dir
+  test "rejects a kit entry with an unknown parent", %{tmp_dir: tmp_dir} do
+    kit = @source |> Path.join("skills.json") |> File.read!() |> Jason.decode!()
+    orphan = %{"id" => 999, "name" => "Orphan", "parent_id" => 12_345}
+    dir = fixture(tmp_dir, "skills.json", Jason.encode!(kit ++ [orphan]))
+
+    assert_raise ArgumentError, ~r/"Orphan".*parent_id 12345/, fn -> Builder.build(dir) end
+  end
+
+  @tag :tmp_dir
+  test "rejects malformed prerequisite, affinity and goal entries", %{tmp_dir: tmp_dir} do
+    dir = fixture(tmp_dir, "prerequisites.exs", ~s|[{"css", "html"}]|)
+    assert_raise ArgumentError, ~r/prerequisite \{"css", "html"\}/, fn -> Builder.build(dir) end
+
+    File.cp!(Path.join(@source, "prerequisites.exs"), Path.join(dir, "prerequisites.exs"))
+    File.write!(Path.join(dir, "affinities.exs"), ~s|[{"css", "html", 0.3}]|)
+    assert_raise ArgumentError, ~r/affinity \{"css", "html", 0\.3\}/, fn -> Builder.build(dir) end
+
+    File.cp!(Path.join(@source, "affinities.exs"), Path.join(dir, "affinities.exs"))
+    File.write!(Path.join(dir, "goals.exs"), ~s|[%{key: "g", title: "G"}]|)
+    assert_raise ArgumentError, ~r/goal %\{.*key: "g"/, fn -> Builder.build(dir) end
+  end
 end

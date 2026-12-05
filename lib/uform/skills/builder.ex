@@ -71,44 +71,18 @@ defmodule Uform.Skills.Builder do
   @extension_fields [:key, :name, :category, :complexity]
 
   defp build_skills(kit, extensions, complexity) do
-    names = Map.new(kit, &{&1["id"], &1["name"]})
-    kit_keys = Map.new(kit, &{slug(&1["name"]), true})
+    kit = Enum.map(kit, &kit_entry/1)
+    names = Map.new(kit, &{&1.id, &1.name})
+    kit_keys = MapSet.new(kit, &slug(&1.name))
 
-    for key <- Map.keys(complexity), not is_map_key(kit_keys, key) do
-      raise ArgumentError, "unknown skill key #{inspect(key)} in complexity.exs"
+    case Enum.reject(Map.keys(complexity), &MapSet.member?(kit_keys, &1)) do
+      [] -> :ok
+      [key | _] -> raise ArgumentError, "unknown skill key #{inspect(key)} in complexity.exs"
     end
 
-    kit_skills =
-      for %{"id" => id, "name" => name} = entry <- kit do
-        key = slug(name)
+    all =
+      Enum.map(kit, &kit_skill(&1, names, complexity)) ++ Enum.map(extensions, &extension_skill/1)
 
-        %Skill{
-          key: key,
-          name: name,
-          category: entry["parent_id"] && slug(Map.fetch!(names, entry["parent_id"])),
-          complexity: check_complexity!(Map.get(complexity, key, 1.0), key),
-          origin: :kit,
-          kit_id: id
-        }
-      end
-
-    added =
-      for ext <- extensions do
-        for field <- @extension_fields, not is_map_key(ext, field) do
-          raise ArgumentError,
-                "extension #{inspect(ext)} is missing required field #{inspect(field)}"
-        end
-
-        %Skill{
-          key: ext.key,
-          name: ext.name,
-          category: ext.category,
-          complexity: check_complexity!(ext.complexity, ext.key),
-          origin: :added
-        }
-      end
-
-    all = kit_skills ++ added
     skills = Map.new(all, &{&1.key, &1})
 
     if map_size(skills) != length(all) do
@@ -118,6 +92,60 @@ defmodule Uform.Skills.Builder do
 
     skills
   end
+
+  defp kit_entry(%{"id" => id, "name" => name} = entry) when is_integer(id) and is_binary(name),
+    do: %{id: id, name: name, parent_id: entry["parent_id"]}
+
+  defp kit_entry(entry) do
+    raise ArgumentError,
+          ~s|kit entry #{inspect(entry)} in skills.json needs an integer "id" and a string "name"|
+  end
+
+  defp kit_skill(%{id: id, name: name, parent_id: parent_id}, names, complexity) do
+    key = slug(name)
+
+    %Skill{
+      key: key,
+      name: name,
+      category: kit_category(parent_id, names, name),
+      complexity: check_complexity!(Map.get(complexity, key, 1.0), key),
+      origin: :kit,
+      kit_id: id
+    }
+  end
+
+  defp kit_category(nil, _names, _name), do: nil
+
+  defp kit_category(parent_id, names, name) do
+    case names do
+      %{^parent_id => parent} ->
+        slug(parent)
+
+      _ ->
+        raise ArgumentError,
+              "kit entry #{inspect(name)} has unknown parent_id #{inspect(parent_id)} in skills.json"
+    end
+  end
+
+  defp extension_skill(%{} = ext) do
+    case Enum.reject(@extension_fields, &is_map_key(ext, &1)) do
+      [] ->
+        %Skill{
+          key: ext.key,
+          name: ext.name,
+          category: ext.category,
+          complexity: check_complexity!(ext.complexity, ext.key),
+          origin: :added
+        }
+
+      [field | _] ->
+        raise ArgumentError,
+              "extension #{inspect(ext)} is missing required field #{inspect(field)}"
+    end
+  end
+
+  defp extension_skill(ext),
+    do: raise(ArgumentError, "extension #{inspect(ext)} in extensions.exs must be a map")
 
   defp check_complexity!(value, _key) when is_float(value) and value >= 0.3 and value <= 1.6,
     do: value
@@ -132,25 +160,47 @@ defmodule Uform.Skills.Builder do
   defp prerequisite({skill, requires, min_level}),
     do: %Prerequisite{skill: skill, requires: requires, min_level: min_level}
 
+  defp prerequisite(entry) do
+    raise ArgumentError,
+          "prerequisite #{inspect(entry)} in prerequisites.exs must be {skill, requires, min_level}"
+  end
+
   defp affinity({from, to, factor, note}),
     do: %Affinity{from: from, to: to, factor: factor, note: note}
 
-  defp goal_template(%{key: key, kind: kind, title: title, targets: targets}) do
+  defp affinity(entry) do
+    raise ArgumentError,
+          "affinity #{inspect(entry)} in affinities.exs must be {from, to, factor, note}"
+  end
+
+  defp goal_template(%{key: key, kind: kind, title: title, targets: targets})
+       when is_list(targets) do
     %GoalTemplate{
       key: key,
       kind: kind,
       title: title,
-      targets:
-        for {skill, level, importance} <- targets do
-          %Target{key: skill, level: level, importance: importance, origin: :template}
-        end
+      targets: Enum.map(targets, &target(&1, key))
     }
   end
 
+  defp goal_template(entry) do
+    raise ArgumentError,
+          "goal #{inspect(entry)} in goals.exs needs :key, :kind, :title and a :targets list"
+  end
+
+  defp target({skill, level, importance}, _goal_key),
+    do: %Target{key: skill, level: level, importance: importance, origin: :template}
+
+  defp target(entry, goal_key) do
+    raise ArgumentError,
+          "goal #{inspect(goal_key)} target #{inspect(entry)} must be {key, level, importance}"
+  end
+
   defp validate!(%{skills: skills} = data) do
-    for {_, %Skill{category: category} = s} <- skills, category != nil do
-      check_key!(skills, category, "category of #{inspect(s.key)}")
-    end
+    skills
+    |> Map.values()
+    |> Enum.filter(& &1.category)
+    |> Enum.each(&check_key!(skills, &1.category, "category of #{inspect(&1.key)}"))
 
     Enum.each(data.prerequisites, &validate_prerequisite!(&1, skills))
     Enum.each(data.affinities, &validate_affinity!(&1, skills))
