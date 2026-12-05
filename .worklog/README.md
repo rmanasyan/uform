@@ -49,7 +49,7 @@ git log --oneline -- .worklog/README.md
   - Git hooks reject unknown or misplaced `Decision:` trailers.
 - **Why:** the plans carry the design across fresh agent contexts, and the hooks make the work-log rules hard to forget. Trade-off: about an hour of setup before any product code.
 - **Agent's role:** the agent ran a brainstorming session, asked the clarifying questions and wrote the PRD. I made the product calls: the signature features, scope, auth, no daisyUI, and Dokploy. It wrote the hooks test-first.
-- **Commits:** `862d179`, `181ab14`, `72128c0`
+- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`
 - **Looking back:** filled in on day 5
 
 ### D3. Test the pure core first, and gate every push on the same checks
@@ -138,7 +138,7 @@ git log --oneline -- .worklog/README.md
 - **Choice:** daisyUI removed; tokens in `@theme` (light and dark, AA contrast checked); `core_components` rewritten plus `uform_components`; a `/dev/styleguide` page; "today" comes from the browser's local date. Graph SVG is rendered on the server later (M5).
 - **Why:** one language end to end, the design is ours to change, and every component state is visible in one place. Trade-off: we build and test every component ourselves.
 - **Agent's role:** I set the rule (no daisyUI). The agent chose the direction with the frontend-design skill (mist, spruce and sunrise; Geologica display face; an estimate bar that hatches the time transfer saves), checked contrast, and built the components and screens.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `aa593e0`, `9126bc1`, `d6a63ea`, `dbee4cd`, `ef8ff1e`, `a6e27c9`, `e759101`, `23d6f62`, `eb48553`, `81a8cc3`, `ef1c04b`, `1ca6ad6`, `a70c4e7`, `f37319d`, `8a05f33`
 - **Looking back:** filled in on day 5
 
 ## Anything else
