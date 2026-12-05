@@ -5,7 +5,7 @@ defmodule Uform.PathsTest do
 
   alias Uform.Demo.Personas
   alias Uform.Paths
-  alias Uform.Paths.{LearningPath, PathStep, Progress}
+  alias Uform.Paths.{LearningPath, PathStep, Progress, StudySession}
   alias Uform.Profiles
 
   # A Monday.
@@ -215,6 +215,51 @@ defmodule Uform.PathsTest do
       assert p.missed_this_week == 1
       {:ok, p} = Paths.progress(scope, Date.add(@today, 7))
       assert p.missed_this_week == 0
+    end
+
+    test "log_session/4 caps a session at 600 minutes" do
+      {scope, path} = planned_scope()
+      first = hd(pending(path))
+
+      assert {:error, %Ecto.Changeset{} = cs} = Paths.log_session(scope, first.id, 601, @today)
+      assert %{minutes: [_]} = errors_on(cs)
+      assert {:ok, %StudySession{minutes: 600}} = Paths.log_session(scope, first.id, 600, @today)
+
+      # the database enforces the cap too
+      assert_raise Ecto.ConstraintError, ~r/minutes_max/, fn ->
+        Repo.insert!(%StudySession{
+          path_id: path.id,
+          skill_key: first.skill_key,
+          on_date: @today,
+          minutes: 601,
+          status: :done
+        })
+      end
+    end
+
+    test "log_missed/2 records a day once per profile, across versions" do
+      {scope, v1} = planned_scope()
+
+      assert {:ok, %StudySession{} = missed} = Paths.log_missed(scope, @today)
+      assert {:ok, %StudySession{id: same}} = Paths.log_missed(scope, @today)
+      assert same == missed.id
+
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, v2} = Paths.generate(scope, @today)
+      assert {:ok, %StudySession{id: ^same}} = Paths.log_missed(scope, @today)
+      assert {:ok, _} = Paths.log_missed(scope, Date.add(@today, 1))
+
+      assert Repo.aggregate(from(s in StudySession, where: s.status == :missed), :count) == 2
+      assert {:ok, %Progress{missed_this_week: 2}} = Paths.progress(scope, @today)
+
+      # one missed row per path and day in the database ...
+      assert_raise Ecto.ConstraintError, ~r/one_missed_per_day/, fn ->
+        Repo.insert!(%StudySession{path_id: v1.id, on_date: @today, status: :missed})
+      end
+
+      # ... and a day missed on two versions still counts once
+      Repo.insert!(%StudySession{path_id: v2.id, on_date: @today, status: :missed})
+      assert {:ok, %Progress{missed_this_week: 2}} = Paths.progress(scope, @today)
     end
 
     test "log_session/4 validates minutes and ignores other users' steps" do

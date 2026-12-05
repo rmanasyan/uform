@@ -217,7 +217,7 @@ defmodule Uform.Paths do
   @doc """
   Records `minutes` of done study on a pending step of the active path.
   Returns `{:error, :not_found}` for any other step, and a changeset error
-  for non-positive minutes.
+  unless `minutes` is between 1 and `StudySession.max_minutes/0` (600).
   """
   @spec log_session(Scope.t(), Ecto.UUID.t(), pos_integer(), Date.t()) ::
           {:ok, StudySession.t()} | {:error, :not_found | Ecto.Changeset.t()}
@@ -238,17 +238,40 @@ defmodule Uform.Paths do
     end
   end
 
-  @doc "Records a missed study day on the active path."
+  @doc """
+  Records a missed study day on the active path. Idempotent per profile and
+  date: a day already recorded, on any version of the path, returns that
+  session. A unique index on missed days per path backs this up against
+  concurrent requests (the insert upserts onto it).
+  """
   @spec log_missed(Scope.t(), Date.t()) :: {:ok, StudySession.t()} | {:error, :no_path}
   def log_missed(%Scope{} = scope, %Date{} = on_date) do
     case active_path(scope) do
-      nil ->
-        {:error, :no_path}
+      nil -> {:error, :no_path}
+      path -> record_missed(scope, path, on_date)
+    end
+  end
 
-      path ->
+  defp record_missed(scope, path, on_date) do
+    missed_on =
+      from s in StudySession,
+        join: p in LearningPath,
+        on: p.id == s.path_id,
+        where: p.profile_id == ^path.profile_id and s.status == :missed and s.on_date == ^on_date,
+        limit: 1
+
+    case Repo.one(missed_on) do
+      %StudySession{} = missed ->
+        {:ok, missed}
+
+      nil ->
         %StudySession{path_id: path.id}
         |> StudySession.changeset(%{on_date: on_date, minutes: 0, status: :missed})
-        |> Repo.insert()
+        |> Repo.insert(
+          on_conflict: {:replace, [:updated_at]},
+          conflict_target: {:unsafe_fragment, "(path_id, on_date) WHERE status = 'missed'"},
+          returning: true
+        )
         |> broadcast(scope, path.id)
     end
   end
@@ -339,19 +362,19 @@ defmodule Uform.Paths do
     |> Enum.sum_by(fn {_, sum} -> sum end)
   end
 
+  # Distinct days, so a day recorded on two path versions counts once.
   defp missed_this_week(%LearningPath{profile_id: profile_id}, today) do
     monday = Date.beginning_of_week(today)
     sunday = Date.end_of_week(today)
 
-    Repo.aggregate(
-      from(s in StudySession,
+    Repo.one(
+      from s in StudySession,
         join: p in LearningPath,
         on: p.id == s.path_id,
         where:
           p.profile_id == ^profile_id and s.status == :missed and
-            s.on_date >= ^monday and s.on_date <= ^sunday
-      ),
-      :count
+            s.on_date >= ^monday and s.on_date <= ^sunday,
+        select: count(s.on_date, :distinct)
     )
   end
 end
