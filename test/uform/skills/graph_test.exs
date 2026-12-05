@@ -75,4 +75,54 @@ defmodule Uform.Skills.GraphTest do
   test "requires/2 keeps the dev catalog order", %{graph: graph} do
     assert Graph.requires(graph, "ecto") == [{"elixir", 2}, {"sql", 2}]
   end
+
+  describe "put_skills/4" do
+    setup do
+      htmx = %Skill{key: "htmx", name: "htmx", category: "javascript", origin: :user}
+      requires_html = %Prerequisite{skill: "htmx", requires: "html", min_level: 2}
+      from_react = %Affinity{from: "reactjs", to: "htmx", factor: 0.2, note: "Components."}
+
+      {:ok, htmx: htmx, requires_html: requires_html, from_react: from_react}
+    end
+
+    test "merges a custom skill and its edges into the catalog graph", %{graph: graph} = ctx do
+      merged = Graph.put_skills(graph, [ctx.htmx], [ctx.requires_html], [ctx.from_react])
+
+      assert Graph.skill(merged, "htmx") == {:ok, ctx.htmx}
+      assert Graph.requires(merged, "htmx") == [{"html", 2}]
+      assert Graph.affinities_to(merged, "htmx") == [ctx.from_react]
+      assert Graph.requires(merged, "liveview") == Graph.requires(graph, "liveview")
+      assert map_size(merged.skills) == map_size(graph.skills) + 1
+      assert Graph.acyclic?(merged)
+    end
+
+    test "replaces skills by key and edges by pair, so merging twice is idempotent",
+         %{graph: graph} = ctx do
+      once = Graph.put_skills(graph, [ctx.htmx], [ctx.requires_html], [ctx.from_react])
+      assert Graph.put_skills(once, [ctx.htmx], [ctx.requires_html], [ctx.from_react]) == once
+
+      renamed = %{ctx.htmx | name: "HTMX", origin: :ai}
+      stricter = %{ctx.requires_html | min_level: 3}
+      stronger = %{ctx.from_react | factor: 0.3}
+      updated = Graph.put_skills(once, [renamed], [stricter], [stronger])
+
+      assert Graph.skill(updated, "htmx") == {:ok, renamed}
+      assert Graph.requires(updated, "htmx") == [{"html", 3}]
+      assert Graph.affinities_to(updated, "htmx") == [stronger]
+    end
+
+    test "adds edges to existing skills after the catalog ones", %{graph: graph} do
+      extra = %Prerequisite{skill: "ecto", requires: "postgresql", min_level: 1}
+      merged = Graph.put_skills(graph, [], [extra], [])
+
+      assert Graph.requires(merged, "ecto") == [{"elixir", 2}, {"sql", 2}, {"postgresql", 1}]
+    end
+
+    test "can create a cycle, which acyclic?/1 reports", %{graph: graph} = ctx do
+      back = %Prerequisite{skill: "html", requires: "htmx", min_level: 1}
+      merged = Graph.put_skills(graph, [ctx.htmx], [ctx.requires_html, back], [])
+
+      refute Graph.acyclic?(merged)
+    end
+  end
 end

@@ -1,9 +1,11 @@
 defmodule Uform.Skills.Skill do
   @moduledoc """
-  A skill in the catalog, identified by a lowercase slug key such as `"reactjs"`.
+  A skill, identified by a lowercase slug key such as `"reactjs"`.
 
-  Kit skills come verbatim from the kit's `skills.json`; added skills come from
-  `extensions.exs` (and later from users or the AI).
+  `origin` says where it comes from: `:kit` skills come verbatim from the
+  kit's `skills.json` and `:added` skills from `extensions.exs` (both compiled
+  into the catalog); `:user` and `:ai` skills are custom skills a learner or
+  the AI adds, merged into a graph with `Uform.Skills.Graph.put_skills/4`.
   """
 
   @enforce_keys [:key, :name]
@@ -14,7 +16,7 @@ defmodule Uform.Skills.Skill do
           name: String.t(),
           category: String.t() | nil,
           complexity: float(),
-          origin: :kit | :added,
+          origin: :kit | :added | :user | :ai,
           kit_id: integer() | nil
         }
 end

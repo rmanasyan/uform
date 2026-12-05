@@ -2,6 +2,10 @@ defmodule Uform.Skills.Graph do
   @moduledoc """
   A pure lookup graph over the skill catalog: skills by key, hard prerequisite
   edges (`requires`) and soft transfer edges (`affinities`, indexed by target).
+
+  Build it from the compiled catalog with `new/1`, then merge a learner's
+  custom skills (origin `:user` or `:ai`, stored by the app outside the
+  catalog) with `put_skills/4` before planning.
   """
 
   alias Uform.Skills.{Affinity, Catalog, Prerequisite, Skill}
@@ -22,14 +26,54 @@ defmodule Uform.Skills.Graph do
     from_parts(Map.values(catalog.skills), catalog.prerequisites, catalog.affinities)
   end
 
-  @doc "Builds the graph from raw skills, prerequisites and affinities."
+  @doc """
+  Builds a graph from raw skills, prerequisites and affinities: the catalog,
+  a pack of custom skills, or test data. Same merge rules as `put_skills/4`.
+  """
   @spec from_parts([Skill.t()], [Prerequisite.t()], [Affinity.t()]) :: t()
   def from_parts(skills, prerequisites, affinities) do
+    put_skills(
+      %__MODULE__{skills: %{}, requires: %{}, affinities: %{}},
+      skills,
+      prerequisites,
+      affinities
+    )
+  end
+
+  @doc """
+  Merges skills and their edges into `graph`, typically a learner's custom
+  skills on top of the catalog graph.
+
+  A skill replaces any skill with the same key. A prerequisite replaces the
+  edge for the same `{skill, requires}` pair and an affinity the one for the
+  same `{from, to}` pair, keeping its place; new edges go after existing ones.
+  Merging the same parts twice therefore gives the same graph.
+
+  Keys are not checked here, and custom edges can close a cycle: callers
+  validate custom data against the graph and check `acyclic?/1` (the planner
+  also returns `{:error, {:cycle, keys}}`).
+  """
+  @spec put_skills(t(), [Skill.t()], [Prerequisite.t()], [Affinity.t()]) :: t()
+  def put_skills(%__MODULE__{} = graph, skills, prerequisites, affinities) do
     %__MODULE__{
-      skills: Map.new(skills, &{&1.key, &1}),
-      requires: Enum.group_by(prerequisites, & &1.skill, &{&1.requires, &1.min_level}),
-      affinities: Enum.group_by(affinities, & &1.to)
+      skills: Enum.reduce(skills, graph.skills, &Map.put(&2, &1.key, &1)),
+      requires: Enum.reduce(prerequisites, graph.requires, &put_prerequisite/2),
+      affinities: Enum.reduce(affinities, graph.affinities, &put_affinity/2)
     }
+  end
+
+  defp put_prerequisite(%Prerequisite{skill: skill, requires: required, min_level: min}, requires) do
+    edge = {required, min}
+    Map.update(requires, skill, [edge], &List.keystore(&1, required, 0, edge))
+  end
+
+  defp put_affinity(%Affinity{from: from, to: to} = affinity, affinities) do
+    Map.update(affinities, to, [affinity], fn existing ->
+      case Enum.find_index(existing, &(&1.from == from)) do
+        nil -> existing ++ [affinity]
+        index -> List.replace_at(existing, index, affinity)
+      end
+    end)
   end
 
   @doc "Looks up a skill by key."
