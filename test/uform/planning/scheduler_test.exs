@@ -100,6 +100,11 @@ defmodule Uform.Planning.SchedulerTest do
              {:error, :no_study_time}
   end
 
+  test "negative weekly minutes is an error, not a loop" do
+    assert Scheduler.schedule([step("a", 10)], avail(weekly_minutes: -60), @monday) ==
+             {:error, :no_study_time}
+  end
+
   test "out-of-range study days are ignored" do
     {:ok, s} = Scheduler.schedule([step("a", 10)], avail(study_days: [1, 8, 1]), @monday)
     assert s.daily_minutes == 180

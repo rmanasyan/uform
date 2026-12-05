@@ -43,7 +43,7 @@ defmodule Uform.Planning.Scheduler do
     availability = %{availability | study_days: valid_days(availability.study_days)}
 
     case daily_minutes(availability) do
-      0 ->
+      daily when daily <= 0 ->
         {:error, :no_study_time}
 
       daily ->
@@ -67,6 +67,7 @@ defmodule Uform.Planning.Scheduler do
 
   defp daily_minutes(%Availability{study_days: []}), do: 0
   defp daily_minutes(%Availability{session_minutes: m}) when m < 1, do: 0
+  defp daily_minutes(%Availability{weekly_minutes: w}) when w < 1, do: 0
 
   defp daily_minutes(%Availability{} = a) do
     round(a.weekly_minutes * Map.fetch!(@multipliers, a.pace) / length(a.study_days))
