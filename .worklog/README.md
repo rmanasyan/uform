@@ -90,6 +90,18 @@ git log --oneline -- .worklog/README.md
 - **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5
 
+### D6. Order steps with our own priority topological sort in a pure core
+
+- **When:** day 2
+- **Area:** architecture
+- **Context:** prerequisites must come first, ties should favour core goal skills and quick wins, and replans must keep done steps and show what moved.
+- **Options considered:** `libgraph` or `:digraph`; a hand-written Kahn's algorithm with a priority tie-break.
+- **Choice:** Kahn's algorithm over the gap subgraph, with ready steps sorted by importance, then minutes, then name. Diffs use a longest increasing subsequence to report only the steps that truly moved. StreamData properties cover the invariants.
+- **Why:** about 50 lines, no dependency, a deterministic order, and properties that check prerequisites-first on random graphs. Trade-off: we own the edge cases.
+- **Agent's role:** the agent chose the algorithm and wrote the property tests first. I accepted it as part of the PRD.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.
