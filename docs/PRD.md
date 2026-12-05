@@ -132,14 +132,14 @@ lib/uform_web/
 |---|---|
 | `custom_skills` | user_id, key, name, category_key, complexity, origin: user / ai, prerequisites (jsonb `[{key, min_level}]`). Catalog skills, edges and goal templates are compiled from `priv/catalog/`, not stored. |
 | `users`, `users_tokens` | From phx.gen.auth. `users.email` is nullable, with a `guest` flag and `guest_expires_at`. Expired guests are purged daily. |
-| `profiles` | user_id, display_name, experience_years, weekly_minutes, session_minutes, study_days[], pace, deadline, timezone |
+| `profiles` | user_id, display_name, experience_years, weekly_minutes, session_minutes, study_days[], pace, deadline, timezone (kept at its `Etc/UTC` default and not editable; "today" comes from the browser) |
 | `profile_skills` | profile_id, skill_key, level 0..4, years |
 | `goals` | profile_id, kind, title, description, source: template / ai / keywords, active |
 | `goal_skills` | goal_id, skill_key, target_level, origin: template / ai / user, excluded |
 | `learning_paths` | profile_id, goal_id, version, status: active / superseded, total_minutes, finish_on, budget_snapshot, diff (jsonb) |
 | `path_steps` | path_id, position, skill_key, from_level, to_level, est_minutes, base_minutes, discount, discount_reason, experience_factor, status: pending / done / skipped, done_at, coach (jsonb) |
 | `study_sessions` | path_id, step_id, on_date, minutes, status: planned / done / missed |
-| `llm_calls` | kind, model, input_tokens, output_tokens, latency_ms, outcome, error_reason. Used for observability and the token budget. |
+| `llm_calls` | user_id, kind, model, input_tokens, output_tokens, latency_ms, outcome, error_reason. Used for observability and the token budget. `user_id` references users with `on_delete: :nilify_all`, so purging guests keeps the global daily-budget accounting. |
 
 **Domain rules (all deterministic and explainable):**
 
@@ -357,7 +357,7 @@ Decisions D7 and D8.
       - `runtime.exs` configures `Swoosh.Adapters.SMTP` for `smtp.mail.me.com:587` with STARTTLS, peer verification and SNI.
       - Smoke-test it by sending a magic link to your own address.
    5. `docs/DEPLOY.md` records all of this so the setup can be reproduced.
-   6. Add Hammer per-IP limits on the LLM actions, plus the daily token cap and an optional access code for AI features.
+   6. Add Hammer per-IP limits on the LLM actions and on `POST /demo` (each call creates and seeds a guest), plus the daily token cap and an optional access code for AI features.
 
 *Gate F:* the deployed URL works, including a magic-link login and the guest demo. Decisions D12–D13.
 
