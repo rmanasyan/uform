@@ -66,6 +66,18 @@ git log --oneline -- .worklog/README.md
 - **Commits:** `1d81cbd`, `773b1b9`
 - **Looking back:** filled in on day 5
 
+### D4. Keep the curriculum as versioned data files compiled into a pure graph
+
+- **When:** day 2
+- **Area:** data
+- **Context:** the kit's `parent_id` is only a category. Prerequisites, transfer and goals are ours to design, and Elixir and Phoenix aren't in the kit.
+- **Options considered:** prerequisite tables in the DB from day one; hand-coded Elixir maps; versioned data files compiled into a `%Graph{}`.
+- **Choice:** the kit JSON stays verbatim, alongside `.exs` files for extensions, prerequisites, affinities and goals, compiled by `Uform.Skills.Catalog`. The DB holds only user data and skills added by users or the AI (M2).
+- **Why:** curriculum changes are reviewable diffs, the algorithms do no IO, and bad references fail at compile time. Trade-off: a new kit-level skill needs a deploy.
+- **Agent's role:** the agent proposed the layout and drafted the curriculum data. I review the printed plan for Alex at Gate B.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.
