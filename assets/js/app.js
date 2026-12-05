@@ -53,6 +53,20 @@ topbar.config({barColors: {0: brand || "#a15c00"}, shadowColor: "rgba(0, 0, 0, .
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
+// A control that waits on the server says so: LiveView marks it with a
+// loading class (a clicked control, or every control of a form that posts),
+// and this mirrors that class onto aria-busy for assistive tech. The class
+// also shows the button's turning arrow (core_components.ex).
+const loadingClasses = ["phx-click-loading", "phx-submit-loading"]
+new MutationObserver(records => {
+  for (const {target} of records) {
+    if (!(target instanceof HTMLElement) || !target.matches("button, a, [role=button]")) continue
+    const busy = loadingClasses.some(name => target.classList.contains(name))
+    if (busy && target.getAttribute("aria-busy") !== "true") target.setAttribute("aria-busy", "true")
+    if (!busy && target.hasAttribute("aria-busy")) target.removeAttribute("aria-busy")
+  }
+}).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ["class"]})
+
 // connect if there are any LiveViews on the page
 liveSocket.connect()
 

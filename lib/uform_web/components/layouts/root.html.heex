@@ -12,47 +12,6 @@
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
     <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
     </script>
-    <script nonce={@csp_nonce}>
-      (() => {
-        const systemTheme = () => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-
-        // Marks the theme buttons' pressed state (the server can't know it).
-        const syncPressed = () => {
-          const root = document.documentElement;
-          const current = root.getAttribute("data-theme-source") === "system" ? "system" : root.getAttribute("data-theme");
-          document.querySelectorAll("[data-phx-theme]").forEach((el) => {
-            el.setAttribute("aria-pressed", String(el.dataset.phxTheme === current));
-          });
-        };
-
-        const setTheme = (theme) => {
-          if (theme === "system") {
-            localStorage.removeItem("phx:theme");
-            document.documentElement.setAttribute("data-theme", systemTheme());
-            document.documentElement.setAttribute("data-theme-source", "system");
-          } else {
-            localStorage.setItem("phx:theme", theme);
-            document.documentElement.setAttribute("data-theme", theme);
-            document.documentElement.setAttribute("data-theme-source", "user");
-          }
-          syncPressed();
-        };
-        if (!document.documentElement.hasAttribute("data-theme")) {
-          setTheme(localStorage.getItem("phx:theme") || "system");
-        }
-        window.addEventListener("storage", (e) => e.key === "phx:theme" && setTheme(e.newValue || "system"));
-        window.addEventListener("phx:set-theme", (e) => setTheme(e.target.dataset.phxTheme));
-        // On load, and after LiveView joins or navigates and renders new buttons.
-        document.addEventListener("DOMContentLoaded", syncPressed);
-        window.addEventListener("phx:page-loading-stop", syncPressed);
-
-        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
-          if (document.documentElement.getAttribute("data-theme-source") === "system") {
-            document.documentElement.setAttribute("data-theme", systemTheme());
-          }
-        });
-      })();
-    </script>
   </head>
   <body class="min-h-dvh bg-canvas text-ink antialiased">
     {@inner_content}

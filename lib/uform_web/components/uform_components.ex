@@ -20,6 +20,7 @@ defmodule UformWeb.UformComponents do
   import UformWeb.CoreComponents, only: [button: 1, icon: 1, error: 1, translate_error: 1]
 
   alias Phoenix.LiveView.JS
+  alias UformWeb.CoreComponents
   alias UformWeb.Format
 
   ## Layout primitives
@@ -328,7 +329,7 @@ defmodule UformWeb.UformComponents do
     <span
       class={[
         "rounded-chip border px-1 text-xs leading-4 font-medium whitespace-nowrap",
-        @origin == :added && "border-current/20 bg-sun-soft text-sun-soft-ink",
+        @origin == :added && "border-current/20 bg-cool-soft text-cool-soft-ink",
         @origin == :user && "border-line bg-sunk text-ink-muted",
         @origin == :ai && "border-current/20 bg-ai-soft text-ai-soft-ink"
       ]}
@@ -1057,20 +1058,26 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  @doc "Opens a `sheet/1` by id."
+  @doc """
+  Opens a `sheet/1` by id. It first remembers what had focus (`:focus`: the
+  control that opened it, whether by a click that pushed an event or by a
+  JS command), so closing the sheet returns focus there.
+  """
   def show_sheet(js \\ %JS{}, id) when is_binary(id) do
     js
+    |> JS.push_focus(to: ":focus")
     |> JS.show(to: "##{id}")
     |> JS.show(
       to: "##{id}-bg",
-      time: 200,
-      transition: {"transition-opacity ease-out-soft duration-200", "opacity-0", "opacity-100"}
+      time: CoreComponents.motion_ms(:base),
+      transition:
+        {"transition-opacity ease-out-soft duration-(--motion-base)", "opacity-0", "opacity-100"}
     )
     |> JS.show(
       to: "##{id}-container",
-      time: 240,
+      time: CoreComponents.motion_ms(:base),
       transition:
-        {"transition-[opacity,transform] ease-out-soft duration-240",
+        {"transition-[opacity,transform] ease-out-soft duration-(--motion-base)",
          "opacity-0 translate-y-6 sm:translate-y-2 sm:scale-[0.98]",
          "opacity-100 translate-y-0 sm:scale-100"}
     )
@@ -1078,20 +1085,21 @@ defmodule UformWeb.UformComponents do
     |> JS.focus_first(to: "##{id}-content")
   end
 
-  @doc "Closes a `sheet/1` by id."
+  @doc "Closes a `sheet/1` by id, and returns focus to what opened it."
   def hide_sheet(js \\ %JS{}, id) do
     js
     |> JS.hide(
       to: "##{id}-bg",
-      time: 160,
-      transition: {"transition-opacity ease-in-soft duration-150", "opacity-100", "opacity-0"}
+      time: CoreComponents.motion_ms(:fast),
+      transition:
+        {"transition-opacity ease-in-soft duration-(--motion-fast)", "opacity-100", "opacity-0"}
     )
     |> JS.hide(
       to: "##{id}-container",
-      time: 160,
+      time: CoreComponents.motion_ms(:fast),
       transition:
-        {"transition-[opacity,transform] ease-in-soft duration-150", "opacity-100 translate-y-0",
-         "opacity-0 translate-y-4"}
+        {"transition-[opacity,transform] ease-in-soft duration-(--motion-fast)",
+         "opacity-100 translate-y-0", "opacity-0 translate-y-4"}
     )
     |> JS.hide(to: "##{id}", transition: {"block", "block", "hidden"})
     |> JS.remove_class("overflow-hidden", to: "body")
@@ -1253,7 +1261,8 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   A remove button for a chip or row, with an accessible label. The icon is
-  small, but a transparent pseudo-element makes the tap target 44 px.
+  small, but a transparent pseudo-element makes the tap target 44 px. While
+  LiveView waits on its click, the cross turns into a turning arrow.
   """
   attr :label, :string, required: true
   attr :rest, :global, include: ~w(phx-click phx-value-key disabled)
@@ -1266,12 +1275,17 @@ defmodule UformWeb.UformComponents do
         "press relative flex size-6 shrink-0 items-center justify-center rounded-chip after:absolute after:-inset-2.5",
         "text-current/70 transition-[background-color,color,transform] duration-(--motion-fast)",
         "hover:bg-ink/10 hover:text-current active:bg-ink/15",
-        "disabled:cursor-not-allowed disabled:opacity-55"
+        "disabled:cursor-not-allowed disabled:opacity-55",
+        "phx-click-loading:cursor-progress phx-click-loading:text-current"
       ]}
       aria-label={@label}
       {@rest}
     >
-      <.icon name="hero-x-mark-mini" class="size-4" />
+      <.icon name="hero-x-mark-mini" class="size-4 phx-click-loading:hidden" />
+      <.icon
+        name="hero-arrow-path-mini"
+        class="hidden size-4 motion-safe:animate-spin phx-click-loading:inline-block"
+      />
     </button>
     """
   end

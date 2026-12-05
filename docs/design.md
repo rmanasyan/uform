@@ -154,8 +154,10 @@ Every public component keeps its name, attrs, slots and values; new attrs defaul
   - Active: `.press` (in `app.css`) sinks a control 1px while it's held, never while disabled. Labels that wrap a native input use `active:translate-y-px`.
   - Focus: the one global ring (2px `primary`, offset 2px), instant. Full-height nav links, menu rows and inputs draw it inset (`-outline-offset-*`). Never `transition-colors` on a focusable element, because it animates the ring's colour: list the properties.
   - Disabled: the native attribute, `opacity-55` and `cursor-not-allowed`, all three.
-  - Loading: `phx-click-loading:` / `phx-submit-loading:` dim to 70% with a progress cursor.
-  - Error: a field's edge turns `danger`, it gets `aria-invalid`, and `error/1` says what to fix. Success is the toast or flash that repeats the verb.
+  - Loading reads as loading, not as disabled: a button keeps its full colour, takes a progress cursor and shows a turning arrow before its label (`phx-click-loading:`, or a form's `type="submit"` button under `phx-submit-loading`); `remove_button` swaps its cross for the arrow. `app.js` mirrors the loading classes onto `aria-busy`.
+  - Error: a field gets `aria-invalid`, which turns its edge and ring `danger` (an `aria-invalid:` variant, so it outranks the base edge and its hover), and `aria-describedby` points at `error/1`'s message, which says what to fix. Success is the toast or flash that repeats the verb.
+  - Motion in JS commands (menu, sheet, `show/2`, `hide/2`) uses the tokens: `duration-(--motion-fast)` or `duration-(--motion-base)` with `CoreComponents.motion_ms/1` as the `time`, so reduced motion zeroes them too.
+  - A sheet remembers what had focus when it opens (`show_sheet/2` pushes `:focus`) and returns focus there when it closes, whether a click or the server opened it.
 - **Buttons:**
   - Primary: `bg-primary text-primary-ink`, 500, `rounded-control`. `sm` 32px, `md` 40px, `lg` 48px (the landing page's); `sm` and `md` grow to 44px below `sm`.
   - Secondary: a 1px `border-line-strong` on `bg-surface`, with the same radius and height.
@@ -204,6 +206,7 @@ From `uform_components.ex` and `path_components.ex`:
   - Start every LiveView with `<Layouts.app flash={@flash} current_scope={@current_scope} active={:today}>`.
   - `active` highlights the tab.
   - `width` is `narrow` for forms, `default` for most pages and `wide` for the path.
+  - **One column for the bar and the page:** the top bar's container is the page's column, so the wordmark, the tabs and the page title start on one edge. The column is `max-w-3xl` by default and `max-w-5xl` when wide. A signed-in `narrow` page (a form among the tabs: Profile, Settings) keeps the default column and holds its content to `max-w-xl` from that edge. A signed-out `narrow` page (log in, sign up) is its own centred `max-w-xl` column, bar included. A screen that needs more than the default column must say why; the wide path moves the shell's edge between tabs, which Task 6 settles.
 - **App screens** (everything but `/`):
   - The shell is the top bar, which collapses to the bottom tab bar under 60rem (`shell:`). There is no sidebar: five destinations.
   - The current tab is marked by more than colour: a 2px `primary` indicator (under the top-bar tab, over the bottom tab) and, in the tab bar, the solid icon.

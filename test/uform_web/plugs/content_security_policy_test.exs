@@ -23,11 +23,28 @@ defmodule UformWeb.Plugs.ContentSecurityPolicyTest do
     refute script_src =~ "unsafe-eval"
   end
 
-  test "inline scripts in the root layout carry the nonce", %{conn: conn} do
+  test "script-src allows the request's own nonce", %{conn: conn} do
     conn = get(conn, ~p"/")
-    html = html_response(conn, 200)
+    nonce = conn.assigns.csp_nonce
 
-    assert html =~ ~s(<script nonce="#{conn.assigns.csp_nonce}">)
+    [script_src] =
+      conn
+      |> get_resp_header("content-security-policy")
+      |> hd()
+      |> String.split("; ")
+      |> Enum.filter(&String.starts_with?(&1, "script-src"))
+
+    assert script_src =~ "'nonce-#{nonce}'"
+  end
+
+  test "every inline script in the page carries the request's nonce", %{conn: conn} do
+    conn = get(conn, ~p"/")
+    nonce = conn.assigns.csp_nonce
+    doc = conn |> html_response(200) |> LazyHTML.from_document()
+
+    for script <- doc |> LazyHTML.query("script:not([src])") |> Enum.to_list() do
+      assert LazyHTML.attribute(script, "nonce") == [nonce]
+    end
   end
 
   test "every request gets a fresh nonce", %{conn: conn} do

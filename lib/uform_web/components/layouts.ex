@@ -7,6 +7,7 @@ defmodule UformWeb.Layouts do
   use UformWeb, :html
 
   alias Uform.Accounts.User
+  alias UformWeb.CoreComponents
 
   # Embed all files in layouts/* within this module.
   # The default root.html.heex file contains the HTML
@@ -34,6 +35,13 @@ defmodule UformWeb.Layouts do
   `width` is `"narrow"` for forms, `"default"` for most pages and
   `"wide"` for the path.
 
+  The top bar and the page share one column, so the wordmark, the tabs and
+  the page title start on the same edge (docs/design.md, Page rules):
+  `max-w-3xl` by default and `max-w-5xl` when wide. A signed-in narrow page
+  (a form among the tabs) keeps the default column and holds its content to
+  `max-w-xl` from that edge; a signed-out narrow page (log in, sign up) is
+  its own `max-w-xl` column, bar included.
+
   ## Examples
 
       <Layouts.app flash={@flash} current_scope={@current_scope} active={:today}>
@@ -59,7 +67,9 @@ defmodule UformWeb.Layouts do
       assign(assigns,
         sections: sections(),
         user: user,
-        guest?: user != nil and User.guest?(user)
+        guest?: user != nil and User.guest?(user),
+        column: column(assigns.width, user),
+        held?: assigns.width == "narrow" and user != nil
       )
 
     ~H"""
@@ -70,11 +80,11 @@ defmodule UformWeb.Layouts do
       {gettext("Skip to content")}
     </a>
     <header class="sticky top-0 z-40 border-b border-line bg-canvas">
-      <div class="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:px-6 shell:gap-8">
+      <div class={["mx-auto flex h-14 items-center gap-4 px-4 sm:px-6 shell:gap-8", @column]}>
         <.link
           id="home-link"
           navigate={if @user, do: ~p"/today", else: ~p"/"}
-          class="-mx-1.5 -my-1 rounded-control px-1.5 py-1"
+          class="-mx-1.5 -my-1 rounded-control px-1.5 py-1 max-sm:-my-3 max-sm:py-3"
         >
           <.wordmark />
         </.link>
@@ -115,14 +125,13 @@ defmodule UformWeb.Layouts do
 
     <main
       id="main"
-      class={[
-        "mx-auto px-4 pt-6 pb-28 sm:px-6 sm:pt-10 shell:pb-16",
-        @width == "narrow" && "max-w-xl",
-        @width == "default" && "max-w-3xl",
-        @width == "wide" && "max-w-5xl"
-      ]}
+      class={["mx-auto px-4 pt-6 pb-28 sm:px-6 sm:pt-10 shell:pb-16", @column]}
     >
-      {render_slot(@inner_block)}
+      <%= if @held? do %>
+        <div class="max-w-xl">{render_slot(@inner_block)}</div>
+      <% else %>
+        {render_slot(@inner_block)}
+      <% end %>
     </main>
 
     <nav
@@ -155,6 +164,10 @@ defmodule UformWeb.Layouts do
     <.flash_group flash={@flash} />
     """
   end
+
+  defp column("wide", _user), do: "max-w-5xl"
+  defp column("narrow", nil), do: "max-w-xl"
+  defp column(_width, _user), do: "max-w-3xl"
 
   @doc """
   The uform wordmark: one word in the display face at 500, its "u" (you) in
@@ -207,12 +220,8 @@ defmodule UformWeb.Layouts do
           "hover:bg-sunk aria-expanded:bg-sunk"
         ]}
       >
-        <span class={[
-          "flex size-7 shrink-0 items-center justify-center rounded-chip",
-          @guest? && "bg-sun-soft text-sun-soft-ink",
-          !@guest? && "bg-sunk text-ink-muted"
-        ]}>
-          <.icon name={if @guest?, do: "hero-sparkles-mini", else: "hero-user-mini"} class="size-4" />
+        <span class="flex size-7 shrink-0 items-center justify-center rounded-chip bg-sunk text-ink-muted">
+          <.icon name="hero-user-mini" class="size-4" />
         </span>
         <span class="truncate">
           {if @guest?, do: gettext("Guest (demo)"), else: @user.email}
@@ -303,10 +312,12 @@ defmodule UformWeb.Layouts do
   defp toggle_menu do
     JS.toggle(
       to: "#account-menu-panel",
+      time: CoreComponents.motion_ms(:fast),
       in:
-        {"transition-[opacity,transform] ease-out-soft duration-150", "opacity-0 -translate-y-1",
-         "opacity-100 translate-y-0"},
-      out: {"transition-opacity ease-in-soft duration-100", "opacity-100", "opacity-0"}
+        {"transition-[opacity,transform] ease-out-soft duration-(--motion-fast)",
+         "opacity-0 -translate-y-1", "opacity-100 translate-y-0"},
+      out:
+        {"transition-opacity ease-in-soft duration-(--motion-fast)", "opacity-100", "opacity-0"}
     )
     |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#account-menu-button")
     |> JS.focus_first(to: "#account-menu-button[aria-expanded=true] + #account-menu-panel")
@@ -327,11 +338,10 @@ defmodule UformWeb.Layouts do
 
   # The guest's log-out row: close the menu and ask first. Focus parks on the
   # account button before the menu hides (hiding the focused row would drop
-  # focus, and LiveView's focus retry with it), then moves into the sheet;
-  # closing the sheet returns it to the account button.
+  # focus, and LiveView's focus retry with it); show_sheet/2 remembers it and
+  # moves focus into the sheet, and closing the sheet returns it there.
   defp confirm_end_demo do
-    JS.push_focus(to: "#account-menu-button")
-    |> JS.focus(to: "#account-menu-button")
+    JS.focus(to: "#account-menu-button")
     |> hide_menu()
     |> show_sheet("log-out-sheet")
   end

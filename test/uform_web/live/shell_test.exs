@@ -79,9 +79,15 @@ defmodule UformWeb.ShellTest do
       row = view |> element("#account-menu-panel button#end-demo") |> render()
       ops = row |> LazyHTML.from_fragment() |> js_ops("phx-click")
 
-      assert Enum.any?(ops, &match?(["show", %{"to" => "#log-out-sheet"}], &1))
+      park = Enum.find_index(ops, &match?(["focus", %{"to" => "#account-menu-button"}], &1))
+      remember = Enum.find_index(ops, &match?(["push_focus", %{"to" => ":focus"}], &1))
+      show = Enum.find_index(ops, &match?(["show", %{"to" => "#log-out-sheet"}], &1))
       assert Enum.any?(ops, &match?(["hide", %{"to" => "#account-menu-panel"}], &1))
-      assert Enum.any?(ops, &match?(["push_focus", %{"to" => "#account-menu-button"}], &1))
+
+      # Focus parks on the account button, the sheet remembers it, then opens:
+      # closing the sheet returns focus to the button.
+      assert park && remember && show
+      assert park < remember and remember < show
 
       # The sheet asks first; its danger button is the link that logs out.
       assert has_element?(view, "#log-out-sheet [role=dialog]", "End the demo?")

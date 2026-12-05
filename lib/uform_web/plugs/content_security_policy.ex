@@ -2,9 +2,9 @@ defmodule UformWeb.Plugs.ContentSecurityPolicy do
   @moduledoc """
   Sets a strict Content-Security-Policy with a fresh nonce per request.
 
-  The nonce is assigned as `:csp_nonce`, so the few inline scripts we allow
-  (the theme bootstrap in the root layout, LiveDashboard) opt in explicitly
-  with `nonce={@csp_nonce}`. Everything else must be served from our origin.
+  The nonce is assigned as `:csp_nonce`, so any inline script we allow opts
+  in explicitly with `nonce={@csp_nonce}`. Today only LiveDashboard has one;
+  the root layout has none since the app went light only (D9). Everything else must be served from our origin.
   Inline `style` attributes stay allowed for computed widths (progress bars).
   """
   @behaviour Plug

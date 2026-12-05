@@ -183,6 +183,7 @@ defmodule UformWeb.Dev.StyleguideLive do
                 placeholder="300"
               />
               <.input
+                id="sg-err"
                 name="err"
                 value="0"
                 label="With an error"
@@ -335,7 +336,7 @@ defmodule UformWeb.Dev.StyleguideLive do
           </h3>
           <.panel class="divide-y divide-line px-4 sm:px-5">
             <.step_card
-              id="sg-row-done"
+              id="sg-step-done"
               position={1}
               name="SQL"
               from={1}
@@ -347,7 +348,7 @@ defmodule UformWeb.Dev.StyleguideLive do
               class="py-4"
             />
             <.step_card
-              id="sg-row-skipped"
+              id="sg-step-skipped"
               name="Functional programming"
               from={0}
               to={1}

@@ -114,12 +114,14 @@ defmodule UformWeb.CoreComponents do
     if rest[:href] || rest[:navigate] || rest[:patch] do
       ~H"""
       <.link class={@classes} {@rest}>
+        <.icon name="hero-arrow-path-mini" class={spinner_class()} />
         {render_slot(@inner_block)}
       </.link>
       """
     else
       ~H"""
       <button class={@classes} {@rest}>
+        <.icon name="hero-arrow-path-mini" class={spinner_class()} />
         {render_slot(@inner_block)}
       </button>
       """
@@ -134,11 +136,22 @@ defmodule UformWeb.CoreComponents do
       "transition-[background-color,border-color,color,opacity,transform]",
       "duration-(--motion-fast) ease-out-soft",
       "disabled:cursor-not-allowed disabled:opacity-55",
-      "phx-click-loading:cursor-progress phx-click-loading:opacity-70",
-      "phx-submit-loading:cursor-progress phx-submit-loading:opacity-70",
+      "phx-click-loading:cursor-progress phx-submit-loading:cursor-progress phx-submit-loading:opacity-100",
       size_class(size),
       variant_class(variant),
       extra
+    ]
+  end
+
+  # Loading reads as loading, not as disabled: the control keeps its full
+  # colour, takes a progress cursor and shows a turning arrow before its
+  # label (a clicked control, or a form's submit button while it posts;
+  # LiveView locks the form's other buttons meanwhile). app.js mirrors the
+  # loading classes onto aria-busy.
+  defp spinner_class do
+    [
+      "hidden size-4 shrink-0 motion-safe:animate-spin",
+      "phx-click-loading:inline-block [.phx-submit-loading[type=submit]_&]:inline-block"
     ]
   end
 
@@ -248,9 +261,9 @@ defmodule UformWeb.CoreComponents do
 
   def input(%{type: "checkbox"} = assigns) do
     assigns =
-      assign_new(assigns, :checked, fn ->
-        Form.normalize_value("checkbox", assigns[:value])
-      end)
+      assigns
+      |> assign_new(:checked, fn -> Form.normalize_value("checkbox", assigns[:value]) end)
+      |> assign_error_ids()
 
     ~H"""
     <div class="mb-4">
@@ -272,6 +285,7 @@ defmodule UformWeb.CoreComponents do
           value="true"
           checked={@checked}
           aria-invalid={@errors != [] && "true"}
+          aria-describedby={@describedby}
           class={
             @class ||
               "size-5 shrink-0 cursor-pointer accent-(--color-primary) disabled:cursor-not-allowed"
@@ -280,12 +294,14 @@ defmodule UformWeb.CoreComponents do
         />
         <span>{@label}</span>
       </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
     </div>
     """
   end
 
   def input(%{type: "select"} = assigns) do
+    assigns = assign_error_ids(assigns)
+
     ~H"""
     <div class="mb-4">
       <label for={@id} class="block">
@@ -298,6 +314,7 @@ defmodule UformWeb.CoreComponents do
             @errors != [] && (@error_class || control_error_class())
           ]}
           aria-invalid={@errors != [] && "true"}
+          aria-describedby={@describedby}
           multiple={@multiple}
           {@rest}
         >
@@ -305,12 +322,14 @@ defmodule UformWeb.CoreComponents do
           {Form.options_for_select(@options, @value)}
         </select>
       </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
     </div>
     """
   end
 
   def input(%{type: "textarea"} = assigns) do
+    assigns = assign_error_ids(assigns)
+
     ~H"""
     <div class="mb-4">
       <label for={@id} class="block">
@@ -323,16 +342,19 @@ defmodule UformWeb.CoreComponents do
             @errors != [] && (@error_class || control_error_class())
           ]}
           aria-invalid={@errors != [] && "true"}
+          aria-describedby={@describedby}
           {@rest}
         >{Form.normalize_value("textarea", @value)}</textarea>
       </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
     </div>
     """
   end
 
   # All other inputs text, datetime-local, url, password, etc. are handled here...
   def input(assigns) do
+    assigns = assign_error_ids(assigns)
+
     ~H"""
     <div class="mb-4">
       <label for={@id} class="block">
@@ -347,17 +369,32 @@ defmodule UformWeb.CoreComponents do
             @errors != [] && (@error_class || control_error_class())
           ]}
           aria-invalid={@errors != [] && "true"}
+          aria-describedby={@describedby}
           {@rest}
         />
       </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
     </div>
     """
   end
 
+  # Each error gets an id the field points at (aria-describedby), so a screen
+  # reader reads what to fix with the field. Without an `id` there is nothing
+  # to point from, and the errors render without ids.
+  defp assign_error_ids(%{errors: errors, id: id} = assigns) do
+    ids = for {_msg, i} <- Enum.with_index(errors), do: id && "#{id}-error-#{i}"
+
+    assign(assigns,
+      indexed_errors: Enum.zip(errors, ids),
+      describedby: id && errors != [] && Enum.join(ids, " ")
+    )
+  end
+
   # A field is a well (bg-sunk) inside a 1px line-strong edge (3:1). The edge
   # never changes width: hover darkens it, focus draws the global ring inset
-  # over it and lifts the well to the surface, an error turns it danger.
+  # over it and lifts the well to the surface. An error turns the edge and
+  # the ring danger; it keys off aria-invalid, a variant, so it outranks the
+  # base edge and its hover in the cascade.
   # 40 px beside a 40 px button; 44 px and 16 px text on phones.
   @doc false
   def control_class do
@@ -366,11 +403,13 @@ defmodule UformWeb.CoreComponents do
       "text-base text-ink placeholder:text-ink-faint sm:text-sm",
       "transition-[border-color,background-color] duration-(--motion-fast) ease-out-soft",
       "hover:border-ink-faint focus:bg-surface focus-visible:-outline-offset-1",
+      "aria-invalid:border-danger aria-invalid:hover:border-danger aria-invalid:focus-visible:outline-danger",
       "disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-line-strong",
       "[&[readonly]]:bg-canvas [&[readonly]]:text-ink-muted"
     ]
   end
 
+  # For a caller's own `class`, which drops control_class/0: the error edge.
   defp control_error_class,
     do: "border-danger hover:border-danger focus-visible:outline-danger"
 
@@ -386,13 +425,15 @@ defmodule UformWeb.CoreComponents do
 
   @doc """
   Renders a field error message. Used by inputs and by custom controls in
-  `UformWeb.UformComponents`.
+  `UformWeb.UformComponents`. `id` lets a field point at it with
+  `aria-describedby`.
   """
+  attr :id, :string, default: nil
   slot :inner_block, required: true
 
   def error(assigns) do
     ~H"""
-    <p class="mt-1.5 flex items-center gap-1.5 text-sm text-danger">
+    <p id={@id} class="mt-1.5 flex items-center gap-1.5 text-sm text-danger">
       <.icon name="hero-exclamation-circle-mini" class="size-4 shrink-0" />
       {render_slot(@inner_block)}
     </p>
@@ -565,33 +606,42 @@ defmodule UformWeb.CoreComponents do
 
   ## JS Commands
 
+  # JS transitions run on the motion tokens: the classes read the CSS
+  # variable (zeroed under reduced motion) and `time` matches its value.
+  @motion_fast 120
+  @motion_base 220
+
+  @doc false
+  def motion_ms(:fast), do: @motion_fast
+  def motion_ms(:base), do: @motion_base
+
   @doc """
-  Shows the element(s) matching `selector` with a short fade and rise.
-  Chains onto `js`.
+  Shows the element(s) matching `selector` with a short fade and rise
+  (`--motion-base`). Chains onto `js`.
   """
   @spec show(JS.t(), String.t()) :: JS.t()
   def show(js \\ %JS{}, selector) do
     JS.show(js,
       to: selector,
-      time: 200,
+      time: @motion_base,
       transition:
-        {"transition-[opacity,transform] ease-out-soft duration-200", "opacity-0 translate-y-2",
-         "opacity-100 translate-y-0"}
+        {"transition-[opacity,transform] ease-out-soft duration-(--motion-base)",
+         "opacity-0 translate-y-2", "opacity-100 translate-y-0"}
     )
   end
 
   @doc """
-  Hides the element(s) matching `selector` with a short fade and drop.
-  Chains onto `js`.
+  Hides the element(s) matching `selector` with a short fade and drop
+  (`--motion-fast`). Chains onto `js`.
   """
   @spec hide(JS.t(), String.t()) :: JS.t()
   def hide(js \\ %JS{}, selector) do
     JS.hide(js,
       to: selector,
-      time: 150,
+      time: @motion_fast,
       transition:
-        {"transition-[opacity,transform] ease-in-soft duration-150", "opacity-100 translate-y-0",
-         "opacity-0 translate-y-2"}
+        {"transition-[opacity,transform] ease-in-soft duration-(--motion-fast)",
+         "opacity-100 translate-y-0", "opacity-0 translate-y-2"}
     )
   end
 
