@@ -14,8 +14,11 @@ defmodule Uform.Demo do
   alias Uform.Demo.Personas
   alias Uform.Paths
   alias Uform.Paths.{LearningPath, PathStep}
+  alias Uform.Planning
+  alias Uform.Planning.Outcome
   alias Uform.Profiles
   alias Uform.Repo
+  alias Uform.Skills.{Catalog, Graph}
 
   @doc """
   Creates a guest and seeds it with persona Alex as of `today`. Shared by
@@ -44,6 +47,28 @@ defmodule Uform.Demo do
          {:ok, path} <- Paths.generate(scope, today) do
       add_progress(scope, path, today)
     end
+  end
+
+  @doc """
+  Alex's plan from the pure planner (`Uform.Planning.build/1`) as of
+  `today`: the steps, order and estimates `seed/2` stores, before any
+  progress, with no database. The landing page draws its hero from it, so
+  the hero can't drift from the demo.
+  """
+  @spec plan(Date.t()) :: {:ok, Outcome.t()} | {:error, {:cycle, [String.t()]}}
+  def plan(%Date{} = today) do
+    alex = Personas.alex()
+    catalog = Catalog.dev()
+    {:ok, template} = Catalog.goal_template(catalog, alex.goal_template)
+
+    Planning.build(%{
+      graph: Graph.new(catalog),
+      levels: alex.levels,
+      experience_years: alex.experience_years,
+      targets: template.targets,
+      availability: alex.availability,
+      from: today
+    })
   end
 
   defp profile_attrs(alex) do

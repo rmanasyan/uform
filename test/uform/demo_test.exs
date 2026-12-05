@@ -43,6 +43,27 @@ defmodule Uform.DemoTest do
     assert Enum.any?(sessions, &(&1.status == :missed and &1.on_date == Date.add(@today, -1)))
   end
 
+  test "plan/1 plans, without the database, the steps seed/2 stores" do
+    {:ok, user} = Uform.Accounts.create_guest()
+    scope = Scope.for_user(user)
+    {:ok, _path} = Demo.seed(scope, @today)
+
+    assert {:ok, %Uform.Planning.Outcome{plan: plan}} = Demo.plan(@today)
+
+    planned =
+      for s <- plan.steps ++ plan.skipped do
+        {s.key, s.position, s.from, s.to, s.minutes, s.base_minutes, s.discount, s.transfer_from}
+      end
+
+    stored =
+      for s <- Paths.active_path(scope).steps do
+        {s.skill_key, s.position, s.from_level, s.to_level, s.est_minutes, s.base_minutes,
+         s.discount, s.transfer_from}
+      end
+
+    assert Enum.sort(planned) == Enum.sort(stored)
+  end
+
   test "seed/2 works for a confirmed email user too" do
     scope = user_scope_fixture()
     assert {:ok, _} = Demo.seed(scope, @today)

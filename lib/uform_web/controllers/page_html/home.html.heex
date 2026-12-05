@@ -1,12 +1,23 @@
 <Layouts.app flash={@flash} current_scope={@current_scope} width="wide">
-  <section class="grid items-center gap-10 py-4 md:grid-cols-[1.1fr_1fr] md:gap-14 md:py-12">
-    <div>
-      <h1 class="font-display text-3xl font-bold tracking-tight text-ink text-balance sm:text-5xl">
-        Learn the stack you're moving to, 20 minutes at a time.
+  <%!-- Settled hero: the head and one sentence on the left half, the demo
+       plan's path on the right, centred in the screen under the bar. --%>
+  <section
+    id="hero"
+    aria-labelledby="hero-title"
+    class={[
+      "grid items-center gap-10 pb-14",
+      "shell:-mt-10 shell:min-h-[calc(100svh-3.5rem)] shell:grid-cols-2 shell:gap-16 shell:pt-10 shell:pb-16"
+    ]}
+  >
+    <div class="min-w-0">
+      <h1 id="hero-title" class="text-5xl text-ink">
+        <span class="whitespace-nowrap">Learn your</span>
+        <span class="whitespace-nowrap">next stack,</span>
+        <span class="whitespace-nowrap">20 minutes</span>
+        <span class="whitespace-nowrap">at a time.</span>
       </h1>
-      <p class="mt-5 max-w-prose text-lg text-ink-muted text-pretty">
-        Tell uform what you already know and where you're heading. It skips what carries over,
-        orders the rest with prerequisites first, and plans it into short sessions on the days you choose.
+      <p class="mt-6 max-w-sm text-lg text-ink-muted text-pretty">
+        uform skips what carries over and orders the rest, prerequisites first.
       </p>
       <div class="mt-8 flex flex-wrap items-center gap-3">
         <%= if @current_scope && @current_scope.user do %>
@@ -20,58 +31,98 @@
               <.icon name="hero-play-mini" class="size-5" /> Try the demo
             </.button>
           </.form>
-          <.button size="lg" navigate={~p"/users/register"}>Create an account</.button>
+          <.button id="hero-sign-up" size="lg" navigate={~p"/users/register"}>Sign up</.button>
         <% end %>
       </div>
-      <p :if={!(@current_scope && @current_scope.user)} class="mt-4 text-sm text-ink-muted">
+      <p
+        :if={!(@current_scope && @current_scope.user)}
+        class="mt-4 max-w-sm text-sm text-ink-muted text-pretty"
+      >
         The demo opens as Alex, a frontend developer heading for Elixir backend work.
         No email needed.
       </p>
     </div>
 
-    <div aria-label="Example: three steps from Alex's path" role="img" class="relative">
-      <div class="space-y-3">
-        <.step_card
-          id="hero-step-liveview"
-          position={8}
-          name="Phoenix LiveView"
-          from={0}
-          to={2}
-          minutes={384}
-          base_minutes={656}
-          discount={0.35}
-          transfer_from="React.js"
-          state={:current}
-          origin={:added}
-          reasons={["Goal requires it"]}
-        />
-        <.step_card
-          id="hero-step-phoenix"
-          position={6}
-          name="Phoenix"
-          from={0}
-          to={3}
-          minutes={1254}
-          base_minutes={1786}
-          discount={0.22}
-          transfer_from="Next.js"
-          origin={:added}
-          class="hidden sm:block"
-        />
-        <.step_card
-          id="hero-step-fp"
-          name="Functional Programming"
-          from={0}
-          to={1}
-          minutes={54}
-          base_minutes={120}
-          state={:skipped}
-        />
-      </div>
-    </div>
+    <%!-- The product, live: three steps of the demo plan in the planner's
+         order, the last opened to its transfer reading, and a skipped step
+         with the planner's reason. One surface, cut by hairlines. --%>
+    <figure
+      id="hero-path"
+      data-slot="hero"
+      data-kind="product"
+      class="min-w-0 rounded-card border border-line bg-surface"
+    >
+      <figcaption class="flex items-baseline justify-between gap-4 border-b border-line px-5 py-3">
+        <h2 class="text-sm font-medium tracking-normal text-ink">Alex's path</h2>
+        <p class="text-sm text-ink-muted" phx-no-format><span class="font-mono tabular-nums text-ink">{Format.duration(@hero.total_minutes)}</span> in <span class="font-mono tabular-nums">{@hero.step_count}</span> steps</p>
+      </figcaption>
+
+      <ol class="divide-y divide-line">
+        <li :for={step <- @hero.steps} id={"hero-step-#{step.key}"} class="px-5 py-3.5">
+          <div class="flex items-start gap-3">
+            <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-chip border border-line-strong font-mono text-sm tabular-nums text-ink-muted">
+              {step.position}
+            </span>
+            <%= if step.key == @hero.lead do %>
+              <div class="min-w-0 flex-1 pb-1.5">
+                <h3 class="text-lg text-ink">{step.name}</h3>
+                <p :if={needs(step, @hero.names)} class="text-sm text-ink-muted">
+                  {needs(step, @hero.names)}
+                </p>
+                <%!-- The transfer reading: the estimate at display size, the
+                     struck baseline above it, and what took the time off. --%>
+                <p class="mt-5 flex flex-col-reverse font-mono tabular-nums">
+                  <span class="text-ink" phx-no-format><span class="text-5xl tracking-tighter">{value(step.minutes)}</span><span class="text-2xl text-ink-muted"> {unit(step.minutes)}</span></span>
+                  <span class="text-xl text-ink-faint">
+                    <span class="sr-only">instead of</span>
+                    <span class="line-through decoration-ink-faint" phx-no-format>{Format.duration(step.base_minutes)}</span>
+                  </span>
+                </p>
+                <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                  <span :if={step.transfer_from} phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@hero.names, step.transfer_from)}</span></span>
+                  <span :if={experience(step)} class="text-ink-muted" phx-no-format><span class="font-mono tabular-nums">{experience(step)}</span> for experience</span>
+                </p>
+                <.estimate_bar
+                  minutes={step.minutes}
+                  base_minutes={step.base_minutes}
+                  discount={step.discount}
+                  show_label={false}
+                  class="mt-4"
+                />
+              </div>
+            <% else %>
+              <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
+                <h3 class="text-lg text-ink">{step.name}</h3>
+                <p class="text-right font-mono text-sm tabular-nums text-ink">
+                  {Format.duration(step.minutes)}
+                </p>
+                <p :if={needs(step, @hero.names)} class="text-sm text-ink-muted">
+                  {needs(step, @hero.names)}
+                </p>
+                <p :if={step.transfer_from} class="col-start-2 text-right text-sm" phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@hero.names, step.transfer_from)}</span></p>
+              </div>
+            <% end %>
+          </div>
+        </li>
+      </ol>
+
+      <.step_card
+        :if={@hero.skipped}
+        id="hero-step-fp"
+        frame={false}
+        state={:skipped}
+        name={@hero.skipped.name}
+        from={@hero.skipped.from}
+        to={@hero.skipped.to}
+        minutes={@hero.skipped.minutes}
+        base_minutes={@hero.skipped.base_minutes}
+        skip_reason={PlanText.skipped_reason(@hero.skipped, @hero.names)}
+        class="border-t border-line px-5 py-4"
+      />
+    </figure>
   </section>
 
-  <section class="mt-10 grid gap-8 border-t border-line pt-10 sm:grid-cols-3">
+  <section class="grid gap-8 border-t border-line pt-10 sm:grid-cols-3">
     <div>
       <.icon name="hero-bolt" class="size-6 text-sun-soft-ink" />
       <h2 class="mt-2 font-display text-lg font-semibold text-ink">Skip what you know</h2>
