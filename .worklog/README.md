@@ -34,7 +34,7 @@ git log --oneline -- .worklog/README.md
 - **Choice:** Elixir 1.20 / OTP 29, Phoenix 1.8 LiveView, Ecto with PostgreSQL.
 - **Why:** LiveView gives a rich real-time UI without a JS app, and OTP supervision, timeouts and `start_async` are the idiomatic answer to failing LLM calls. Trade-off: dynamic typing, in a paradigm I still read slowly.
 - **Agent's role:** the agent compared both stacks against the scoring rules and recommended Elixir. I made the call. It then installed the toolchain and ran `mix phx.new`.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `83477e2`, `04c77ec`
 - **Looking back:** filled in on day 5
 
 ### D2. Drive the build from a PRD, with enforced decision trailers
@@ -49,7 +49,7 @@ git log --oneline -- .worklog/README.md
   - Git hooks reject unknown or misplaced `Decision:` trailers.
 - **Why:** the plans carry the design across fresh agent contexts, and the hooks make the work-log rules hard to forget. Trade-off: about an hour of setup before any product code.
 - **Agent's role:** the agent ran a brainstorming session, asked the clarifying questions and wrote the PRD. I made the product calls: the signature features, scope, auth, no daisyUI, and Dokploy. It wrote the hooks test-first.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `862d179`, `181ab14`, `72128c0`
 - **Looking back:** filled in on day 5
 
 ### D3. Test the pure core first, and gate every push on the same checks
@@ -63,7 +63,7 @@ git log --oneline -- .worklog/README.md
   - `mix precommit` (warnings as errors, format, Credo strict, Sobelow, tests), run locally and in GitHub Actions.
 - **Why:** invariants catch ordering bugs that examples miss, and mocks keep tests fast and free. Trade-off: browser checks stay manual (qa-verifier at the gates).
 - **Agent's role:** the agent proposed the strategy and wired the tooling. When Sobelow flagged the missing CSP, it added a nonce-based CSP plug, test-first, instead of silencing the check.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `1d81cbd`, `773b1b9`
 - **Looking back:** filled in on day 5
 
 ## Anything else
