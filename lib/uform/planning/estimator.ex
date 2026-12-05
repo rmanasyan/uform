@@ -15,6 +15,10 @@ defmodule Uform.Planning.Estimator do
   @doc """
   Estimates the minutes needed to move from `requirement.current` to
   `requirement.target`, given the learner's `levels` and `experience_years`.
+
+  A skill missing from the graph uses complexity 1.0. The experience factor is
+  1.2 below 1 year, 1.0 from 1 up to (not including) 3, 0.9 from 3 up to and
+  including 7, and 0.85 above 7.
   """
   @spec estimate(Requirement.t(), Graph.t(), %{String.t() => 0..4}, number()) :: Estimate.t()
   def estimate(%Requirement{} = req, %Graph{} = graph, levels, experience_years) do

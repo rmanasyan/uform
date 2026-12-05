@@ -30,7 +30,7 @@ defmodule Uform.Planning.GapAnalysis do
           not MapSet.member?(excluded, t.key),
           do: {t.key, t.level, t.importance, :goal}
 
-    {required, assumed} = propagate(seeds, graph, levels, excluded, %{}, %{})
+    {required, assumed} = propagate(seeds, graph, levels, excluded)
 
     reqs =
       required
@@ -60,42 +60,49 @@ defmodule Uform.Planning.GapAnalysis do
   defp reason_order(:goal), do: {0, ""}
   defp reason_order({:prerequisite_of, key}), do: {1, key}
 
-  # Worklist over {key, level, importance, reason}. A key is re-expanded only
-  # when its level or importance rises, so cycles still terminate.
-  defp propagate([], _graph, _levels, _excluded, required, assumed), do: {required, assumed}
+  # Worklist over {key, level, importance, reason}. A key is expanded again only
+  # when its level or importance rises, so prerequisite cycles terminate.
+  # Order of the queue does not affect the result.
+  defp propagate(queue, graph, levels, excluded) do
+    ctx = %{graph: graph, levels: levels, excluded: excluded}
+    visit(queue, ctx, %{required: %{}, assumed: %{}})
+  end
 
-  defp propagate(
-         [{key, level, importance, reason} | rest],
-         graph,
-         levels,
-         excluded,
-         required,
-         assumed
-       ) do
-    {old_level, old_imp, reasons} = Map.get(required, key, {0, :recommended, []})
-    new_level = max(old_level, level)
-    new_imp = if :core in [old_imp, importance], do: :core, else: :recommended
-    new_reasons = if reason in reasons, do: reasons, else: [reason | reasons]
-    required = Map.put(required, key, {new_level, new_imp, new_reasons})
+  defp visit([], _ctx, state), do: {state.required, state.assumed}
 
-    unchanged? = {new_level, new_imp} == {old_level, old_imp} and old_level > 0
-    met? = Map.get(levels, key, 0) >= new_level
+  defp visit([{key, level, importance, reason} | queue], ctx, state) do
+    {entry, changed?} = merge(Map.fetch(state.required, key), level, importance, reason)
+    state = put_in(state.required[key], entry)
+    {new_level, new_importance, _reasons} = entry
+    met? = Map.get(ctx.levels, key, 0) >= new_level
 
-    if unchanged? or met? do
-      propagate(rest, graph, levels, excluded, required, assumed)
+    if changed? and not met? do
+      {work, assumed} = expand(ctx, key, new_importance, state.assumed)
+      visit(work ++ queue, ctx, %{state | assumed: assumed})
     else
-      {work, assumed} = expand(graph, key, new_imp, excluded, assumed)
-
-      propagate(Enum.reverse(work) ++ rest, graph, levels, excluded, required, assumed)
+      visit(queue, ctx, state)
     end
   end
 
-  # Splits a key's prerequisites into new work items and excluded (assumed) ones.
-  defp expand(graph, key, importance, excluded, assumed) do
-    graph
+  # Merges a new demand into the existing requirement entry (or creates it).
+  # Returns the entry and whether its level or importance changed (or it is new).
+  defp merge(:error, level, importance, reason), do: {{level, importance, [reason]}, true}
+
+  defp merge({:ok, {old_level, old_importance, reasons}}, level, importance, reason) do
+    new_level = max(old_level, level)
+    new_importance = if :core in [old_importance, importance], do: :core, else: :recommended
+    new_reasons = if reason in reasons, do: reasons, else: [reason | reasons]
+
+    {{new_level, new_importance, new_reasons},
+     {new_level, new_importance} != {old_level, old_importance}}
+  end
+
+  # Turns a key's prerequisites into new work items, or `assumed` entries when excluded.
+  defp expand(ctx, key, importance, assumed) do
+    ctx.graph
     |> Graph.requires(key)
     |> Enum.reduce({[], assumed}, fn {req_key, min_level}, {work, assumed} ->
-      if MapSet.member?(excluded, req_key) do
+      if MapSet.member?(ctx.excluded, req_key) do
         {work, Map.update(assumed, req_key, MapSet.new([key]), &MapSet.put(&1, key))}
       else
         {[{req_key, min_level, importance, {:prerequisite_of, key}} | work], assumed}

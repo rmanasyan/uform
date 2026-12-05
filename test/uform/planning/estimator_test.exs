@@ -61,4 +61,36 @@ defmodule Uform.Planning.EstimatorTest do
     assert f.(5) == 0.9
     assert f.(10) == 0.85
   end
+
+  test "experience factor boundaries at exactly 1, 3 and 7 years" do
+    f = fn years -> Estimator.estimate(req(0, 1), graph(), %{}, years).experience_factor end
+    assert f.(1) == 1.0
+    assert f.(3) == 0.9
+    assert f.(7) == 0.9
+    assert f.(7.5) == 0.85
+  end
+
+  test "skips below 30 minutes but not at exactly 30" do
+    # 120 base minutes x complexity: 0.25 -> 30, 0.2417 -> 29
+    at = Graph.from_parts([%Skill{key: "b", name: "B", category: "x", complexity: 0.25}], [], [])
+
+    below =
+      Graph.from_parts([%Skill{key: "b", name: "B", category: "x", complexity: 0.2417}], [], [])
+
+    assert %Estimate{minutes: 30, skip?: false} = Estimator.estimate(req(0, 1), at, %{}, 2)
+    assert %Estimate{minutes: 29, skip?: true} = Estimator.estimate(req(0, 1), below, %{}, 2)
+  end
+
+  test "caps a scaled discount that exceeds 0.6 only via a factor above the cap" do
+    # factor 0.6 is the catalog maximum, so a raw 0.9 factor must still clamp at 0.6
+    big = Graph.from_parts([], [], [%Affinity{from: "a", to: "b", factor: 0.9, note: "n"}])
+    est = Estimator.estimate(req(0, 2), big, %{"a" => 4}, 2)
+    assert_in_delta est.discount, 0.6, 1.0e-9
+    assert est.minutes == 240
+  end
+
+  test "an unknown skill uses complexity 1.0" do
+    est = Estimator.estimate(req(0, 1), Graph.from_parts([], [], []), %{}, 2)
+    assert est.minutes == 120
+  end
 end

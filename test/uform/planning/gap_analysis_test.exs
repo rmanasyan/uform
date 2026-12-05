@@ -76,6 +76,28 @@ defmodule Uform.Planning.GapAnalysisTest do
     assert res.gaps == []
   end
 
+  test "a prerequisite cycle terminates with the highest levels" do
+    g =
+      Graph.from_parts([skill("a"), skill("b")], [pre("a", "b", 2), pre("b", "a", 3)], [])
+
+    res = GapAnalysis.analyze(g, %{}, [%Target{key: "a", level: 1}], MapSet.new())
+    assert [%{key: "a", target: 3}, %{key: "b", target: 2}] = res.gaps
+  end
+
+  test "a later core target re-expands a subtree first reached as recommended" do
+    targets = [
+      %Target{key: "g", level: 3, importance: :recommended},
+      %Target{key: "q", level: 2, importance: :core}
+    ]
+
+    res = analyze(%{}, targets)
+    assert find(res.gaps, "p").importance == :core
+    assert find(res.gaps, "r").importance == :core
+
+    reversed = analyze(%{}, Enum.reverse(targets))
+    assert find(reversed.gaps, "r").importance == :core
+  end
+
   test "alex needs sql 1→2 as a prerequisite of postgresql and ecto" do
     levels = %{
       "javascript" => 4,
