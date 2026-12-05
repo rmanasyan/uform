@@ -16,14 +16,15 @@ Read `docs/design.md` first: it is the system you hold the UI to. Read the PRD's
 ## Capture
 
 1. The app runs at http://localhost:4000 (`mix phx.server`). If it doesn't respond, say so and stop.
-2. Sign in: open `/dev/sign-in?to=<route>` when that dev route exists; otherwise press "Try the demo" on `/` in the built-in browser (Claude Browser tools). This seeds Alex's demo data.
-3. For each route, screenshot at 1440x900 and at 375x812 (`resize_window`), in light and in dark (the theme toggle). Reset the viewport to desktop when done.
-4. Then exercise what changed: Tab through the screen (is focus always visible and in a sensible order?), open sheets and menus, trigger the actions (mark done, skip, add a skill), and reach the loading, empty and error states where you can.
-5. Use `read_page` and `get_page_text` to check text and structure; `javascript_tool` only to read computed styles or contrast, never to change the page.
+2. Sign in: open `/dev/sign-in?to=<route>` when that dev route exists; otherwise press "Try the demo" on `/` in the built-in browser (Claude Browser tools). This seeds Alex's demo data. If the pane is already signed in, reuse that session.
+3. Review signed-out pages (`/`, log-in, register) in an isolated context (chrome-devtools `new_page` with `isolatedContext`), never by logging out the shared pane: logging out a demo guest ends it for good.
+4. For each route, screenshot at 1440x900 and at 375x812 (`resize_window`), in light and in dark (the theme toggle). Reset the viewport to desktop and the theme to System when done. The screenshot tools save under the session's `tool-results/`; list each path you cite.
+5. Then exercise what changed: Tab through the screen (is focus always visible and in a sensible order?), open sheets and menus, trigger the actions (mark done, skip, add a skill), and reach the loading, empty and error states where you can.
+6. Use `read_page` and `get_page_text` to check text and structure; `javascript_tool` only to read computed styles or contrast, never to change the page.
 
 ## Mechanical pass
 
-If `~/.claude/skills/hallmark/scripts/sloplint.mjs` exists and `puppeteer-core` resolves (`npm ls -g puppeteer-core`), run Hallmark's render tier and include every FAIL:
+If `~/.claude/skills/hallmark/scripts/sloplint.mjs` exists and `puppeteer-core` is available (`npm ls -g puppeteer-core` lists it, or `HALLMARK_PUPPETEER` is set), run Hallmark's render tier and include every FAIL:
 
 ```
 node ~/.claude/skills/hallmark/scripts/sloplint.mjs assets/css/app.css --render --scope app --url "http://localhost:4000/dev/sign-in?to=/today" ...
@@ -43,6 +44,8 @@ App scope for screens behind sign-in, page scope for the landing page. If the to
 7. **Generated tells.** Hallmark's Floor (`~/.claude/skills/hallmark/SKILL.md`, The Floor) when installed, plus: ghost cards, a card inside a card, everything centred, identical card grids, icon tiles over every heading, decorative gradients, glows or dots, emoji as icons, filler copy.
 8. **Dark mode** is as considered as light, not an inversion: surfaces, lines and accents still separate.
 9. **Motion** answers an action (a sheet opening, a step completing) and uses transform and opacity; nothing animates on page load for decoration.
+
+Ignore dev-only overlays (the Tidewave toolbar, the LiveDashboard link): they are not part of the product.
 
 Until the M3.5 Hallmark redesign lands, judge UX and layout (1, 3, 4, 5, 6) and skip visual-style findings: that style is about to be replaced.
 
