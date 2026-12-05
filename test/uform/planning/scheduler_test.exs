@@ -65,13 +65,44 @@ defmodule Uform.Planning.SchedulerTest do
 
   test "pace multiplies daily minutes" do
     paces = Scheduler.compare_paces([step("a", 600)], avail([]), @monday)
+    assert Map.keys(paces) |> Enum.sort() == [:gentle, :sprint, :steady]
+    %{sprint: {:ok, sprint}, steady: {:ok, steady}, gentle: {:ok, gentle}} = paces
 
-    assert paces.sprint.daily_minutes == 90
-    assert paces.steady.daily_minutes == 60
-    assert paces.gentle.daily_minutes == 36
-    assert Date.compare(paces.sprint.finish_on, paces.steady.finish_on) == :lt
-    assert Date.compare(paces.steady.finish_on, paces.gentle.finish_on) == :lt
-    assert Enum.all?(paces, fn {pace, s} -> s.pace == pace end)
+    assert sprint.daily_minutes == 90
+    assert steady.daily_minutes == 60
+    assert gentle.daily_minutes == 36
+    assert Date.compare(sprint.finish_on, steady.finish_on) == :lt
+    assert Date.compare(steady.finish_on, gentle.finish_on) == :lt
+    assert {sprint.pace, steady.pace, gentle.pace} == {:sprint, :steady, :gentle}
+  end
+
+  test "compare_paces keeps a pace with no study time as an error" do
+    av = avail(weekly_minutes: 4, study_days: [1, 2, 3, 4, 5, 6, 7])
+    paces = Scheduler.compare_paces([step("a", 10)], av, @monday)
+
+    assert {:ok, _} = paces.sprint
+    assert {:ok, _} = paces.steady
+    assert paces.gentle == {:error, :no_study_time}
+  end
+
+  test "invalid session length or study days are errors, not loops" do
+    steps = [step("a", 10)]
+
+    assert Scheduler.schedule(steps, avail(session_minutes: 0), @monday) ==
+             {:error, :no_study_time}
+
+    assert Scheduler.schedule(steps, avail(session_minutes: -5), @monday) ==
+             {:error, :no_study_time}
+
+    assert Scheduler.schedule(steps, avail(study_days: [8]), @monday) == {:error, :no_study_time}
+
+    assert Scheduler.schedule(steps, avail(study_days: [0, 9]), @monday) ==
+             {:error, :no_study_time}
+  end
+
+  test "out-of-range study days are ignored" do
+    {:ok, s} = Scheduler.schedule([step("a", 10)], avail(study_days: [1, 8, 1]), @monday)
+    assert s.daily_minutes == 180
   end
 
   test "finish_on is the last session date; empty plan gives nil" do

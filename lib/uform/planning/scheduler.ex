@@ -27,19 +27,21 @@ defmodule Uform.Planning.Scheduler do
 
   @doc """
   Schedules the same path at each pace, for side-by-side comparison.
-  A pace with no study time (see `schedule/3`) is dropped from the map.
+  Every pace is present; each value is the result of `schedule/3`, so a pace
+  with no study time is `{:error, :no_study_time}`.
   """
   @spec compare_paces([Step.t()], Availability.t(), Date.t()) :: %{
-          optional(Availability.pace()) => Schedule.t()
+          sprint: {:ok, Schedule.t()} | {:error, :no_study_time},
+          steady: {:ok, Schedule.t()} | {:error, :no_study_time},
+          gentle: {:ok, Schedule.t()} | {:error, :no_study_time}
         }
   def compare_paces(steps, %Availability{} = availability, %Date{} = from) do
-    for pace <- @paces,
-        {:ok, schedule} <- [schedule(steps, %{availability | pace: pace}, from)],
-        into: %{},
-        do: {pace, schedule}
+    Map.new(@paces, &{&1, schedule(steps, %{availability | pace: &1}, from)})
   end
 
   defp build(steps, availability, from) do
+    availability = %{availability | study_days: valid_days(availability.study_days)}
+
     case daily_minutes(availability) do
       0 ->
         {:error, :no_study_time}
@@ -61,10 +63,13 @@ defmodule Uform.Planning.Scheduler do
     end
   end
 
+  defp valid_days(days), do: days |> Enum.filter(&(&1 in 1..7)) |> Enum.uniq()
+
   defp daily_minutes(%Availability{study_days: []}), do: 0
+  defp daily_minutes(%Availability{session_minutes: m}) when m < 1, do: 0
 
   defp daily_minutes(%Availability{} = a) do
-    round(a.weekly_minutes * Map.fetch!(@multipliers, a.pace) / length(Enum.uniq(a.study_days)))
+    round(a.weekly_minutes * Map.fetch!(@multipliers, a.pace) / length(a.study_days))
   end
 
   defp pending_minutes(steps),
