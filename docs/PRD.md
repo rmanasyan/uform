@@ -105,6 +105,7 @@ lib/uform/
   profiles/      Profiles context. Schemas: Profile, ProfileSkill, Goal, GoalSkill (with user overrides).
   planning/      PURE: GapAnalysis, Estimator, Planner (priority Kahn topo sort),
                  Scheduler (sessions -> finish date, budget fit), Replanner (old vs new -> %Diff{}).
+                 Uform.Planning.build/1 runs gaps -> plan -> paces in one call (%Outcome{}).
   paths/         Paths context. Schemas: LearningPath (versioned), PathStep, StudySession.
                  Functions: create_version, mark_done, mark_missed, next_step.
   coach/         Agent feature: interpret_goal, transfer_notes, explain_replan, readiness_check,

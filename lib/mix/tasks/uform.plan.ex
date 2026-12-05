@@ -8,13 +8,15 @@ defmodule Mix.Tasks.Uform.Plan do
 
       mix uform.plan [--persona alex] [--pace steady] [--from YYYY-MM-DD]
 
-  Needs neither the database nor the web endpoint.
+  All planning happens in `Uform.Planning.build/1`; this task only formats
+  the outcome. Needs neither the database nor the web endpoint.
   """
 
   use Mix.Task
 
   alias Uform.Demo.Personas
-  alias Uform.Planning.{GapAnalysis, Planner, Scheduler, Step}
+  alias Uform.Planning
+  alias Uform.Planning.{Outcome, Step}
   alias Uform.Skills.{Catalog, Graph}
 
   @paces [sprint: "Sprint", steady: "Steady", gentle: "Gentle"]
@@ -39,17 +41,24 @@ defmodule Mix.Tasks.Uform.Plan do
     graph = Graph.new(catalog)
     {:ok, template} = Catalog.goal_template(catalog, persona.goal_template)
 
-    analysis = GapAnalysis.analyze(graph, persona.levels, template.targets, MapSet.new())
+    input = %{
+      graph: graph,
+      levels: persona.levels,
+      experience_years: persona.experience_years,
+      targets: template.targets,
+      availability: availability,
+      from: from
+    }
 
-    plan =
-      case Planner.plan(analysis, graph, persona.levels, persona.experience_years) do
-        {:ok, plan} -> plan
+    outcome =
+      case Planning.build(input) do
+        {:ok, outcome} -> outcome
         {:error, {:cycle, keys}} -> Mix.raise("Prerequisite cycle: #{Enum.join(keys, ", ")}")
       end
 
     # The plan uses → and −; make sure a latin1 terminal does not escape them.
     :io.setopts(:standard_io, encoding: :unicode)
-    IO.puts(render(persona, template, graph, analysis, plan, availability, from))
+    IO.puts(render(persona, template, graph, outcome, availability, from))
   end
 
   defp fetch_persona(name) do
@@ -75,7 +84,8 @@ defmodule Mix.Tasks.Uform.Plan do
     end
   end
 
-  defp render(persona, template, graph, analysis, plan, availability, from) do
+  defp render(persona, template, graph, %Outcome{} = outcome, availability, from) do
+    %Outcome{analysis: analysis, plan: plan, paces: paces} = outcome
     name = fn key -> display_name(graph, key) end
 
     [
@@ -96,7 +106,7 @@ defmodule Mix.Tasks.Uform.Plan do
       "Total: #{hours(plan.total_minutes)}",
       "",
       "Finish date by pace (from #{from})",
-      pace_lines(plan.steps, availability, from)
+      pace_lines(paces, availability)
     ]
     |> List.flatten()
     |> Enum.join("\n")
@@ -133,15 +143,13 @@ defmodule Mix.Tasks.Uform.Plan do
   defp needs_text([], _name), do: ""
   defp needs_text(reqs, name), do: "  needs: " <> Enum.map_join(reqs, ", ", name)
 
-  defp pace_lines(steps, availability, from) do
-    results = Scheduler.compare_paces(steps, availability, from)
-
+  defp pace_lines(paces, availability) do
     for {pace, label} <- @paces do
       selected? = pace == availability.pace
       marker = if selected?, do: "▸ ", else: "  "
       name = String.pad_trailing(label <> if(selected?, do: " (selected)", else: ""), 18)
 
-      case Map.fetch!(results, pace) do
+      case Map.fetch!(paces, pace) do
         {:ok, schedule} ->
           [
             "#{marker}#{name} #{schedule.finish_on}  " <>

@@ -9,6 +9,9 @@ defmodule Uform.Planning.Scheduler do
   @multipliers %{sprint: 1.5, steady: 1.0, gentle: 0.6}
   @paces [:sprint, :steady, :gentle]
 
+  @type result :: {:ok, Schedule.t()} | {:error, :no_study_time}
+  @type paces :: %{sprint: result(), steady: result(), gentle: result()}
+
   @doc """
   Schedules the pending steps of `steps` from `from` (inclusive).
 
@@ -23,8 +26,7 @@ defmodule Uform.Planning.Scheduler do
   without them (which may still miss the deadline, or be `nil` when nothing
   is left); and extending the deadline to `finish_on`.
   """
-  @spec schedule([Step.t()], Availability.t(), Date.t()) ::
-          {:ok, Schedule.t()} | {:error, :no_study_time}
+  @spec schedule([Step.t()], Availability.t(), Date.t()) :: result()
   def schedule(steps, %Availability{} = availability, %Date{} = from) do
     with {:ok, schedule} <- build(steps, availability, from) do
       {:ok, apply_deadline(schedule, steps, availability, from)}
@@ -36,11 +38,7 @@ defmodule Uform.Planning.Scheduler do
   Every pace is present; each value is the result of `schedule/3`, so a pace
   with no study time is `{:error, :no_study_time}`.
   """
-  @spec compare_paces([Step.t()], Availability.t(), Date.t()) :: %{
-          sprint: {:ok, Schedule.t()} | {:error, :no_study_time},
-          steady: {:ok, Schedule.t()} | {:error, :no_study_time},
-          gentle: {:ok, Schedule.t()} | {:error, :no_study_time}
-        }
+  @spec compare_paces([Step.t()], Availability.t(), Date.t()) :: paces()
   def compare_paces(steps, %Availability{} = availability, %Date{} = from) do
     Map.new(@paces, &{&1, schedule(steps, %{availability | pace: &1}, from)})
   end
