@@ -137,17 +137,33 @@ defmodule Mix.Tasks.Uform.Plan do
     results = Scheduler.compare_paces(steps, availability, from)
 
     for {pace, label} <- @paces do
+      selected? = pace == availability.pace
+      marker = if selected?, do: "▸ ", else: "  "
+      name = String.pad_trailing(label <> if(selected?, do: " (selected)", else: ""), 18)
+
       case Map.fetch!(results, pace) do
         {:ok, schedule} ->
           [
-            "  #{String.pad_trailing(label, 7)} #{schedule.finish_on}  #{deadline_status(schedule, availability.deadline)}"
-            | Enum.map(schedule.suggestions, &"      - #{suggestion(&1)}")
+            "#{marker}#{name} #{schedule.finish_on}  #{deadline_status(schedule, availability.deadline)}"
+            | selected_lines(selected?, schedule, availability) ++
+                Enum.map(schedule.suggestions, &"      - #{suggestion(&1)}")
           ]
 
         {:error, :no_study_time} ->
-          "  #{String.pad_trailing(label, 7)} not enough weekly time"
+          "#{marker}#{name} not enough weekly time"
       end
     end
+  end
+
+  defp selected_lines(false, _schedule, _availability), do: []
+
+  defp selected_lines(true, schedule, availability) do
+    sessions = ceil(schedule.daily_minutes / availability.session_minutes)
+
+    [
+      "      #{schedule.daily_minutes} min per study day, #{sessions} sessions of up to " <>
+        "#{availability.session_minutes} min"
+    ]
   end
 
   defp deadline_status(%{fits_deadline: nil}, _), do: ""

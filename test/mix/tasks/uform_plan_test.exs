@@ -59,6 +59,19 @@ defmodule Mix.Tasks.Uform.PlanTest do
         do: assert(req_pos < pos, "#{req} must come before step #{pos}")
   end
 
+  test "--pace marks the selected pace and shows its daily load" do
+    sprint = run(["--from", "2026-12-07", "--pace", "sprint"])
+    gentle = run(["--from", "2026-12-07", "--pace", "gentle"])
+
+    assert sprint =~ ~r/▸ Sprint \(selected\)/
+    refute sprint =~ "Steady (selected)"
+    assert gentle =~ ~r/▸ Gentle \(selected\)/
+    refute gentle =~ "Sprint (selected)"
+    assert sprint =~ ~r/90 min per study day, 5 sessions/
+    assert gentle =~ ~r/36 min per study day, 2 sessions/
+    assert sprint != gentle
+  end
+
   test "rejects bad input" do
     assert_raise Mix.Error, ~r/persona/i, fn -> run(["--persona", "zed"]) end
     assert_raise Mix.Error, ~r/pace/i, fn -> run(["--pace", "warp"]) end
