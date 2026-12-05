@@ -6,10 +6,11 @@ defmodule UformWeb.UserLive.RegistrationTest do
 
   describe "Registration page" do
     test "renders registration page", %{conn: conn} do
-      {:ok, _lv, html} = live(conn, ~p"/users/register")
+      {:ok, lv, html} = live(conn, ~p"/users/register")
 
       assert html =~ "Register"
       assert html =~ "Log in"
+      assert page_title(lv) =~ "Sign up"
     end
 
     test "redirects if already logged in", %{conn: conn} do

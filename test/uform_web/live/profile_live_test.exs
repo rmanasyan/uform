@@ -100,6 +100,21 @@ defmodule UformWeb.ProfileLiveTest do
       assert has_element?(view, "#no-skills")
     end
 
+    test "malformed search, add and remove events keep the view alive", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/profile")
+
+      render_change(view, "search", %{})
+      refute has_element?(view, "#flash-error")
+
+      render_click(view, "add_skill", %{})
+      assert has_element?(view, "#flash-error")
+
+      render_click(view, "remove_skill", %{})
+      assert has_element?(view, "#flash-error")
+      assert has_element?(view, "#skill-search-form")
+      assert has_element?(view, "#no-skills")
+    end
+
     test "the first render shows a skeleton until the socket connects", %{conn: conn} do
       html = conn |> get(~p"/profile") |> html_response(200)
       document = LazyHTML.from_document(html)
@@ -143,6 +158,45 @@ defmodule UformWeb.ProfileLiveTest do
       assert has_element?(view, "#flash-info", "Saved.")
       assert Paths.active_path(scope).version == 1
       assert Profiles.get_profile(scope).weekly_minutes == 600
+    end
+
+    test "an unsaved change shows a bar with the save button until it's saved", %{
+      conn: conn,
+      scope: scope
+    } do
+      {:ok, view, _html} = live(conn, ~p"/profile")
+      refute has_element?(view, "#unsaved-changes")
+
+      # the fixture's skills by key: javascript, reactjs, sql
+      view
+      |> form("#skills-form", %{"profile" => %{"skills" => %{"0" => %{"level" => "3"}}}})
+      |> render_change()
+
+      assert has_element?(view, "#unsaved-changes", "Unsaved changes")
+      assert has_element?(view, "#unsaved-changes #save-skills")
+
+      view |> form("#skills-form") |> render_submit()
+
+      refute has_element?(view, "#unsaved-changes")
+      assert has_element?(view, "#save-skills")
+      javascript = Enum.find(Profiles.get_profile(scope).skills, &(&1.skill_key == "javascript"))
+      assert javascript.level == 3
+    end
+
+    test "the week and the goal show the bar for their own changes", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/profile?step=availability")
+      refute has_element?(view, "#unsaved-changes")
+
+      view
+      |> form("#availability-form", %{"profile" => %{"weekly_minutes" => "600"}})
+      |> render_change()
+
+      assert has_element?(view, "#unsaved-changes #save-availability")
+
+      {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+      refute has_element?(view, "#unsaved-changes")
+      view |> form("#goal-form", %{"goal" => "elixir-phoenix-stack"}) |> render_change()
+      assert has_element?(view, "#unsaved-changes #save-goal")
     end
 
     test "saving skills updates the path", %{conn: conn, scope: scope} do

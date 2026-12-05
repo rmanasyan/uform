@@ -91,6 +91,7 @@ defmodule UformWeb.UserLive.Settings do
 
     socket =
       socket
+      |> assign(:page_title, "Settings")
       |> assign(:guest, User.guest?(user))
       |> assign(:email_form, to_form(email_changeset))
       |> assign(:password_form, to_form(password_changeset))

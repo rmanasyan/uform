@@ -9,15 +9,16 @@ defmodule UformWeb.PathLive do
   Switching the pace or moving the deadline saves the profile only: the
   schedule is derived on read, so no new path version is made. Dropping the
   optional skills changes the plan's inputs, so that handler excludes them
-  and replans once with `Uform.Paths.generate/2`. Skipping a step records
-  progress on the active version. PubSub messages only re-read.
+  and replans once with `Uform.Paths.generate/2`. Skipping a step, and
+  restoring one the learner skipped, record progress on the active version.
+  PubSub messages only re-read.
   """
   use UformWeb, :live_view
 
   import UformWeb.PathComponents
 
   alias Uform.Paths
-  alias Uform.Paths.Progress
+  alias Uform.Paths.{PathStep, Progress}
   alias Uform.Planning.Schedule
   alias Uform.Profiles
   alias UformWeb.{PlanText, PlanUpdates}
@@ -72,6 +73,19 @@ defmodule UformWeb.PathLive do
   # Malformed params (no step id) change nothing; the flash says so.
   def handle_event("skip_step", _params, socket),
     do: {:noreply, put_flash(socket, :error, "That step can't be skipped.")}
+
+  def handle_event("restore_step", %{"id" => id}, socket) when is_binary(id) do
+    case Paths.reopen_step(socket.assigns.current_scope, id) do
+      {:ok, step} ->
+        {:noreply, socket |> load() |> put_flash(:info, "Restored #{step.name}.")}
+
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "That step can't be restored.")}
+    end
+  end
+
+  def handle_event("restore_step", _params, socket),
+    do: {:noreply, put_flash(socket, :error, "That step can't be restored.")}
 
   @impl true
   def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, load(socket)}
@@ -365,16 +379,31 @@ defmodule UformWeb.PathLive do
       <p class="mb-3 text-sm text-ink-muted">You know these well enough to leave them out.</p>
       <.panel class="px-4 sm:px-5">
         <ul class="divide-y divide-line">
-          <li :for={step <- @skipped} id={"skipped-#{step.id}"} class="py-3">
-            <p class="flex flex-wrap items-center gap-2">
-              <span class="font-medium text-ink">{step.name}</span>
-              <.origin_tag origin={@origins[step.skill_key]} />
-            </p>
-            <.level_change from={step.from_level} to={step.to_level} class="mt-1" />
-            <p class="mt-1 text-sm text-ink">{PlanText.skipped_reason(step, @names)}</p>
-            <p :if={step.transfer_note} class="mt-0.5 text-sm text-ink-muted text-pretty">
-              {step.transfer_note}
-            </p>
+          <li
+            :for={step <- @skipped}
+            id={"skipped-#{step.id}"}
+            class="flex items-start justify-between gap-3 py-3"
+          >
+            <div class="min-w-0">
+              <p class="flex flex-wrap items-center gap-2">
+                <span class="font-medium text-ink">{step.name}</span>
+                <.origin_tag origin={@origins[step.skill_key]} />
+              </p>
+              <.level_change from={step.from_level} to={step.to_level} class="mt-1" />
+              <p class="mt-1 text-sm text-ink">{PlanText.skipped_reason(step, @names)}</p>
+              <p :if={step.transfer_note} class="mt-0.5 text-sm text-ink-muted text-pretty">
+                {step.transfer_note}
+              </p>
+            </div>
+            <.button
+              :if={PathStep.settled?(step)}
+              id={"restore-#{step.id}"}
+              size="sm"
+              phx-click="restore_step"
+              phx-value-id={step.id}
+            >
+              Restore<span class="sr-only">: {step.name}</span>
+            </.button>
           </li>
         </ul>
       </.panel>

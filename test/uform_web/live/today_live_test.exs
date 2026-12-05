@@ -12,7 +12,7 @@ defmodule UformWeb.TodayLiveTest do
   alias Uform.Paths.{LearningPath, StudySession}
   alias Uform.Profiles
   alias Uform.Repo
-  alias UformWeb.Format
+  alias UformWeb.{Format, PlanText}
 
   setup :register_and_log_in_user
 
@@ -64,6 +64,42 @@ defmodule UformWeb.TodayLiveTest do
       {:ok, after_done} = Paths.progress(scope, today)
       assert after_done.done_count == progress.done_count + 1
       assert has_element?(view, "#steps-progress[aria-valuenow='3']")
+    end
+
+    test "mark done can be undone from the notice", %{
+      conn: conn,
+      scope: scope,
+      today: today,
+      progress: progress,
+      s3: s3
+    } do
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      view |> element("#mark-done") |> render_click()
+      assert has_element?(view, "#notice #undo", "Undo")
+
+      view |> element("#undo") |> render_click()
+
+      assert has_element?(view, "#session #step-#{s3.id}[aria-current=step]")
+      assert has_element?(view, "#notice", "Undone.")
+      refute has_element?(view, "#undo")
+      {:ok, now} = Paths.progress(scope, today)
+      assert now.done_count == progress.done_count
+      assert Enum.find(Paths.active_path(scope).steps, &(&1.id == s3.id)).status == :pending
+    end
+
+    test "skip can be undone from the notice", %{conn: conn, scope: scope, s3: s3, s4: s4} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      view |> element("#skip-step") |> render_click()
+      assert has_element?(view, "#session #step-#{s4.id}")
+
+      view |> element("#notice #undo") |> render_click()
+
+      assert has_element?(view, "#session #step-#{s3.id}")
+      assert has_element?(view, "#notice", "Undone.")
+      assert Enum.find(Paths.active_path(scope).steps, &(&1.id == s3.id)).status == :pending
+      assert length(Paths.list_versions(scope)) == 1
     end
 
     test "log session lowers the remaining time", %{
@@ -169,6 +205,43 @@ defmodule UformWeb.TodayLiveTest do
       assert has_element?(view, "#session-when", "Today: ")
     end
 
+    test "the session line counts what you logged today", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      save_profile(scope, %{"study_days" => [Date.day_of_week(today)]})
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      view |> element("#log-session") |> render_click()
+
+      {:ok, progress} = Paths.progress(scope, today)
+      assert progress.logged_today == 20
+      {:ok, schedule} = progress.paces.steady
+      {:today, planned} = PlanText.today_session(schedule, today)
+      total = min(schedule.daily_minutes, planned + 20)
+
+      assert has_element?(
+               view,
+               "#session-when",
+               "Today: #{Format.duration(total - 20)} left of #{Format.duration(total)}"
+             )
+    end
+
+    test "the session line says when today's minutes are done", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      save_profile(scope, %{"study_days" => [Date.day_of_week(today)], "weekly_minutes" => 20})
+      {:ok, view, _html} = live(conn, ~p"/today")
+      assert has_element?(view, "#session-when", "Today: 20 min")
+
+      view |> element("#log-session") |> render_click()
+
+      assert has_element?(view, "#session-when", "Today's 20 min is done")
+    end
+
     test "over budget shows in the header and the missed notice", %{
       conn: conn,
       scope: scope,
@@ -178,10 +251,18 @@ defmodule UformWeb.TodayLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/today")
       assert has_element?(view, "#today-status", "Steady pace, over by")
+      assert has_element?(view, "#fix-budget[href='/path#suggestions']", "Get back on schedule")
 
       view |> element("#missed-yesterday") |> render_click()
-      assert has_element?(view, "#notice", "Rescheduled from today.")
+
+      assert has_element?(
+               view,
+               "#notice",
+               "Marked yesterday as missed. The plan starts again from today: finishing"
+             )
+
       assert has_element?(view, "#notice", "over by")
+      refute has_element?(view, "#notice", "than planned")
     end
   end
 
@@ -195,11 +276,19 @@ defmodule UformWeb.TodayLiveTest do
     {:ok, view, _html} = live(conn, ~p"/today")
     refute has_element?(view, "#missed-week")
 
+    refute has_element?(view, "#fix-budget")
     view |> element("#missed-yesterday") |> render_click()
 
-    assert has_element?(view, "#notice", "Rescheduled from today.")
-    assert has_element?(view, "#notice", "Finishing")
-    assert has_element?(view, "#notice", "still within budget")
+    {:ok, progress} = Paths.progress(scope, today)
+    finish_on = Format.date(PlanText.finish_on(progress), today)
+
+    assert has_element?(
+             view,
+             "#notice",
+             "Marked yesterday as missed. The plan starts again from today: " <>
+               "finishing #{finish_on}, still within budget."
+           )
+
     assert missed_days(scope) == [yesterday]
 
     # `missed_this_week` counts the ISO week of today, which on a Monday
@@ -222,6 +311,26 @@ defmodule UformWeb.TodayLiveTest do
     assert has_element?(view, "#account-menu[phx-key=escape][phx-window-keydown]")
     assert has_element?(view, "#account-menu-button[phx-click*=focus_first]")
     assert has_element?(view, "button[data-phx-theme=dark][phx-mounted*=ignore_attrs]")
+  end
+
+  test "without a deadline the missed notice leaves the budget out", %{conn: conn, scope: scope} do
+    today = Date.utc_today()
+    path_fixture(scope, today)
+
+    {:ok, view, _html} = live(conn, ~p"/today")
+    view |> element("#missed-yesterday") |> render_click()
+
+    {:ok, progress} = Paths.progress(scope, today)
+    finish_on = Format.date(PlanText.finish_on(progress), today)
+
+    assert has_element?(
+             view,
+             "#notice",
+             "Marked yesterday as missed. The plan starts again from today: finishing #{finish_on}."
+           )
+
+    refute has_element?(view, "#notice", "budget")
+    refute has_element?(view, "#notice", "over by")
   end
 
   test "no profile shows the way to the wizard", %{conn: conn} do
@@ -248,6 +357,9 @@ defmodule UformWeb.TodayLiveTest do
 
     assert LazyHTML.query(document, "#today-loading") |> Enum.count() == 1
     assert LazyHTML.query(document, "#session") |> Enum.empty?()
+
+    # the UTC date never shows before the browser's local date arrives
+    refute LazyHTML.query(document, "h1") |> LazyHTML.text() =~ Format.long_date(Date.utc_today())
   end
 
   defp save_profile(scope, attrs) do

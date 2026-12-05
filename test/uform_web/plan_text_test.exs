@@ -181,4 +181,42 @@ defmodule UformWeb.PlanTextTest do
       assert PlanText.today_session(schedule([]), ~D[2026-12-05]) == :none
     end
   end
+
+  describe "today_progress/3" do
+    defp day_schedule(sessions, daily) do
+      %Schedule{
+        sessions: sessions,
+        finish_on: nil,
+        total_minutes: 0,
+        daily_minutes: daily,
+        pace: :steady
+      }
+    end
+
+    defp at(date, minutes), do: %{date: date, step_key: "elixir", minutes: minutes}
+
+    test "counts today's logged minutes against the day's total" do
+      today = ~D[2026-12-07]
+      schedule = day_schedule([at(today, 20), at(today, 20), at(today, 20)], 60)
+
+      assert PlanText.today_progress(schedule, today, 0) == {:today, 60, 60}
+      assert PlanText.today_progress(schedule, today, 25) == {:today, 60, 35}
+      assert PlanText.today_progress(schedule, today, 60) == {:today, 60, 0}
+    end
+
+    test "keeps the day's total when logging shrinks what is left to schedule" do
+      today = ~D[2026-12-07]
+      # 30 minutes of work were left; after logging 20 the schedule holds 10
+      assert PlanText.today_progress(day_schedule([at(today, 10)], 60), today, 20) ==
+               {:today, 30, 10}
+    end
+
+    test "passes the next session or none through" do
+      monday = ~D[2026-12-07]
+      schedule = day_schedule([at(monday, 20)], 20)
+
+      assert PlanText.today_progress(schedule, ~D[2026-12-05], 15) == {:next, monday}
+      assert PlanText.today_progress(day_schedule([], 20), monday, 0) == :none
+    end
+  end
 end

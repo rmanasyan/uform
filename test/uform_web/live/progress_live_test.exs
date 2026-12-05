@@ -31,6 +31,20 @@ defmodule UformWeb.ProgressLiveTest do
       refute has_element?(view, "#version-1", "active")
     end
 
+    test "lists the versions newest first", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/progress")
+
+      ids =
+        view
+        |> element("#versions")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("li[id^=version-]")
+        |> LazyHTML.attribute("id")
+
+      assert ids == ["version-2", "version-1"]
+    end
+
     test "lists the done steps and the stats", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/progress")
 

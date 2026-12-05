@@ -2,6 +2,7 @@ defmodule UformWeb.UserLive.Login do
   use UformWeb, :live_view
 
   alias Uform.Accounts
+  alias Uform.Accounts.User
 
   @impl true
   def render(assigns) do
@@ -56,7 +57,7 @@ defmodule UformWeb.UserLive.Login do
             phx-mounted={JS.focus()}
           />
           <.button variant="primary" class="w-full">
-            Log in with email <span aria-hidden="true">→</span>
+            Log in with email
           </.button>
         </.form>
 
@@ -89,7 +90,7 @@ defmodule UformWeb.UserLive.Login do
             spellcheck="false"
           />
           <.button variant="primary" class="w-full" name={@form[:remember_me].name} value="true">
-            Log in and stay logged in <span aria-hidden="true">→</span>
+            Log in and stay logged in
           </.button>
           <.button class="mt-2 w-full">
             Log in only this time
@@ -100,7 +101,19 @@ defmodule UformWeb.UserLive.Login do
     """
   end
 
+  # A guest has no email or password to log in again with: Settings is where
+  # they add an email to keep their progress.
   @impl true
+  def mount(_params, _session, %{assigns: %{current_scope: %{user: %User{guest: true}}}} = socket) do
+    {:ok,
+     socket
+     |> put_flash(
+       :info,
+       "You're using the demo as a guest. Add your email here to keep your progress."
+     )
+     |> redirect(to: ~p"/users/settings")}
+  end
+
   def mount(_params, _session, socket) do
     email =
       Phoenix.Flash.get(socket.assigns.flash, :email) ||
@@ -108,7 +121,7 @@ defmodule UformWeb.UserLive.Login do
 
     form = to_form(%{"email" => email}, as: "user")
 
-    {:ok, assign(socket, form: form, trigger_submit: false)}
+    {:ok, assign(socket, page_title: "Log in", form: form, trigger_submit: false)}
   end
 
   @impl true

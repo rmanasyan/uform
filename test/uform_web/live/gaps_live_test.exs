@@ -24,15 +24,46 @@ defmodule UformWeb.GapsLiveTest do
       refute has_element?(view, "#for-goal #gap-sql")
       assert has_element?(view, "#gap-liveview", "from React.js")
 
-      assert has_element?(view, "#known")
-
+      # planner-skipped skills have their own heading, apart from "You already know"
       assert has_element?(
                view,
-               "#known #known-functional-programming",
+               "#covered #known-functional-programming",
                "from React.js leaves under #{Format.duration(Estimator.skip_below_minutes())}"
              )
 
+      assert has_element?(view, "#covered", "Covered by what you know")
+      refute has_element?(view, "#known #known-functional-programming")
       refute has_element?(view, "#gap-functional-programming")
+    end
+
+    test "a skill done in the path shows as known, as on the Path screen", %{
+      conn: conn,
+      scope: scope
+    } do
+      elixir = Enum.find(Paths.active_path(scope).steps, &(&1.skill_key == "elixir"))
+      {:ok, _step} = Paths.complete_step(scope, elixir.id)
+
+      {:ok, view, _html} = live(conn, ~p"/gaps")
+
+      refute has_element?(view, "#gap-elixir")
+      assert has_element?(view, "#known #known-elixir", "Done in your path")
+    end
+
+    test "a catalog key that isn't a gap is refused and writes nothing", %{
+      conn: conn,
+      scope: scope
+    } do
+      {:ok, view, _html} = live(conn, ~p"/gaps")
+
+      render_click(view, "exclude", %{"key" => "rust"})
+      assert has_element?(view, "#flash-error", "isn't in your plan")
+
+      render_click(view, "ask_remove", %{"key" => "rust"})
+      refute has_element?(view, "#confirm-remove")
+
+      goal_keys = Enum.map(Profiles.get_profile(scope).active_goal.goal_skills, & &1.skill_key)
+      refute "rust" in goal_keys
+      assert length(Paths.list_versions(scope)) == 1
     end
 
     test "an optional goal skill is recommended, not required", %{conn: conn} do

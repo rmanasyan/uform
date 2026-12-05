@@ -17,8 +17,9 @@ defmodule UformWeb.UserLive.ConfirmationTest do
           Accounts.deliver_login_instructions(user, url)
         end)
 
-      {:ok, _lv, html} = live(conn, ~p"/users/log-in/#{token}")
+      {:ok, lv, html} = live(conn, ~p"/users/log-in/#{token}")
       assert html =~ "Confirm and stay logged in"
+      assert page_title(lv) =~ "Confirm your account"
     end
 
     test "renders login page for confirmed user", %{conn: conn, confirmed_user: user} do

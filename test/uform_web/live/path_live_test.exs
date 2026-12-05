@@ -190,6 +190,30 @@ defmodule UformWeb.PathLiveTest do
       assert length(Paths.list_versions(scope)) == 1
     end
 
+    test "restoring a step you skipped puts it back in the list", %{conn: conn, scope: scope} do
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      steps = Paths.active_path(scope).steps
+      s4 = Enum.at(steps, 3)
+      planner_skipped = Enum.find(steps, &(&1.status == :skipped))
+
+      view |> element("#skip-#{s4.id}") |> render_click()
+      refute has_element?(view, "#restore-#{planner_skipped.id}")
+
+      view |> element("#restore-#{s4.id}") |> render_click()
+
+      assert has_element?(view, "#steps #step-#{s4.id}")
+      refute has_element?(view, "#skipped-#{s4.id}")
+      assert has_element?(view, "#flash-info", "Restored #{s4.name}.")
+      assert Enum.find(Paths.active_path(scope).steps, &(&1.id == s4.id)).status == :pending
+      assert length(Paths.list_versions(scope)) == 1
+
+      render_click(view, "restore_step", %{"id" => planner_skipped.id})
+      assert has_element?(view, "#flash-error")
+      render_click(view, "restore_step", %{})
+      assert has_element?(view, "#skipped-#{planner_skipped.id}")
+    end
+
     test "pace turbo is rejected", %{conn: conn, scope: scope} do
       {:ok, view, _html} = live(conn, ~p"/path")
 

@@ -7,13 +7,14 @@ defmodule UformWeb.UserLive.SettingsTest do
 
   describe "Settings page" do
     test "renders settings page", %{conn: conn} do
-      {:ok, _lv, html} =
+      {:ok, lv, html} =
         conn
         |> log_in_user(user_fixture())
         |> live(~p"/users/settings")
 
       assert html =~ "Change Email"
       assert html =~ "Save Password"
+      assert page_title(lv) =~ "Settings"
     end
 
     test "redirects if user is not logged in", %{conn: conn} do

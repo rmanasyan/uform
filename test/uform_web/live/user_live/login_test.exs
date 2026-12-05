@@ -12,6 +12,24 @@ defmodule UformWeb.UserLive.LoginTest do
       assert html =~ "Sign up"
       assert html =~ "Log in with email"
     end
+
+    test "has a page title and no arrows on its buttons", %{conn: conn} do
+      {:ok, lv, html} = live(conn, ~p"/users/log-in")
+
+      assert page_title(lv) =~ "Log in"
+      refute html =~ "→"
+    end
+
+    test "sends a signed-in guest to settings, where an email keeps their progress", %{
+      conn: conn
+    } do
+      {:ok, guest} = Uform.Accounts.create_guest()
+
+      assert {:error, {:redirect, %{to: "/users/settings", flash: flash}}} =
+               conn |> log_in_user(guest) |> live(~p"/users/log-in")
+
+      assert flash["info"] =~ "email"
+    end
   end
 
   describe "user login - magic link" do

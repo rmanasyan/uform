@@ -11,6 +11,8 @@ defmodule UformWeb.ProfileLive do
 
   The answers are held as string-keyed attrs (`@params`), the shape
   `Uform.Profiles.save_profile/2` takes; `@form` is always rebuilt from them.
+  In edit mode an "Unsaved changes" bar holds the step's save button while
+  the step's answers differ from the saved profile.
   """
   use UformWeb, :live_view
 
@@ -25,6 +27,10 @@ defmodule UformWeb.ProfileLive do
   @scalar_fields ~w(display_name experience_years weekly_minutes session_minutes study_days pace deadline)
   @skills_fields ~w(display_name experience_years skills)
   @availability_fields ~w(weekly_minutes session_minutes study_days pace deadline)
+  @changed_fields %{
+    skills: [:display_name, :experience_years, :skills],
+    availability: [:weekly_minutes, :session_minutes, :study_days, :pace, :deadline]
+  }
   @weekly_minutes [60, 90, 120, 180, 240, 300, 360, 480, 600]
   @session_minutes [15, 20, 25, 30, 45, 60]
 
@@ -66,6 +72,8 @@ defmodule UformWeb.ProfileLive do
   def handle_event("search", %{"q" => query}, socket) when is_binary(query),
     do: {:noreply, assign_search(socket, query)}
 
+  def handle_event("search", _params, socket), do: {:noreply, socket}
+
   def handle_event("add_first", _params, socket) do
     case socket.assigns.results do
       [{key, _name} | _] -> {:noreply, add_skill(socket, key)}
@@ -73,10 +81,17 @@ defmodule UformWeb.ProfileLive do
     end
   end
 
-  def handle_event("add_skill", %{"key" => key}, socket), do: {:noreply, add_skill(socket, key)}
+  def handle_event("add_skill", %{"key" => key}, socket) when is_binary(key),
+    do: {:noreply, add_skill(socket, key)}
 
-  def handle_event("remove_skill", %{"key" => key}, socket),
+  def handle_event("add_skill", _params, socket),
+    do: {:noreply, put_flash(socket, :error, "That skill isn't in the catalog.")}
+
+  def handle_event("remove_skill", %{"key" => key}, socket) when is_binary(key),
     do: {:noreply, remove_skill(socket, key)}
+
+  def handle_event("remove_skill", _params, socket),
+    do: {:noreply, put_flash(socket, :error, "That skill isn't on your list.")}
 
   def handle_event("validate", params, socket), do: {:noreply, put_params(socket, params)}
 
@@ -127,7 +142,11 @@ defmodule UformWeb.ProfileLive do
     changeset =
       Profiles.change_profile(scope, socket.assigns.profile || %Profile{skills: []}, params)
 
-    assign(socket, params: params, form: to_form(changeset, action: :validate))
+    assign(socket,
+      params: params,
+      form: to_form(changeset, action: :validate),
+      changed: Map.keys(changeset.changes)
+    )
   end
 
   defp assign_goal(socket, key),
@@ -348,6 +367,15 @@ defmodule UformWeb.ProfileLive do
 
   defp step_path(step), do: ~p"/profile?#{[step: step]}"
 
+  # Edit mode: whether the current step's answers differ from the saved profile.
+  defp unsaved?(%{loaded?: true, mode: :edit, step: :goal} = assigns),
+    do: assigns.goal_key != assigns.saved_goal_key
+
+  defp unsaved?(%{loaded?: true, mode: :edit, step: step, changed: changed}),
+    do: Enum.any?(Map.fetch!(@changed_fields, step), &(&1 in changed))
+
+  defp unsaved?(_assigns), do: false
+
   defp submit_event(:create, :availability), do: "build"
   defp submit_event(:create, _step), do: "next"
   defp submit_event(:edit, step), do: "save_#{step}"
@@ -365,6 +393,8 @@ defmodule UformWeb.ProfileLive do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :unsaved?, unsaved?(assigns))
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} active={:profile} width="narrow">
       <.header>
@@ -395,6 +425,7 @@ defmodule UformWeb.ProfileLive do
             results={@results}
             names={@names}
             picked?={@params["skills"] != []}
+            unsaved?={@unsaved?}
           />
         <% @step == :goal -> %>
           <.goal_step
@@ -404,9 +435,10 @@ defmodule UformWeb.ProfileLive do
             goal_groups={@goal_groups}
             goal_error?={@goal_error?}
             other_goal={other_goal(@profile, @saved_goal_key)}
+            unsaved?={@unsaved?}
           />
         <% @step == :availability -> %>
-          <.availability_step mode={@mode} form={@form} />
+          <.availability_step mode={@mode} form={@form} unsaved?={@unsaved?} />
       <% end %>
     </Layouts.app>
     """
@@ -457,6 +489,7 @@ defmodule UformWeb.ProfileLive do
   attr :results, :list, required: true
   attr :names, :map, required: true
   attr :picked?, :boolean, required: true
+  attr :unsaved?, :boolean, default: false
 
   defp skills_step(assigns) do
     ~H"""
@@ -552,7 +585,7 @@ defmodule UformWeb.ProfileLive do
           />
         </.panel>
 
-        <.step_actions mode={@mode} step={:skills} />
+        <.step_actions mode={@mode} step={:skills} unsaved?={@unsaved?} />
       </.form>
     </div>
     """
@@ -613,6 +646,7 @@ defmodule UformWeb.ProfileLive do
   attr :goal_groups, :list, required: true
   attr :goal_error?, :boolean, required: true
   attr :other_goal, :string, default: nil
+  attr :unsaved?, :boolean, default: false
 
   defp goal_step(assigns) do
     ~H"""
@@ -671,7 +705,7 @@ defmodule UformWeb.ProfileLive do
         </div>
       </fieldset>
 
-      <.step_actions mode={@mode} step={:goal} />
+      <.step_actions mode={@mode} step={:goal} unsaved?={@unsaved?} />
     </.form>
     """
   end
@@ -681,6 +715,7 @@ defmodule UformWeb.ProfileLive do
 
   attr :mode, :atom, required: true
   attr :form, Phoenix.HTML.Form, required: true
+  attr :unsaved?, :boolean, default: false
 
   defp availability_step(assigns) do
     ~H"""
@@ -734,7 +769,7 @@ defmodule UformWeb.ProfileLive do
         </div>
       </.panel>
 
-      <.step_actions mode={@mode} step={:availability} />
+      <.step_actions mode={@mode} step={:availability} unsaved?={@unsaved?} />
     </.form>
     """
   end
@@ -759,10 +794,26 @@ defmodule UformWeb.ProfileLive do
 
   attr :mode, :atom, required: true
   attr :step, :atom, required: true
+  attr :unsaved?, :boolean, default: false
 
+  # Edit mode: while the step has unsaved answers, its save button sits in a
+  # bar that sticks to the bottom (above the tab bar on phones).
   defp step_actions(%{mode: :edit} = assigns) do
     ~H"""
-    <div class="flex justify-end">
+    <div
+      :if={@unsaved?}
+      id="unsaved-changes"
+      class={[
+        "sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 md:bottom-4",
+        "flex items-center justify-between gap-3 rounded-card border border-line bg-surface py-2 pr-2 pl-4 shadow-float"
+      ]}
+    >
+      <p role="status" class="text-sm font-medium text-ink">Unsaved changes</p>
+      <.button type="submit" variant="primary" id={"save-#{@step}"} phx-disable-with="Saving…">
+        Save
+      </.button>
+    </div>
+    <div :if={!@unsaved?} class="flex justify-end">
       <.button
         type="submit"
         variant="primary"

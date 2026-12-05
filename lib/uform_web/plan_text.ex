@@ -235,4 +235,34 @@ defmodule UformWeb.PlanText do
       {todays, _sessions} -> {:today, Enum.sum_by(todays, & &1.minutes)}
     end
   end
+
+  @doc """
+  Today's session with the minutes already `logged` today:
+  `{:today, total, left}`, else `today_session/2`'s `{:next, date}` or
+  `:none`.
+
+  The schedule is recomputed from the remaining work, so logging shrinks
+  what it holds for today only near the end of the path. The day's `total`
+  is therefore what the schedule holds plus what was logged, capped at the
+  day's `daily_minutes`; `left` is `total - logged`, never below zero.
+
+  ## Examples
+
+      iex> schedule = %Uform.Planning.Schedule{sessions: [%{date: ~D[2026-12-07], step_key: "elixir", minutes: 20}, %{date: ~D[2026-12-07], step_key: "elixir", minutes: 20}], finish_on: ~D[2026-12-07], total_minutes: 40, daily_minutes: 40, pace: :steady}
+      iex> UformWeb.PlanText.today_progress(schedule, ~D[2026-12-07], 15)
+      {:today, 40, 25}
+  """
+  @spec today_progress(Schedule.t(), Date.t(), non_neg_integer()) ::
+          {:today, pos_integer(), non_neg_integer()} | {:next, Date.t()} | :none
+  def today_progress(%Schedule{} = schedule, %Date{} = today, logged)
+      when is_integer(logged) and logged >= 0 do
+    case today_session(schedule, today) do
+      {:today, planned} ->
+        total = min(schedule.daily_minutes, planned + logged)
+        {:today, total, max(total - logged, 0)}
+
+      other ->
+        other
+    end
+  end
 end

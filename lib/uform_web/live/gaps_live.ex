@@ -6,8 +6,10 @@ defmodule UformWeb.GapsLive do
 
   The lists come from `Uform.Paths.preview/2`, planned as of `@today` from
   the profile's levels raised by the path's settled steps, so they agree
-  with the Path screen. Gaps the planner skips (transfer leaves
-  less than `Uform.Planning.Estimator.skip_below_minutes/0`) count as known.
+  with the Path screen: a skill met only through a done step is known, "Done
+  in your path". Gaps the planner skips (transfer leaves less than
+  `Uform.Planning.Estimator.skip_below_minutes/0`) are listed apart, as
+  covered by what the learner knows.
 
   Removing a skill excludes it from the plan; a prerequisite asks first,
   because uform then treats it as known. Adding one puts a catalog skill or a
@@ -42,11 +44,11 @@ defmodule UformWeb.GapsLive do
 
   @impl true
   def handle_event("ask_remove", %{"key" => key}, socket) when is_binary(key) do
-    gap = Enum.find(gaps(socket.assigns), &(&1.key == key))
+    gap = find_gap(socket.assigns, key)
 
     case gap && dependents(gap) do
       nil -> {:noreply, put_flash(socket, :error, "That skill isn't in your plan.")}
-      [] -> handle_event("exclude", %{"key" => key}, socket)
+      [] -> {:noreply, exclude_now(socket, key)}
       dependents -> {:noreply, assign(socket, confirm: %{key: key, dependents: dependents})}
     end
   end
@@ -54,8 +56,14 @@ defmodule UformWeb.GapsLive do
   def handle_event("cancel_remove", _params, socket), do: {:noreply, assign(socket, confirm: nil)}
 
   def handle_event("exclude", %{"key" => key}, socket) when is_binary(key) do
-    {_result, socket} = socket |> assign(confirm: nil) |> change_plan(&exclude(&1, key))
-    {:noreply, socket}
+    case find_gap(socket.assigns, key) do
+      nil ->
+        {:noreply,
+         socket |> assign(confirm: nil) |> put_flash(:error, "That skill isn't in your plan.")}
+
+      _gap ->
+        {:noreply, exclude_now(socket, key)}
+    end
   end
 
   def handle_event("include", %{"key" => key}, socket) when is_binary(key) do
@@ -145,6 +153,7 @@ defmodule UformWeb.GapsLive do
     {excluded, included} = Enum.split_with(profile.active_goal.goal_skills, & &1.excluded)
     assumed = Map.new(analysis.assumed, &{&1.key, &1.needed_by})
     confirm = socket.assigns.confirm
+    levels = Map.new(profile.skills, &{&1.skill_key, &1.level})
 
     assign(socket,
       status: :ready,
@@ -154,6 +163,7 @@ defmodule UformWeb.GapsLive do
       steps: steps,
       total_minutes: plan.total_minutes,
       met: analysis.met,
+      done_in_path: done_in_path(analysis.met, levels),
       skipped: plan.skipped,
       removed: Enum.map(excluded, &%{key: &1.skill_key, needed_by: assumed[&1.skill_key]}),
       goal_keys: MapSet.new(included, & &1.skill_key),
@@ -164,6 +174,18 @@ defmodule UformWeb.GapsLive do
 
   defp gaps(%{status: :ready} = assigns), do: assigns.for_goal ++ assigns.needed_first
   defp gaps(_assigns), do: []
+
+  # Only keys that are gaps right now can be removed (params are untrusted).
+  defp find_gap(assigns, key), do: Enum.find(gaps(assigns), &(&1.key == key))
+
+  # Met skills the profile alone doesn't meet: a done path step raised them
+  # (profile level < target <= planned level). Maps each to its profile level.
+  defp done_in_path(met, levels) do
+    for %Requirement{key: key, target: target} <- met,
+        (level = Map.get(levels, key, 0)) < target,
+        into: %{},
+        do: {key, level}
+  end
 
   defp name(assigns, key), do: PlanText.skill_name(assigns.names, key)
 
@@ -186,6 +208,11 @@ defmodule UformWeb.GapsLive do
       {:ok, done} -> {:ok, replan(socket, before, done)}
       {:error, reason} -> {:error, put_error(socket, reason)}
     end
+  end
+
+  defp exclude_now(socket, key) do
+    {_result, socket} = socket |> assign(confirm: nil) |> change_plan(&exclude(&1, key))
+    socket
   end
 
   defp exclude(%{current_scope: scope} = assigns, key) do
@@ -382,7 +409,14 @@ defmodule UformWeb.GapsLive do
               names={@names}
               origins={@origins}
             />
-            <.known met={@met} skipped={@skipped} names={@names} origins={@origins} />
+            <.known
+              :if={@met != [] or @skipped == []}
+              met={@met}
+              done_in_path={@done_in_path}
+              names={@names}
+              origins={@origins}
+            />
+            <.covered :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
             <.removed :if={@removed != []} removed={@removed} names={@names} origins={@origins} />
           </div>
       <% end %>
@@ -532,7 +566,7 @@ defmodule UformWeb.GapsLive do
   end
 
   attr :met, :list, required: true
-  attr :skipped, :list, required: true
+  attr :done_in_path, :map, required: true, doc: "met keys a done step raised, to profile levels"
   attr :names, :map, required: true
   attr :origins, :map, required: true
 
@@ -543,12 +577,45 @@ defmodule UformWeb.GapsLive do
         You already know
       </h2>
       <p class="mb-3 text-sm text-ink-muted">uform leaves these out of your path.</p>
-      <.panel :if={@met ++ @skipped != []} class="px-4 sm:px-5">
+      <.panel :if={@met != []} class="px-4 sm:px-5">
         <ul class="divide-y divide-line">
           <li :for={req <- @met} id={"known-#{req.key}"} class="py-3">
             <.known_name name={PlanText.skill_name(@names, req.key)} origin={@origins[req.key]} />
-            <p class="mt-0.5 text-sm text-ink-muted">{met_line(req)}</p>
+            <%= case Map.fetch(@done_in_path, req.key) do %>
+              <% {:ok, level} -> %>
+                <.level_change from={level} to={req.target} class="mt-1" />
+                <p class="mt-1 text-sm text-ink">
+                  <.icon name="hero-check-mini" class="-mt-0.5 size-4 text-primary" />
+                  Done in your path.
+                </p>
+              <% :error -> %>
+                <p class="mt-0.5 text-sm text-ink-muted">{met_line(req)}</p>
+            <% end %>
           </li>
+        </ul>
+      </.panel>
+      <.panel :if={@met == []} tone="sunk" class="p-5 text-sm text-ink-muted">
+        None of this goal's skills are covered by what you know yet.
+      </.panel>
+    </section>
+    """
+  end
+
+  attr :skipped, :list, required: true, doc: "the steps the planner skipped"
+  attr :names, :map, required: true
+  attr :origins, :map, required: true
+
+  defp covered(assigns) do
+    ~H"""
+    <section id="covered" aria-labelledby="covered-title">
+      <h2 id="covered-title" class="font-display text-xl font-semibold tracking-tight text-ink">
+        Covered by what you know
+      </h2>
+      <p class="mb-3 text-sm text-ink-muted">
+        What you know carries over, so uform leaves these out of your path.
+      </p>
+      <.panel class="px-4 sm:px-5">
+        <ul class="divide-y divide-line">
           <li :for={step <- @skipped} id={"known-#{step.key}"} class="py-3">
             <.known_name name={PlanText.skill_name(@names, step.key)} origin={@origins[step.key]} />
             <.level_change from={step.from} to={step.to} class="mt-1" />
@@ -561,9 +628,6 @@ defmodule UformWeb.GapsLive do
             </p>
           </li>
         </ul>
-      </.panel>
-      <.panel :if={@met ++ @skipped == []} tone="sunk" class="p-5 text-sm text-ink-muted">
-        None of this goal's skills are covered by what you know yet.
       </.panel>
     </section>
     """

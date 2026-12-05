@@ -18,9 +18,6 @@ defmodule UformWeb.ProgressLive do
   end
 
   @impl true
-  def handle_event(_event, _params, socket), do: {:noreply, socket}
-
-  @impl true
   def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, load(socket)}
   def handle_info({:path_changed, _path_id}, socket), do: {:noreply, load(socket)}
 
@@ -93,7 +90,7 @@ defmodule UformWeb.ProgressLive do
           </.setup_needed>
         <% :ready -> %>
           <div class="space-y-10">
-            <div id="progress-stats" class="grid grid-cols-3 gap-4">
+            <div id="progress-stats" class="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <.stat id="stat-done" label="steps done">
                 {@progress.done_count} of {@progress.step_count}
               </.stat>
