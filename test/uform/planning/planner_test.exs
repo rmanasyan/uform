@@ -82,6 +82,23 @@ defmodule Uform.Planning.PlannerTest do
     assert {:ok, %Plan{steps: [%Step{name: "ghost"}]}} = plan(graph, %{}, [target("ghost")])
   end
 
+  test "name decides ties when importance and minutes are equal" do
+    graph = Graph.from_parts([skill("a", name: "Zed"), skill("z", name: "Abe")], [], [])
+
+    assert {:ok, %Plan{steps: steps}} = plan(graph, %{}, [target("a"), target("z")])
+    assert Enum.map(steps, & &1.key) == ["z", "a"]
+  end
+
+  test "re-sorts the ready set after every pick" do
+    graph =
+      Graph.from_parts([skill("a"), skill("b"), skill("r")], [prereq("b", "a")], [])
+
+    targets = [target("b"), target("r", 1, :recommended)]
+
+    assert {:ok, %Plan{steps: steps}} = plan(graph, %{}, targets)
+    assert Enum.map(steps, & &1.key) == ["a", "b", "r"]
+  end
+
   test "returns {:error, {:cycle, keys}} for cyclic data" do
     graph =
       Graph.from_parts(
@@ -104,6 +121,23 @@ defmodule Uform.Planning.PlannerTest do
       end
 
       assert Enum.map(plan.steps, & &1.position) == Enum.to_list(1..length(plan.steps)//1)
+    end
+  end
+
+  property "requires equals the graph prerequisites restricted to non-skipped steps" do
+    check all({graph, levels, targets} <- Generators.dag_scenario(), max_runs: 50) do
+      {:ok, plan} = plan(graph, levels, targets)
+      step_keys = MapSet.new(plan.steps, & &1.key)
+
+      for step <- plan.steps do
+        expected =
+          graph
+          |> Graph.requires(step.key)
+          |> Enum.map(&elem(&1, 0))
+          |> Enum.filter(&(&1 in step_keys))
+
+        assert Enum.sort(step.requires) == Enum.sort(Enum.uniq(expected))
+      end
     end
   end
 
