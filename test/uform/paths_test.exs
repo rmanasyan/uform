@@ -45,6 +45,18 @@ defmodule Uform.PathsTest do
 
   defp pending(path), do: Enum.filter(path.steps, &(&1.status == :pending))
 
+  defp step_like(path, %PathStep{} = step) do
+    Enum.find(
+      path.steps,
+      &({&1.skill_key, &1.from_level, &1.to_level} ==
+          {step.skill_key, step.from_level, step.to_level})
+    )
+  end
+
+  defp put_coach(%PathStep{id: id}, coach) do
+    {1, _} = Repo.update_all(from(s in PathStep, where: s.id == ^id), set: [coach: coach])
+  end
+
   describe "generate/2" do
     test "creates version 1 with ordered steps" do
       {scope, path} = planned_scope()
@@ -143,12 +155,49 @@ defmodule Uform.PathsTest do
       assert v2.diff["delta_finish_days"] < 0
     end
 
+    test "an unchanged plan keeps the active version instead of writing a copy" do
+      {scope, v1} = planned_scope()
+      {:ok, _} = Paths.log_session(scope, hd(pending(v1)).id, 30, @today)
+      Paths.subscribe(scope)
+
+      assert {:ok, %LearningPath{id: id, version: 1, steps: [_ | _]}} =
+               Paths.generate(scope, @today)
+
+      assert id == v1.id
+      assert {:ok, %LearningPath{id: ^id}} = Paths.generate(scope, Date.add(@today, 14))
+      assert Repo.aggregate(LearningPath, :count) == 1
+      refute_received {:path_changed, _}
+
+      # the same targets under a new goal are a new version
+      {:ok, _} = Profiles.set_goal_from_template(scope, Personas.alex().goal_template)
+
+      assert {:ok, %LearningPath{version: 2, diff: %{"added" => []}}} =
+               Paths.generate(scope, @today)
+    end
+
+    test "coach notes follow their step into new versions" do
+      {scope, v1} = planned_scope()
+      [first, second | _] = pending(v1)
+      {:ok, _} = Paths.complete_step(scope, first.id)
+      put_coach(first, %{"micro_task" => "done step"})
+      put_coach(second, %{"micro_task" => "pending step"})
+
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert v2.version == 2
+      assert step_like(v2, first).coach == %{"micro_task" => "done step"}
+      assert step_like(v2, second).coach == %{"micro_task" => "pending step"}
+      assert Enum.count(v2.steps, & &1.coach) == 2
+    end
+
     test "raising a goal level keeps the done step and adds the higher-level step" do
       scope = goal_scope()
       {:ok, v1} = Paths.generate(scope, @today)
 
       raisable = Enum.find(pending(v1), &(&1.to_level < 4 and &1.importance == :core))
       {:ok, _} = Paths.complete_step(scope, raisable.id)
+      put_coach(raisable, %{"micro_task" => "lower level"})
       {:ok, _} = Profiles.add_goal_skill(scope, raisable.skill_key, raisable.to_level + 1)
 
       {:ok, v2} = Paths.generate(scope, @today)
@@ -160,6 +209,10 @@ defmodule Uform.PathsTest do
       assert done.to_level == raisable.to_level
       assert higher.from_level == raisable.to_level
       assert higher.to_level == raisable.to_level + 1
+
+      # coach notes belong to a step's exact levels
+      assert done.coach == %{"micro_task" => "lower level"}
+      assert higher.coach == nil
 
       assert %{"key" => raisable.skill_key, "to" => raisable.to_level + 1} in v2.diff["added"]
     end

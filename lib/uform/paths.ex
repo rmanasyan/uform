@@ -75,7 +75,9 @@ defmodule Uform.Paths do
 
   The first call creates version 1. Later calls supersede the active version:
   its done steps are kept (with `done_at`), the plan is built from levels
-  raised to those steps' targets, and the new path stores a JSON-safe `diff`:
+  raised to those steps' targets, coach notes follow their step (same skill,
+  `from_level` and `to_level`, done or pending), and the new path stores a
+  JSON-safe `diff`:
   `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
   "delta_minutes" => n, "delta_finish_days" => n | nil}`. `finish_on` and
   `total_minutes` come from the schedule at the profile's pace.
@@ -85,6 +87,9 @@ defmodule Uform.Paths do
   steps with the old version's `budget_snapshot`, the new steps with the
   current availability. Time passing between the two versions therefore does
   not show up as a change; only the replan itself does.
+
+  When nothing changed (same goal, same budget snapshot and the same planned
+  rows), the active path is returned as it is and nothing is written.
   """
   @spec generate(Scope.t(), Date.t()) ::
           {:ok, LearningPath.t()}
@@ -97,18 +102,23 @@ defmodule Uform.Paths do
          input = %{input | levels: raise_levels(input.levels, done_steps)},
          {:ok, outcome} <- Planning.build(input) do
       plan = Replanner.rebase(done_steps, outcome.plan)
-      finish_on = finish_on(outcome.paces, input.availability.pace)
       profile = Profiles.get_profile(scope)
+      steps = step_changesets(old, plan, outcome.plan.skipped)
+      budget = LearningPath.budget_snapshot(input.availability)
 
-      attrs = %{
-        version: if(old, do: old.version + 1, else: 1),
-        total_minutes: plan.total_minutes,
-        finish_on: finish_on,
-        budget_snapshot: LearningPath.budget_snapshot(input.availability),
-        diff: old && encode_diff(old, plan, input.availability, today)
-      }
+      if unchanged?(old, profile.active_goal.id, budget, steps) do
+        {:ok, old}
+      else
+        attrs = %{
+          version: if(old, do: old.version + 1, else: 1),
+          total_minutes: plan.total_minutes,
+          finish_on: finish_on(outcome.paces, input.availability.pace),
+          budget_snapshot: budget,
+          diff: old && encode_diff(old, plan, input.availability, today)
+        }
 
-      persist(scope, old, profile, attrs, plan, outcome.plan.skipped)
+        persist(scope, old, profile, attrs, steps)
+      end
     end
   end
 
@@ -172,50 +182,60 @@ defmodule Uform.Paths do
     end
   end
 
-  defp persist(scope, old, profile, attrs, plan, skipped) do
-    done_at = old_done_at(old)
+  # Rows of the new version. A done step keeps its `done_at`, and every step
+  # keeps the coach notes of the old row with the same skill and levels.
+  defp step_changesets(old, plan, skipped) do
+    carried = carried_rows(old)
     now = DateTime.utc_now(:second)
+    skipped = Enum.map(skipped, &%{&1 | status: :skipped, position: nil})
 
-    step_changesets =
-      Enum.map(plan.steps, fn step ->
-        PathStep.changeset(
-          step,
-          if(step.status == :done, do: Map.get(done_at, Step.id(step), now))
-        )
-      end) ++ Enum.map(skipped, &PathStep.changeset(%{&1 | status: :skipped, position: nil}))
+    Enum.map(plan.steps ++ skipped, fn step ->
+      row = Map.get(carried, {step.key, step.from, step.to})
 
+      PathStep.changeset(step,
+        done_at: if(step.status == :done, do: (row && row.done_at) || now),
+        coach: row && row.coach
+      )
+    end)
+  end
+
+  defp carried_rows(nil), do: %{}
+
+  defp carried_rows(%LearningPath{steps: steps}) do
+    for %PathStep{status: status} = ps <- steps, status in [:done, :pending], into: %{} do
+      {{ps.skill_key, ps.from_level, ps.to_level}, ps}
+    end
+  end
+
+  defp unchanged?(nil, _goal_id, _budget, _steps), do: false
+
+  defp unchanged?(%LearningPath{} = old, goal_id, budget, steps) do
+    old.goal_id == goal_id and old.budget_snapshot == budget and
+      plan_rows(old.steps) == plan_rows(Enum.map(steps, &Ecto.Changeset.apply_changes/1))
+  end
+
+  defp plan_rows(path_steps), do: path_steps |> Enum.map(&PathStep.plan_fields/1) |> Enum.sort()
+
+  defp persist(scope, old, profile, attrs, steps) do
     path =
       %LearningPath{profile_id: profile.id, goal_id: profile.active_goal.id}
       |> LearningPath.changeset(attrs)
-      |> Ecto.Changeset.put_assoc(:steps, step_changesets)
+      |> Ecto.Changeset.put_assoc(:steps, steps)
 
     Multi.new()
-    |> Multi.run(:supersede, fn repo, _ ->
-      if old do
-        {:ok, repo.update!(Ecto.Changeset.change(old, status: :superseded))}
-      else
-        {:ok, nil}
-      end
-    end)
+    |> supersede(old)
     |> Multi.insert(:path, path)
     |> Repo.transaction()
     |> case do
-      {:ok, %{path: path}} -> {:ok, path}
+      {:ok, %{path: path}} -> broadcast({:ok, active_path(scope)}, scope, path.id)
       {:error, _step, changeset, _changes} -> {:error, changeset}
     end
-    |> case do
-      {:ok, path} -> broadcast({:ok, active_path(scope)}, scope, path.id)
-      error -> error
-    end
   end
 
-  defp old_done_at(nil), do: %{}
+  defp supersede(multi, nil), do: multi
 
-  defp old_done_at(%LearningPath{steps: steps}) do
-    for %PathStep{status: :done} = ps <- steps, into: %{} do
-      {{ps.skill_key, ps.to_level}, ps.done_at}
-    end
-  end
+  defp supersede(multi, %LearningPath{} = old),
+    do: Multi.update(multi, :supersede, Ecto.Changeset.change(old, status: :superseded))
 
   ## Progress logging
 

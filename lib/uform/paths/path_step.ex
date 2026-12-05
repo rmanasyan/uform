@@ -38,9 +38,32 @@ defmodule Uform.Paths.PathStep do
     timestamps(type: :utc_datetime)
   end
 
-  @doc "Builds a changeset from a core `Step`, optionally marked done at `done_at`."
-  @spec changeset(Step.t(), DateTime.t() | nil) :: Ecto.Changeset.t()
-  def changeset(%Step{} = step, done_at \\ nil) do
+  # The planned content of a row: what a replan computes, as opposed to ids,
+  # timestamps, `done_at` and coach notes.
+  @plan_fields [
+    :position,
+    :skill_key,
+    :name,
+    :from_level,
+    :to_level,
+    :est_minutes,
+    :base_minutes,
+    :discount,
+    :transfer_from,
+    :transfer_note,
+    :experience_factor,
+    :importance,
+    :reasons,
+    :requires,
+    :status
+  ]
+
+  @doc """
+  Builds a changeset from a core `Step`. Options carry what a row keeps
+  across versions: `:done_at` for a done step and `:coach` notes.
+  """
+  @spec changeset(Step.t(), keyword()) :: Ecto.Changeset.t()
+  def changeset(%Step{} = step, opts \\ []) do
     attrs = %{
       position: step.position,
       skill_key: step.key,
@@ -57,28 +80,12 @@ defmodule Uform.Paths.PathStep do
       reasons: Enum.map(step.reasons, &encode_reason/1),
       requires: step.requires,
       status: step.status,
-      done_at: done_at
+      done_at: Keyword.get(opts, :done_at),
+      coach: Keyword.get(opts, :coach)
     }
 
     %__MODULE__{}
-    |> cast(attrs, [
-      :position,
-      :skill_key,
-      :name,
-      :from_level,
-      :to_level,
-      :est_minutes,
-      :base_minutes,
-      :discount,
-      :transfer_from,
-      :transfer_note,
-      :experience_factor,
-      :importance,
-      :reasons,
-      :requires,
-      :status,
-      :done_at
-    ])
+    |> cast(attrs, @plan_fields ++ [:done_at, :coach])
     |> validate_required([
       :skill_key,
       :name,
@@ -95,6 +102,14 @@ defmodule Uform.Paths.PathStep do
     |> validate_number(:base_minutes, greater_than_or_equal_to: 0)
     |> unique_constraint([:path_id, :position], name: :path_steps_path_id_position_index)
   end
+
+  @doc """
+  The planned content of a row (position, skill, levels, estimate, reasons,
+  status), without ids, timestamps, `done_at` or coach notes. Two versions
+  with equal plan fields for every row plan the same work.
+  """
+  @spec plan_fields(t()) :: map()
+  def plan_fields(%__MODULE__{} = ps), do: Map.take(ps, @plan_fields)
 
   @doc """
   The core `Step` for this row. Pure. A pending step's minutes are what is
