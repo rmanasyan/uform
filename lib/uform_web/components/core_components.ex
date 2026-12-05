@@ -1,30 +1,12 @@
 defmodule UformWeb.CoreComponents do
   @moduledoc """
-  Provides core UI components.
+  The basic building blocks every page uses: flash toasts, buttons, form
+  inputs, page headers, tables, data lists and icons, styled with uform's
+  own Tailwind tokens (see `assets/css/app.css` and `docs/design.md`).
 
-  At first glance, this module may seem daunting, but its goal is to provide
-  core building blocks for your application, such as tables, forms, and
-  inputs. The components consist mostly of markup and are well-documented
-  with doc strings and declarative assigns. You may customize and style
-  them in any way you want, based on your application growth and needs.
-
-  The foundation for styling is Tailwind CSS, a utility-first CSS framework,
-  augmented with daisyUI, a Tailwind CSS plugin that provides UI components
-  and themes. Here are useful references:
-
-    * [daisyUI](https://daisyui.com/docs/intro/) - a good place to get
-      started and see the available components.
-
-    * [Tailwind CSS](https://tailwindcss.com) - the foundational framework
-      we build on. You will use it for layout, sizing, flexbox, grid, and
-      spacing.
-
-    * [Heroicons](https://heroicons.com) - see `icon/1` for usage.
-
-    * [Phoenix.Component](https://phoenix-live-view.hexdocs.pm/Phoenix.Component.html) -
-      the component system used by Phoenix. Some components, such as `<.link>`
-      and `<.form>`, are defined there.
-
+  Domain components (level picker, step card, estimate bar, budget meter,
+  timeline, sheet and others) live in `UformWeb.UformComponents`. Both
+  modules are imported into every LiveView and HTML module.
   """
   use Phoenix.Component
   use Gettext, backend: UformWeb.Gettext
@@ -33,19 +15,13 @@ defmodule UformWeb.CoreComponents do
   alias Phoenix.LiveView.JS
 
   @doc """
-  Renders flash notices.
+  Renders a flash notice as a toast in the top-right corner (bottom on
+  small screens, above the tab bar). Clicking it dismisses it.
 
   ## Examples
 
       <.flash kind={:info} flash={@flash} />
-      <.flash
-        id="welcome-back"
-        kind={:info}
-        phx-mounted={show("#welcome-back") |> JS.remove_attribute("hidden")}
-        hidden
-      >
-        Welcome Back!
-      </.flash>
+      <.flash id="saved" kind={:info} title="Saved">Your profile is up to date.</.flash>
   """
   attr :id, :string, doc: "the optional id of flash container"
   attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
@@ -63,24 +39,36 @@ defmodule UformWeb.CoreComponents do
       :if={msg = render_slot(@inner_block) || Phoenix.Flash.get(@flash, @kind)}
       id={@id}
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
-      role="alert"
-      class="toast toast-top toast-end z-50"
+      role={if @kind == :error, do: "alert", else: "status"}
+      class="pointer-events-auto w-full sm:w-96"
       {@rest}
     >
       <div class={[
-        "alert w-80 sm:w-96 max-w-80 sm:max-w-96 text-wrap",
-        @kind == :info && "alert-info",
-        @kind == :error && "alert-error"
+        "flex items-start gap-3 rounded-card border px-4 py-3 shadow-float",
+        "motion-safe:animate-rise cursor-pointer",
+        @kind == :info && "border-line bg-surface text-ink",
+        @kind == :error && "border-danger/40 bg-danger-soft text-danger-soft-ink"
       ]}>
-        <.icon :if={@kind == :info} name="hero-information-circle" class="size-5 shrink-0" />
-        <.icon :if={@kind == :error} name="hero-exclamation-circle" class="size-5 shrink-0" />
-        <div>
+        <.icon
+          :if={@kind == :info}
+          name="hero-check-circle-mini"
+          class="mt-0.5 size-5 shrink-0 text-primary"
+        />
+        <.icon
+          :if={@kind == :error}
+          name="hero-exclamation-circle-mini"
+          class="mt-0.5 size-5 shrink-0"
+        />
+        <div class="min-w-0 flex-1 text-sm">
           <p :if={@title} class="font-semibold">{@title}</p>
-          <p>{msg}</p>
+          <p class="text-pretty">{msg}</p>
         </div>
-        <div class="flex-1" />
-        <button type="button" class="group self-start cursor-pointer" aria-label={gettext("close")}>
-          <.icon name="hero-x-mark" class="size-5 opacity-40 group-hover:opacity-70" />
+        <button
+          type="button"
+          class="-m-1 rounded-control p-1 text-ink-faint transition-colors hover:text-ink"
+          aria-label={gettext("Dismiss")}
+        >
+          <.icon name="hero-x-mark-mini" class="size-4" />
         </button>
       </div>
     </div>
@@ -88,41 +76,71 @@ defmodule UformWeb.CoreComponents do
   end
 
   @doc """
-  Renders a button with navigation support.
+  Renders a button, or a link styled as one when given `href`, `navigate`
+  or `patch`.
+
+  Variants: `primary` (the one main action), `secondary` (default),
+  `ghost` (quiet, for toolbars) and `danger` (destructive). Extra `class`
+  values are appended, so `class="w-full"` widens any variant.
 
   ## Examples
 
-      <.button>Send!</.button>
-      <.button phx-click="go" variant="primary">Send!</.button>
-      <.button navigate={~p"/"}>Home</.button>
+      <.button variant="primary" phx-click="done">Done</.button>
+      <.button navigate={~p"/path"}>See the whole path</.button>
+      <.button variant="ghost" size="sm" phx-click="skip">Skip</.button>
   """
-  attr :rest, :global, include: ~w(href navigate patch method download name value disabled)
-  attr :class, :any
-  attr :variant, :string, values: ~w(primary)
+  attr :rest, :global,
+    include: ~w(href navigate patch method download name value disabled form type)
+
+  attr :class, :any, default: nil
+  attr :variant, :string, default: "secondary", values: ~w(primary secondary ghost danger)
+  attr :size, :string, default: "md", values: ~w(sm md lg)
   slot :inner_block, required: true
 
   def button(%{rest: rest} = assigns) do
-    variants = %{"primary" => "btn-primary", nil => "btn-primary btn-soft"}
-
     assigns =
-      assign_new(assigns, :class, fn ->
-        ["btn", Map.fetch!(variants, assigns[:variant])]
-      end)
+      assign(assigns, :classes, button_classes(assigns.variant, assigns.size, assigns.class))
 
     if rest[:href] || rest[:navigate] || rest[:patch] do
       ~H"""
-      <.link class={@class} {@rest}>
+      <.link class={@classes} {@rest}>
         {render_slot(@inner_block)}
       </.link>
       """
     else
       ~H"""
-      <button class={@class} {@rest}>
+      <button class={@classes} {@rest}>
         {render_slot(@inner_block)}
       </button>
       """
     end
   end
+
+  @doc false
+  def button_classes(variant, size, extra) do
+    [
+      "inline-flex items-center justify-center gap-2 rounded-control font-semibold",
+      "select-none whitespace-nowrap transition-[background-color,color,border-color,transform]",
+      "duration-(--motion-fast) ease-out-soft active:scale-[0.98]",
+      "disabled:pointer-events-none disabled:opacity-50",
+      "phx-submit-loading:opacity-70 phx-click-loading:opacity-70",
+      size_class(size),
+      variant_class(variant),
+      extra
+    ]
+  end
+
+  defp size_class("sm"), do: "h-8 px-3 text-sm"
+  defp size_class("md"), do: "h-11 px-4 text-sm"
+  defp size_class("lg"), do: "h-13 px-6 text-base"
+
+  defp variant_class("primary"), do: "bg-primary text-primary-ink hover:bg-primary-hover"
+
+  defp variant_class("secondary"),
+    do: "border border-line-strong/60 bg-surface text-ink hover:border-line-strong hover:bg-sunk"
+
+  defp variant_class("ghost"), do: "text-ink-muted hover:bg-sunk hover:text-ink"
+  defp variant_class("danger"), do: "bg-danger text-danger-ink hover:bg-danger-hover"
 
   @doc """
   Renders an input with label and error messages.
@@ -143,12 +161,13 @@ defmodule UformWeb.CoreComponents do
 
   See https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input
   for more information. Unsupported types, such as radio, are best
-  written directly in your templates.
+  written directly in your templates (or use `UformWeb.UformComponents`,
+  for example `level_picker/1` and `day_picker/1`).
 
   ## Examples
 
   ```heex
-  <.input field={@form[:email]} type="email" />
+  <.input field={@form[:email]} type="email" label="Email" />
   <.input name="my-input" errors={["oh no!"]} />
   ```
 
@@ -167,6 +186,7 @@ defmodule UformWeb.CoreComponents do
   attr :id, :any, default: nil
   attr :name, :any
   attr :label, :string, default: nil
+  attr :hint, :string, default: nil, doc: "help text under the label"
   attr :value, :any
 
   attr :type, :string,
@@ -187,7 +207,7 @@ defmodule UformWeb.CoreComponents do
 
   attr :rest, :global,
     include: ~w(accept autocomplete capture cols disabled form list max maxlength min minlength
-                multiple pattern placeholder readonly required rows size step)
+                multiple pattern placeholder readonly required rows size step inputmode)
 
   def input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     errors = if Phoenix.Component.used_input?(field), do: field.errors, else: []
@@ -213,8 +233,8 @@ defmodule UformWeb.CoreComponents do
       end)
 
     ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
+    <div class="mb-4">
+      <label for={@id} class="inline-flex cursor-pointer items-center gap-3 text-sm text-ink">
         <input
           type="hidden"
           name={@name}
@@ -222,17 +242,19 @@ defmodule UformWeb.CoreComponents do
           disabled={@rest[:disabled]}
           form={@rest[:form]}
         />
-        <span class="label">
-          <input
-            type="checkbox"
-            id={@id}
-            name={@name}
-            value="true"
-            checked={@checked}
-            class={@class || "checkbox checkbox-sm"}
-            {@rest}
-          />{@label}
-        </span>
+        <input
+          type="checkbox"
+          id={@id}
+          name={@name}
+          value="true"
+          checked={@checked}
+          class={
+            @class ||
+              "size-5 cursor-pointer rounded-[0.375rem] border border-line-strong bg-surface accent-(--color-primary)"
+          }
+          {@rest}
+        />
+        <span>{@label}</span>
       </label>
       <.error :for={msg <- @errors}>{msg}</.error>
     </div>
@@ -241,13 +263,16 @@ defmodule UformWeb.CoreComponents do
 
   def input(%{type: "select"} = assigns) do
     ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
+    <div class="mb-4">
+      <label for={@id} class="block">
+        <.label_text :if={@label} label={@label} hint={@hint} />
         <select
           id={@id}
           name={@name}
-          class={[@class || "w-full select", @errors != [] && (@error_class || "select-error")]}
+          class={[
+            @class || [control_class(), "pr-8"],
+            @errors != [] && (@error_class || control_error_class())
+          ]}
           multiple={@multiple}
           {@rest}
         >
@@ -262,15 +287,15 @@ defmodule UformWeb.CoreComponents do
 
   def input(%{type: "textarea"} = assigns) do
     ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
+    <div class="mb-4">
+      <label for={@id} class="block">
+        <.label_text :if={@label} label={@label} hint={@hint} />
         <textarea
           id={@id}
           name={@name}
           class={[
-            @class || "w-full textarea",
-            @errors != [] && (@error_class || "textarea-error")
+            @class || [control_class(), "h-auto min-h-28 py-3"],
+            @errors != [] && (@error_class || control_error_class())
           ]}
           {@rest}
         >{Form.normalize_value("textarea", @value)}</textarea>
@@ -283,17 +308,17 @@ defmodule UformWeb.CoreComponents do
   # All other inputs text, datetime-local, url, password, etc. are handled here...
   def input(assigns) do
     ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
+    <div class="mb-4">
+      <label for={@id} class="block">
+        <.label_text :if={@label} label={@label} hint={@hint} />
         <input
           type={@type}
           name={@name}
           id={@id}
           value={Form.normalize_value(@type, @value)}
           class={[
-            @class || "w-full input",
-            @errors != [] && (@error_class || "input-error")
+            @class || control_class(),
+            @errors != [] && (@error_class || control_error_class())
           ]}
           {@rest}
         />
@@ -303,35 +328,72 @@ defmodule UformWeb.CoreComponents do
     """
   end
 
-  # Helper used by inputs to generate form errors
-  defp error(assigns) do
+  @doc false
+  def control_class do
+    [
+      "block h-11 w-full rounded-control border border-line-strong/70 bg-surface px-3.5",
+      "text-base text-ink sm:text-sm",
+      "transition-[border-color,box-shadow] duration-(--motion-fast)",
+      "hover:border-line-strong focus:border-primary focus:outline-none",
+      "focus:ring-3 focus:ring-primary/20",
+      "disabled:cursor-not-allowed disabled:bg-sunk disabled:text-ink-muted",
+      "[&[readonly]]:bg-sunk [&[readonly]]:text-ink-muted"
+    ]
+  end
+
+  defp control_error_class, do: "border-danger focus:border-danger focus:ring-danger/20"
+
+  attr :label, :string, required: true
+  attr :hint, :string, default: nil
+
+  defp label_text(assigns) do
     ~H"""
-    <p class="mt-1.5 flex gap-2 items-center text-sm text-error">
-      <.icon name="hero-exclamation-circle" class="size-5" />
+    <span class="mb-1.5 block text-sm font-medium text-ink">{@label}</span>
+    <span :if={@hint} class="-mt-1 mb-1.5 block text-xs text-ink-muted">{@hint}</span>
+    """
+  end
+
+  @doc """
+  Renders a field error message. Used by inputs and by custom controls in
+  `UformWeb.UformComponents`.
+  """
+  slot :inner_block, required: true
+
+  def error(assigns) do
+    ~H"""
+    <p class="mt-1.5 flex items-center gap-1.5 text-sm text-danger">
+      <.icon name="hero-exclamation-circle-mini" class="size-4 shrink-0" />
       {render_slot(@inner_block)}
     </p>
     """
   end
 
   @doc """
-  Renders a header with title.
+  Renders a page header: the page title, an optional line under it, and
+  actions aligned to the right.
   """
+  attr :class, :any, default: nil
   slot :inner_block, required: true
   slot :subtitle
   slot :actions
 
   def header(assigns) do
     ~H"""
-    <header class={[@actions != [] && "flex items-center justify-between gap-6", "pb-4"]}>
-      <div>
-        <h1 class="text-lg font-semibold leading-8">
+    <header class={[
+      "mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between",
+      @class
+    ]}>
+      <div class="min-w-0">
+        <h1 class="font-display text-2xl font-bold tracking-tight text-ink text-balance sm:text-3xl">
           {render_slot(@inner_block)}
         </h1>
-        <p :if={@subtitle != []} class="text-sm text-base-content/70">
+        <p :if={@subtitle != []} class="mt-1.5 max-w-prose text-base text-ink-muted text-pretty">
           {render_slot(@subtitle)}
         </p>
       </div>
-      <div class="flex-none">{render_slot(@actions)}</div>
+      <div :if={@actions != []} class="flex shrink-0 flex-wrap items-center gap-2">
+        {render_slot(@actions)}
+      </div>
     </header>
     """
   end
@@ -368,39 +430,45 @@ defmodule UformWeb.CoreComponents do
       end
 
     ~H"""
-    <table class="table table-zebra">
-      <thead>
-        <tr>
-          <th :for={col <- @col}>{col[:label]}</th>
-          <th :if={@action != []}>
-            <span class="sr-only">{gettext("Actions")}</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody id={@id} phx-update={is_struct(@rows, Phoenix.LiveView.LiveStream) && "stream"}>
-        <tr :for={row <- @rows} id={@row_id && @row_id.(row)}>
-          <td
-            :for={col <- @col}
-            phx-click={@row_click && @row_click.(row)}
-            class={@row_click && "hover:cursor-pointer"}
-          >
-            {render_slot(col, @row_item.(row))}
-          </td>
-          <td :if={@action != []} class="w-0 font-semibold">
-            <div class="flex gap-4">
-              <%= for action <- @action do %>
-                {render_slot(action, @row_item.(row))}
-              <% end %>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="overflow-x-auto rounded-card border border-line bg-surface">
+      <table class="w-full text-left text-sm">
+        <thead class="border-b border-line text-ink-muted">
+          <tr>
+            <th :for={col <- @col} class="px-4 py-3 font-medium">{col[:label]}</th>
+            <th :if={@action != []} class="px-4 py-3">
+              <span class="sr-only">{gettext("Actions")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody
+          id={@id}
+          phx-update={is_struct(@rows, Phoenix.LiveView.LiveStream) && "stream"}
+          class="divide-y divide-line"
+        >
+          <tr :for={row <- @rows} id={@row_id && @row_id.(row)} class="hover:bg-sunk/60">
+            <td
+              :for={col <- @col}
+              phx-click={@row_click && @row_click.(row)}
+              class={["px-4 py-3 text-ink", @row_click && "hover:cursor-pointer"]}
+            >
+              {render_slot(col, @row_item.(row))}
+            </td>
+            <td :if={@action != []} class="w-0 px-4 py-3 font-semibold">
+              <div class="flex gap-4">
+                <%= for action <- @action do %>
+                  {render_slot(action, @row_item.(row))}
+                <% end %>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     """
   end
 
   @doc """
-  Renders a data list.
+  Renders a data list: a title and a value per row.
 
   ## Examples
 
@@ -415,14 +483,12 @@ defmodule UformWeb.CoreComponents do
 
   def list(assigns) do
     ~H"""
-    <ul class="list">
-      <li :for={item <- @item} class="list-row">
-        <div class="list-col-grow">
-          <div class="font-bold">{item.title}</div>
-          <div>{render_slot(item)}</div>
-        </div>
-      </li>
-    </ul>
+    <dl class="divide-y divide-line">
+      <div :for={item <- @item} class="flex flex-col gap-1 py-3 sm:flex-row sm:gap-6">
+        <dt class="w-40 shrink-0 text-sm text-ink-muted">{item.title}</dt>
+        <dd class="text-sm text-ink">{render_slot(item)}</dd>
+      </div>
+    </dl>
     """
   end
 
@@ -449,7 +515,7 @@ defmodule UformWeb.CoreComponents do
 
   def icon(%{name: "hero-" <> _} = assigns) do
     ~H"""
-    <span class={[@name, @class]} />
+    <span class={[@name, @class]} aria-hidden="true" />
     """
   end
 
@@ -458,21 +524,20 @@ defmodule UformWeb.CoreComponents do
   def show(js \\ %JS{}, selector) do
     JS.show(js,
       to: selector,
-      time: 300,
+      time: 200,
       transition:
-        {"transition-all ease-out duration-300",
-         "opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95",
-         "opacity-100 translate-y-0 sm:scale-100"}
+        {"transition-all ease-out-soft duration-200", "opacity-0 translate-y-2",
+         "opacity-100 translate-y-0"}
     )
   end
 
   def hide(js \\ %JS{}, selector) do
     JS.hide(js,
       to: selector,
-      time: 200,
+      time: 150,
       transition:
-        {"transition-all ease-in duration-200", "opacity-100 translate-y-0 sm:scale-100",
-         "opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"}
+        {"transition-all ease-in-soft duration-150", "opacity-100 translate-y-0",
+         "opacity-0 translate-y-2"}
     )
   end
 

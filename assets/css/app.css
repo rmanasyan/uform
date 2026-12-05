@@ -1,5 +1,6 @@
-/* See the Tailwind configuration guide for advanced usage
-   https://tailwindcss.com/docs/configuration */
+/* uform design tokens and base styles (Tailwind v4, no component library).
+   Direction and usage rules: docs/design.md. Components use these tokens only;
+   Tailwind's default palette is switched off so a raw colour can't slip in. */
 
 @import "tailwindcss" source(none);
 @import "phoenix-colocated/uform/colocated.css";
@@ -13,82 +14,195 @@
    The heroicons installation itself is managed by your mix.exs */
 @plugin "../vendor/heroicons";
 
-/* daisyUI Tailwind Plugin. */
-@plugin "daisyui/packages/bundle/daisyui" {
-  themes: false;
+/* Display face: Geologica (SIL OFL 1.1, see priv/static/fonts/OFL.txt),
+   self-hosted so the CSP stays 'self'-only. Variable weight, latin subset. */
+@font-face {
+  font-family: "Geologica";
+  src: url("/fonts/geologica-latin-wght.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
 }
 
-/* daisyUI theme plugin.
-  We ship with two themes, a light one inspired on Phoenix colors and a dark one inspired
-  on Elixir colors. Build your own at: https://daisyui.com/theme-generator/ */
-@plugin "daisyui/packages/bundle/daisyui-theme" {
-  name: "dark";
-  default: false;
-  prefersdark: true;
-  color-scheme: "dark";
-  --color-base-100: oklch(30.33% 0.016 252.42);
-  --color-base-200: oklch(25.26% 0.014 253.1);
-  --color-base-300: oklch(20.15% 0.012 254.09);
-  --color-base-content: oklch(97.807% 0.029 256.847);
-  --color-primary: oklch(58% 0.233 277.117);
-  --color-primary-content: oklch(96% 0.018 272.314);
-  --color-secondary: oklch(58% 0.233 277.117);
-  --color-secondary-content: oklch(96% 0.018 272.314);
-  --color-accent: oklch(60% 0.25 292.717);
-  --color-accent-content: oklch(96% 0.016 293.756);
-  --color-neutral: oklch(37% 0.044 257.287);
-  --color-neutral-content: oklch(98% 0.003 247.858);
-  --color-info: oklch(58% 0.158 241.966);
-  --color-info-content: oklch(97% 0.013 236.62);
-  --color-success: oklch(60% 0.118 184.704);
-  --color-success-content: oklch(98% 0.014 180.72);
-  --color-warning: oklch(66% 0.179 58.318);
-  --color-warning-content: oklch(98% 0.022 95.277);
-  --color-error: oklch(58% 0.253 17.585);
-  --color-error-content: oklch(96% 0.015 12.422);
-  --radius-selector: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.21875rem;
-  --size-field: 0.21875rem;
-  --border: 1.5px;
-  --depth: 1;
-  --noise: 0;
+@theme {
+  /* Colour: light values here, dark values under [data-theme=dark] below. */
+  --color-*: initial;
+  --color-white: #ffffff;
+
+  --color-canvas: #eef2ee; /* page: cool morning mist */
+  --color-surface: #fbfcfa; /* cards, sheets */
+  --color-sunk: #e3e9e4; /* wells, inputs, tracks */
+  --color-line: #cbd5ce; /* dividers, card borders */
+  --color-line-strong: #7d8c84; /* control borders (3:1) */
+
+  --color-ink: #15231e; /* text */
+  --color-ink-muted: #4a5a53; /* secondary text */
+  --color-ink-faint: #56665f; /* hints, placeholders */
+
+  --color-primary: #1d5c4b; /* spruce: actions, done, focus */
+  --color-primary-hover: #174b3d;
+  --color-primary-ink: #ffffff;
+  --color-primary-soft: #d9e9e1;
+  --color-primary-soft-ink: #15463a;
+
+  --color-sun: #ffc53d; /* sunrise: today, time saved by transfer */
+  --color-sun-ink: #3a2a00;
+  --color-sun-soft: #fff0c2;
+  --color-sun-soft-ink: #5c4300;
+
+  --color-danger: #b42335;
+  --color-danger-hover: #961c2c;
+  --color-danger-ink: #ffffff;
+  --color-danger-soft: #fae1e4;
+  --color-danger-soft-ink: #8a1626;
+
+  --color-warn-soft: #fbe9cc; /* over budget */
+  --color-warn-soft-ink: #7a4300;
+
+  --color-ai-soft: #e5e4fa; /* LLM output (M4) */
+  --color-ai-soft-ink: #3d3aa6;
+
+  /* Type: system sans for reading, Geologica for display and numbers. */
+  --font-sans:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Geologica", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Scale after Bringhurst: 12 14 16 18 21 24 36 48 60 */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.3125rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 2.5rem;
+  --text-4xl: 3rem;
+  --text-4xl--line-height: 3.25rem;
+  --text-5xl: 3.75rem;
+  --text-5xl--line-height: 1;
+
+  /* Radius by hierarchy: pills for tags, controls, cards, sheets. */
+  --radius-control: 0.75rem;
+  --radius-card: 1.25rem;
+  --radius-sheet: 1.75rem;
+
+  /* Elevation is rare: cards sit on lines; only floating things cast shadows. */
+  --shadow-raise: 0 1px 2px 0 color-mix(in oklab, var(--color-ink) 8%, transparent);
+  --shadow-float:
+    0 24px 48px -16px color-mix(in oklab, var(--color-ink) 28%, transparent),
+    0 2px 6px 0 color-mix(in oklab, var(--color-ink) 8%, transparent);
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-soft: cubic-bezier(0.4, 0, 1, 1);
+
+  --animate-skeleton: skeleton 1.4s ease-in-out infinite;
+  --animate-pop: pop 320ms var(--ease-out-soft);
+  --animate-rise: rise 320ms var(--ease-out-soft);
+
+  @keyframes skeleton {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  @keyframes pop {
+    0% {
+      transform: scale(0.6);
+      opacity: 0;
+    }
+    60% {
+      transform: scale(1.08);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes rise {
+    from {
+      transform: translateY(0.5rem);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
 }
 
-@plugin "daisyui/packages/bundle/daisyui-theme" {
-  name: "light";
-  default: true;
-  prefersdark: false;
-  color-scheme: "light";
-  --color-base-100: oklch(98% 0 0);
-  --color-base-200: oklch(96% 0.001 286.375);
-  --color-base-300: oklch(92% 0.004 286.32);
-  --color-base-content: oklch(21% 0.006 285.885);
-  --color-primary: oklch(70% 0.213 47.604);
-  --color-primary-content: oklch(98% 0.016 73.684);
-  --color-secondary: oklch(55% 0.027 264.364);
-  --color-secondary-content: oklch(98% 0.002 247.839);
-  --color-accent: oklch(0% 0 0);
-  --color-accent-content: oklch(100% 0 0);
-  --color-neutral: oklch(44% 0.017 285.786);
-  --color-neutral-content: oklch(98% 0 0);
-  --color-info: oklch(62% 0.214 259.815);
-  --color-info-content: oklch(97% 0.014 254.604);
-  --color-success: oklch(70% 0.14 182.503);
-  --color-success-content: oklch(98% 0.014 180.72);
-  --color-warning: oklch(66% 0.179 58.318);
-  --color-warning-content: oklch(98% 0.022 95.277);
-  --color-error: oklch(58% 0.253 17.585);
-  --color-error-content: oklch(96% 0.015 12.422);
-  --radius-selector: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.21875rem;
-  --size-field: 0.21875rem;
-  --border: 1.5px;
-  --depth: 1;
-  --noise: 0;
+/* Motion durations, used as duration-(--motion-base) */
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-canvas: #0e1613;
+  --color-surface: #15201c;
+  --color-sunk: #0a110e;
+  --color-line: #2a3a33;
+  --color-line-strong: #5a6e65;
+
+  --color-ink: #e3ebe6;
+  --color-ink-muted: #a7b6af;
+  --color-ink-faint: #8d9c95;
+
+  --color-primary: #6cc7a6;
+  --color-primary-hover: #85d4b7;
+  --color-primary-ink: #08170f;
+  --color-primary-soft: #173a2f;
+  --color-primary-soft-ink: #9bddc4;
+
+  --color-sun: #ffc94a;
+  --color-sun-ink: #2a1e00;
+  --color-sun-soft: #3a2e10;
+  --color-sun-soft-ink: #ffd978;
+
+  --color-danger: #f07b89;
+  --color-danger-hover: #f597a2;
+  --color-danger-ink: #2a0a0f;
+  --color-danger-soft: #3e1a20;
+  --color-danger-soft-ink: #ffb3bd;
+
+  --color-warn-soft: #38290f;
+  --color-warn-soft-ink: #f5c27a;
+
+  --color-ai-soft: #25244a;
+  --color-ai-soft-ink: #c4c2ff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Add variants based on LiveView classes */
@@ -100,6 +214,49 @@
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 /* Make LiveView wrapper divs transparent for layout */
-[data-phx-session], [data-phx-teleported-src] { display: contents }
+[data-phx-session],
+[data-phx-teleported-src] {
+  display: contents;
+}
 
-/* This file is for your main application CSS */
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--color-sun);
+    color: var(--color-sun-ink);
+  }
+
+  /* One focus ring everywhere: keyboard only, never removed. */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-ink-faint);
+  }
+}
+
+/* Time saved by transfer: diagonal sunrise hatching in the estimate bar. */
+.hatch-saved {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-sun) 0 3px,
+    transparent 3px 7px
+  );
+}
+
+/* Skeleton blocks for anything that loads asynchronously. */
+.skeleton {
+  background-color: var(--color-sunk);
+  border-radius: var(--radius-control);
+  animation: var(--animate-skeleton);
+}

@@ -84,11 +84,13 @@ defmodule UformWeb do
 
       # HTML escaping functionality
       import Phoenix.HTML
-      # Core UI components
+      # Core UI components and uform's own domain components
       import UformWeb.CoreComponents
+      import UformWeb.UformComponents
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS
+      alias UformWeb.Format
       alias UformWeb.Layouts
 
       # Routes generation with the ~p sigil

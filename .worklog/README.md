@@ -129,6 +129,18 @@ git log --oneline -- .worklog/README.md
 - **Commits:** `63db438`, `30de38d`, `f7ec98d`, `6eb8e87`, `b7fdb02`, `980162d`, `d66f4d9`, `6a6803b`, `428d25a`, `fe592ca`, `2cdbf13`
 - **Looking back:** filled in on day 5
 
+### D9. Build the UI in LiveView with our own design system
+
+- **When:** day 2
+- **Area:** UI
+- **Context:** the video shows C1–C4 in about 90 seconds, and I asked for an owned design rather than a component kit. LiveView keeps all state on the server, next to the contexts.
+- **Options considered:** LiveView with daisyUI (the generator default); a JS SPA on a JSON API; LiveView with our own Tailwind tokens and HEEx components.
+- **Choice:** daisyUI removed; tokens in `@theme` (light and dark, AA contrast checked); `core_components` rewritten plus `uform_components`; a `/dev/styleguide` page; "today" comes from the browser's local date. Graph SVG is rendered on the server later (M5).
+- **Why:** one language end to end, the design is ours to change, and every component state is visible in one place. Trade-off: we build and test every component ourselves.
+- **Agent's role:** I set the rule (no daisyUI). The agent chose the direction with the frontend-design skill (mist, spruce and sunrise; Geologica display face; an estimate bar that hatches the time transfer saves), checked contrast, and built the components and screens.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.

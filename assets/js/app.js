@@ -25,15 +25,30 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/uform"
 import topbar from "../vendor/topbar"
 
+// The learner's local calendar date (YYYY-MM-DD). The server plans "today"
+// from it (UformWeb.LocalDate) and falls back to UTC without it.
+const localDate = () => {
+  const d = new Date()
+  const pad = n => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// Plain forms (like "Try the demo") send it too.
+const fillLocalDates = () =>
+  document.querySelectorAll("input[data-local-date]").forEach(el => { el.value = localDate() })
+document.addEventListener("DOMContentLoaded", fillLocalDates)
+document.addEventListener("submit", fillLocalDates, true)
+
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
-  params: {_csrf_token: csrfToken},
+  params: () => ({_csrf_token: csrfToken, today: localDate()}),
   hooks: {...colocatedHooks},
 })
 
-// Show progress bar on live navigation and form submits
-topbar.config({barColors: {0: "#29d"}, shadowColor: "rgba(0, 0, 0, .3)"})
+// Show progress bar on live navigation and form submits, in the brand colour
+const brand = getComputedStyle(document.documentElement).getPropertyValue("--color-primary").trim()
+topbar.config({barColors: {0: brand || "#1d5c4b"}, shadowColor: "rgba(0, 0, 0, .15)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 

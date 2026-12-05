@@ -46,6 +46,10 @@ defmodule UformWeb.Router do
 
       live_dashboard "/dashboard", metrics: UformWeb.Telemetry, csp_nonce_assign_key: :csp_nonce
       forward "/mailbox", Plug.Swoosh.MailboxPreview
+
+      live_session :styleguide, on_mount: [{UformWeb.UserAuth, :mount_current_scope}] do
+        live "/styleguide", UformWeb.Dev.StyleguideLive
+      end
     end
   end
 
@@ -56,6 +60,11 @@ defmodule UformWeb.Router do
 
     live_session :require_authenticated_user,
       on_mount: [{UformWeb.UserAuth, :require_authenticated}] do
+      live "/today", ShellLive, :today
+      live "/path", ShellLive, :path
+      live "/gaps", ShellLive, :gaps
+      live "/progress", ShellLive, :progress
+      live "/profile", ShellLive, :profile
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
     end
