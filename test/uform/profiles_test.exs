@@ -281,6 +281,47 @@ defmodule Uform.ProfilesTest do
       assert {:ok, %GoalSkill{}} = Profiles.add_goal_skill(scope, "u-event-sourcing", 2)
     end
 
+    test "add_custom_goal_skill/3 creates the skill and adds it to the goal" do
+      scope = goal_scope()
+      :ok = Profiles.subscribe(scope)
+      user_id = scope.user.id
+      attrs = %{"name" => "Ash Framework", "prerequisites" => [%{"key" => "elixir"}]}
+
+      assert {:ok, %{custom_skill: skill, goal_skill: goal_skill}} =
+               Profiles.add_custom_goal_skill(scope, attrs, 3)
+
+      assert %CustomSkill{key: "u-ash-framework", prerequisites: [%{key: "elixir"}]} = skill
+
+      assert %GoalSkill{skill_key: "u-ash-framework", target_level: 3} = goal_skill
+      assert goal_skill.origin == :user and goal_skill.importance == :core
+      assert goal_skill(scope, "u-ash-framework").id == goal_skill.id
+      assert_received {:profile_changed, ^user_id}
+      refute_received {:profile_changed, _}
+    end
+
+    test "add_custom_goal_skill/3 saves nothing when either row fails" do
+      attrs = %{"name" => "Ash Framework"}
+
+      no_goal = profile_scope()
+      assert {:error, :no_goal} = Profiles.add_custom_goal_skill(no_goal, attrs, 2)
+      assert Profiles.list_custom_skills(no_goal) == []
+
+      scope = goal_scope()
+
+      assert {:error, %Ecto.Changeset{} = bad_level} =
+               Profiles.add_custom_goal_skill(scope, attrs, 9)
+
+      assert %{target_level: [_]} = errors_on(bad_level)
+      assert Profiles.list_custom_skills(scope) == []
+      assert goal_skill(scope, "u-ash-framework") == nil
+
+      assert {:error, %Ecto.Changeset{} = bad_name} =
+               Profiles.add_custom_goal_skill(scope, %{"name" => ""}, 2)
+
+      assert %{name: [_]} = errors_on(bad_name)
+      assert Profiles.list_custom_skills(scope) == []
+    end
+
     test "change_custom_skill/2 validates against the user's graph without saving" do
       scope = user_scope_fixture()
 

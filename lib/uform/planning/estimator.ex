@@ -13,6 +13,16 @@ defmodule Uform.Planning.Estimator do
   @skip_below_minutes 30
 
   @doc """
+  The threshold for skipping: a step whose estimate is under this many
+  minutes is skipped (`Uform.Planning.Estimate` `skip?`).
+
+      iex> Uform.Planning.Estimator.skip_below_minutes()
+      30
+  """
+  @spec skip_below_minutes() :: pos_integer()
+  def skip_below_minutes, do: @skip_below_minutes
+
+  @doc """
   Estimates the minutes needed to move from `requirement.current` to
   `requirement.target`, given the learner's `levels` and `experience_years`.
 

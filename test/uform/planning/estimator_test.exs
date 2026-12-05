@@ -4,6 +4,8 @@ defmodule Uform.Planning.EstimatorTest do
   alias Uform.Planning.{Estimate, Estimator, Requirement}
   alias Uform.Skills.{Affinity, Graph, Skill}
 
+  doctest Estimator
+
   defp graph(factor \\ 0.4) do
     Graph.from_parts(
       [
@@ -79,6 +81,7 @@ defmodule Uform.Planning.EstimatorTest do
 
     assert %Estimate{minutes: 30, skip?: false} = Estimator.estimate(req(0, 1), at, %{}, 2)
     assert %Estimate{minutes: 29, skip?: true} = Estimator.estimate(req(0, 1), below, %{}, 2)
+    assert Estimator.skip_below_minutes() == 30
   end
 
   test "caps a scaled discount that exceeds 0.6 only via a factor above the cap" do

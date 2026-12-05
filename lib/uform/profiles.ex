@@ -283,6 +283,39 @@ defmodule Uform.Profiles do
   end
 
   @doc """
+  Creates a custom skill from `custom_attrs` (as `create_custom_skill/2`)
+  and adds it to the active goal at `target_level` (origin `:user`,
+  importance `:core`, as `add_goal_skill/3`), in one transaction: when
+  either insert fails, neither row is saved. Broadcasts once on success.
+  """
+  @spec add_custom_goal_skill(Scope.t(), map(), integer()) ::
+          {:ok, %{custom_skill: CustomSkill.t(), goal_skill: GoalSkill.t()}}
+          | {:error, :no_goal | Ecto.Changeset.t()}
+  def add_custom_goal_skill(%Scope{} = scope, custom_attrs, target_level) do
+    with {:ok, goal} <- fetch_active_goal(scope) do
+      Multi.new()
+      |> Multi.insert(:custom_skill, change_custom_skill(scope, custom_attrs))
+      |> Multi.insert(:goal_skill, fn %{custom_skill: skill} ->
+        attrs = %{
+          skill_key: skill.key,
+          target_level: target_level,
+          origin: :user,
+          importance: :core,
+          excluded: false
+        }
+
+        # inside the transaction, graph/1 already sees the new custom skill
+        GoalSkill.changeset(%GoalSkill{goal_id: goal.id}, attrs, graph(scope))
+      end)
+      |> Repo.transaction()
+      |> case do
+        {:ok, changes} -> broadcast({:ok, changes}, scope)
+        {:error, _step, changeset, _changes} -> {:error, changeset}
+      end
+    end
+  end
+
+  @doc """
   A changeset for a new custom skill of this user with `attrs`, validated
   like `create_custom_skill/2` (key, category and prerequisites against
   `graph/1`), for forms. Nothing is saved.

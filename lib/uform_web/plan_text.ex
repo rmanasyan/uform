@@ -111,8 +111,22 @@ defmodule UformWeb.PlanText do
   defp normalize(%{"kind" => "prerequisite_of", "key" => key}), do: {:prerequisite_of, key}
   defp normalize(reason), do: reason
 
-  defp join([name]), do: name
-  defp join(names), do: Enum.join(Enum.drop(names, -1), ", ") <> " and " <> List.last(names)
+  @doc """
+  Joins names into a phrase: "A", "A and B", "A, B and C".
+
+  ## Examples
+
+      iex> UformWeb.PlanText.join(["Ecto"])
+      "Ecto"
+      iex> UformWeb.PlanText.join(["Ecto", "OTP", "Phoenix"])
+      "Ecto, OTP and Phoenix"
+      iex> UformWeb.PlanText.join([])
+      ""
+  """
+  @spec join([String.t()]) :: String.t()
+  def join([]), do: ""
+  def join([name]), do: name
+  def join(names), do: Enum.join(Enum.drop(names, -1), ", ") <> " and " <> List.last(names)
 
   @doc "The finish date at the selected pace, or `nil` when there is no study time."
   @spec finish_on(Progress.t()) :: Date.t() | nil

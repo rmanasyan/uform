@@ -5,7 +5,9 @@ defmodule UformWeb.GapsLiveTest do
   import Uform.ProfilesFixtures
 
   alias Uform.Paths
+  alias Uform.Planning.Estimator
   alias Uform.Profiles
+  alias UformWeb.Format
 
   setup :register_and_log_in_user
 
@@ -27,7 +29,7 @@ defmodule UformWeb.GapsLiveTest do
       assert has_element?(
                view,
                "#known #known-functional-programming",
-               "from React.js leaves under 30 minutes"
+               "from React.js leaves under #{Format.duration(Estimator.skip_below_minutes())}"
              )
 
       refute has_element?(view, "#gap-functional-programming")
@@ -157,6 +159,22 @@ defmodule UformWeb.GapsLiveTest do
 
       assert has_element?(view, "#flash-error")
       assert has_element?(view, "#gap-elixir")
+      assert length(Paths.list_versions(scope)) == 1
+    end
+
+    test "malformed events change nothing and keep the view alive", %{conn: conn, scope: scope} do
+      {:ok, view, _html} = live(conn, ~p"/gaps")
+
+      view |> element("#add-skill") |> render_click()
+      render_change(view, "custom_change", %{})
+      render_click(view, "add_custom", %{})
+
+      assert has_element?(view, "#flash-error", "Enter a name")
+      assert has_element?(view, "#add-skill-sheet")
+
+      render_click(view, "exclude", %{})
+      assert has_element?(view, "#gap-docker")
+      assert Profiles.list_custom_skills(scope) == []
       assert length(Paths.list_versions(scope)) == 1
     end
 

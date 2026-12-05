@@ -6,7 +6,7 @@ defmodule UformWeb.GapsLive do
 
   The lists come from `Uform.Profiles.preview_plan/2`, planned from the
   profile's levels as of `@today`. Gaps the planner skips (transfer leaves
-  under 30 minutes) count as known.
+  less than `Uform.Planning.Estimator.skip_below_minutes/0`) count as known.
 
   Removing a skill excludes it from the plan; a prerequisite asks first,
   because uform then treats it as known. Adding one puts a catalog skill or a
@@ -16,7 +16,7 @@ defmodule UformWeb.GapsLive do
   use UformWeb, :live_view
 
   alias Uform.Paths
-  alias Uform.Planning.Requirement
+  alias Uform.Planning.{Estimator, Requirement}
   alias Uform.Profiles
   alias Uform.Profiles.CustomSkill
   alias UformWeb.PlanText
@@ -98,12 +98,21 @@ defmodule UformWeb.GapsLive do
     {:noreply, assign(socket, custom_form: to_form(changeset, action: :validate))}
   end
 
+  def handle_event("custom_change", _params, socket), do: {:noreply, socket}
+
   def handle_event("add_custom", %{"custom_skill" => params}, socket) when is_map(params) do
     case parse_level(params["level"] || @default_level) do
       {:ok, level} -> socket |> change_plan(&add_custom_skill(&1, params, level)) |> close_add()
       :error -> {:noreply, put_flash(socket, :error, "Pick a target level from 1 to 4.")}
     end
   end
+
+  def handle_event("add_custom", _params, socket),
+    do: {:noreply, put_flash(socket, :error, "Enter a name for your skill.")}
+
+  # Malformed params (no skill key) change nothing; the flash says so.
+  def handle_event(event, _params, socket) when event in ~w(ask_remove exclude include),
+    do: {:noreply, put_flash(socket, :error, "That skill isn't in your plan.")}
 
   @impl true
   def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, load(socket)}
@@ -201,8 +210,8 @@ defmodule UformWeb.GapsLive do
   end
 
   defp add_custom_skill(%{current_scope: scope}, params, level) do
-    with {:ok, skill} <- Profiles.create_custom_skill(scope, custom_attrs(params)),
-         {:ok, _goal_skill} <- Profiles.add_goal_skill(scope, skill.key, level),
+    with {:ok, %{custom_skill: skill}} <-
+           Profiles.add_custom_goal_skill(scope, custom_attrs(params), level),
          do: {:ok, "Added #{skill.name}"}
   end
 
@@ -307,33 +316,30 @@ defmodule UformWeb.GapsLive do
   defp skill_count(1), do: "1 skill"
   defp skill_count(n), do: "#{n} skills"
 
-  defp join_names([name]), do: name
-  defp join_names(names), do: Enum.join(Enum.drop(names, -1), ", ") <> " and " <> List.last(names)
-
   defp builds_on_line(names, [_one] = keys),
-    do: join_names(names_of(names, keys)) <> " builds on it"
+    do: PlanText.join(names_of(names, keys)) <> " builds on it"
 
-  defp builds_on_line(names, keys), do: join_names(names_of(names, keys)) <> " build on it"
+  defp builds_on_line(names, keys), do: PlanText.join(names_of(names, keys)) <> " build on it"
 
   defp names_of(names, keys), do: Enum.map(keys, &PlanText.skill_name(names, &1))
 
   defp met_line(%Requirement{current: current, target: target}),
     do: "You're at #{Format.level_name(current)}, the goal needs #{Format.level_name(target)}."
 
-  # The planner skips a step whose estimate is under 30 minutes
-  # (`Uform.Planning.Estimator`).
   defp skipped_line(%{discount: discount, transfer_from: from}, names)
        when is_binary(from) and discount > 0 do
     source = PlanText.skill_name(names, from)
-    "#{Format.discount(discount)} from #{source} leaves under 30 minutes."
+    "#{Format.discount(discount)} from #{source} leaves under #{skip_below()}."
   end
 
-  defp skipped_line(_step, _names), do: "Under 30 minutes of study, so uform skips it."
+  defp skipped_line(_step, _names), do: "Under #{skip_below()} of study, so uform skips it."
 
-  defp assumed_line(needed_by, names) do
-    [needed] = PlanText.reasons(Enum.map(needed_by, &{:prerequisite_of, &1}), names)
-    "Treated as known. #{needed}."
-  end
+  defp skip_below, do: Format.duration(Estimator.skip_below_minutes())
+
+  defp removed_line(%{needed_by: [_ | _] = needed_by}, names),
+    do: "Treated as known. Needed for #{PlanText.join(names_of(names, needed_by))}."
+
+  defp removed_line(_item, _names), do: "Not in your plan."
 
   defp skill_options(names) do
     names
@@ -629,9 +635,7 @@ defmodule UformWeb.GapsLive do
               <.origin_tag origin={@origins[item.key]} />
             </p>
             <p class="mt-0.5 text-sm text-ink-muted">
-              {if item.needed_by,
-                do: assumed_line(item.needed_by, @names),
-                else: "Not in your plan."}
+              {removed_line(item, @names)}
             </p>
           </div>
           <.button
