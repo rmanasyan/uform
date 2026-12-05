@@ -112,6 +112,18 @@ defmodule Uform.Planning.PlannerTest do
     assert Enum.map(steps, & &1.key) == ["z", "a"]
   end
 
+  test "the key breaks ties when importance, minutes and name are equal" do
+    # Custom skills can share a name. 40 keys go past the 32 where maps stop
+    # iterating in key order, so only an explicit tie-break keeps this stable.
+    keys = for i <- 1..40, do: "k" <> String.pad_leading(Integer.to_string(i), 2, "0")
+    graph = Graph.from_parts(Enum.map(keys, &skill(&1, name: "Same")), [], [])
+
+    assert {:ok, %Plan{steps: steps}} =
+             plan(graph, %{}, keys |> Enum.reverse() |> Enum.map(&target/1))
+
+    assert Enum.map(steps, & &1.key) == keys
+  end
+
   test "re-sorts the ready set after every pick" do
     graph =
       Graph.from_parts([skill("a"), skill("b"), skill("r")], [prereq("b", "a")], [])

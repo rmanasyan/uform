@@ -3,8 +3,9 @@ defmodule Uform.Planning.Planner do
   Turns a gap analysis into an ordered path. Pure; no IO.
 
   Ordering is Kahn's algorithm over the prerequisite edges between gap steps.
-  Among the steps ready at each round, core comes before recommended, then
-  fewer minutes, then name.
+  After every pick the ready steps are sorted again: core before
+  recommended, then fewer minutes, then name, then key (custom skills can
+  share a name), so the order is fully deterministic.
   """
 
   alias Uform.Planning.{Estimator, GapAnalysis, Plan, Requirement, Step}
@@ -86,7 +87,8 @@ defmodule Uform.Planning.Planner do
     end
   end
 
-  defp sort_key(step), do: {importance_rank(step.importance), step.minutes, step.name}
+  # A total order: the key settles ties between skills that share a name.
+  defp sort_key(step), do: {importance_rank(step.importance), step.minutes, step.name, step.key}
 
   defp importance_rank(:core), do: 0
   defp importance_rank(:recommended), do: 1
