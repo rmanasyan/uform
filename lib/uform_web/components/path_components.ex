@@ -1,0 +1,77 @@
+defmodule UformWeb.PathComponents do
+  @moduledoc """
+  Path steps as the screens show them: `path_step/1` renders a stored
+  `Uform.Paths.PathStep` as a `step_card`, and `step_state/2` says which
+  card state a step is in. Used by the Path and Today screens.
+  """
+  use UformWeb, :html
+
+  alias Uform.Paths.PathStep
+  alias UformWeb.PlanText
+
+  @doc """
+  One stored step of the path: name, level change, estimate bar (with the
+  time already studied when `remaining` is given), transfer saving and
+  note, and why it's in the plan. `names` maps skill keys to names (see
+  `UformWeb.PlanText.names/1`); `position` overrides the stored one, for a
+  list numbered without skipped steps.
+  """
+  attr :id, :string, required: true
+  attr :step, PathStep, required: true
+  attr :names, :map, required: true
+  attr :state, :atom, required: true, values: [:current, :pending, :done, :skipped]
+  attr :remaining, :integer, default: nil, doc: "minutes left on a pending step"
+  attr :position, :integer, default: nil
+  attr :origin, :atom, default: :kit, doc: "where the skill comes from (`:kit`, `:added`, ...)"
+  attr :class, :any, default: nil
+  slot :actions
+
+  def path_step(assigns) do
+    step = assigns.step
+
+    assigns =
+      assign(assigns,
+        progress: progress(step, assigns.remaining),
+        transfer_from:
+          step.transfer_from && PlanText.skill_name(assigns.names, step.transfer_from),
+        reasons: PlanText.reasons(step.reasons, assigns.names)
+      )
+
+    ~H"""
+    <.step_card
+      id={@id}
+      position={@position || @step.position}
+      name={@step.name}
+      from={@step.from_level}
+      to={@step.to_level}
+      minutes={@step.est_minutes}
+      base_minutes={@step.base_minutes}
+      progress={@progress}
+      discount={@step.discount}
+      transfer_from={@transfer_from}
+      transfer_note={@step.transfer_note}
+      reasons={@reasons}
+      importance={@step.importance}
+      origin={@origin}
+      state={@state}
+      class={@class}
+    >
+      <:actions :if={@actions != []}>{render_slot(@actions)}</:actions>
+    </.step_card>
+    """
+  end
+
+  defp progress(_step, nil), do: 0
+  defp progress(%PathStep{est_minutes: est}, remaining), do: max(est - remaining, 0)
+
+  @doc """
+  The `step_card` state of `step`: `:done` and `:skipped` follow its status;
+  a pending step is `:current` when its id is `next_step_id` (the first
+  pending step, see `Uform.Paths.Progress`), otherwise `:pending`.
+  """
+  @spec step_state(PathStep.t(), Ecto.UUID.t() | nil) :: :current | :pending | :done | :skipped
+  def step_state(%PathStep{status: :done}, _next_step_id), do: :done
+  def step_state(%PathStep{status: :skipped}, _next_step_id), do: :skipped
+  def step_state(%PathStep{id: id}, id) when is_binary(id), do: :current
+  def step_state(%PathStep{}, _next_step_id), do: :pending
+end

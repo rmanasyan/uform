@@ -1,0 +1,232 @@
+defmodule UformWeb.PathLiveTest do
+  use UformWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+  import Uform.ProfilesFixtures
+
+  alias Uform.Accounts.Scope
+  alias Uform.AccountsFixtures
+  alias Uform.Demo
+  alias Uform.Paths
+  alias Uform.Profiles
+  alias UformWeb.Format
+
+  setup :register_and_log_in_user
+
+  describe "with the demo path" do
+    setup %{scope: scope} do
+      today = Date.utc_today()
+      {:ok, _path} = Demo.seed(scope, today)
+      %{today: today}
+    end
+
+    test "shows ordered steps with the first pending as current", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      {:ok, progress} = Paths.progress(scope, today)
+      [s1, s2, s3 | _] = progress.path.steps
+
+      assert has_element?(view, "#step-#{s3.id}[aria-current=step]")
+      refute has_element?(view, "#step-#{s1.id}[aria-current]")
+      assert has_element?(view, "#step-#{s1.id} .hero-check-mini")
+      assert has_element?(view, "#step-#{s2.id} .hero-check-mini")
+      refute has_element?(view, "#step-#{s3.id} .hero-check-mini")
+
+      planned = for step <- progress.path.steps, step.status != :skipped, do: "step-#{step.id}"
+      assert step_ids(view) == planned
+      assert length(planned) == 11
+
+      assert has_element?(
+               view,
+               "#path-summary",
+               "11 steps, #{Format.duration(progress.remaining_minutes)}, version 1"
+             )
+    end
+
+    test "compares paces and switches without a new version", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      {:ok, view, _html} = live(conn, ~p"/path")
+      {:ok, progress} = Paths.progress(scope, today)
+
+      for pace <- [:sprint, :steady, :gentle] do
+        {:ok, schedule} = progress.paces[pace]
+
+        assert has_element?(
+                 view,
+                 "#pace button[phx-value-value=#{pace}]",
+                 Format.date(schedule.finish_on, today)
+               )
+      end
+
+      assert has_element?(view, "#pace button[phx-value-value=steady][aria-pressed=true]")
+
+      view |> element("#pace button[phx-value-value=sprint]") |> render_click()
+
+      assert Profiles.get_profile(scope).pace == :sprint
+      assert length(Paths.list_versions(scope)) == 1
+      assert has_element?(view, "#pace button[phx-value-value=sprint][aria-pressed=true]")
+      assert has_element?(view, "#flash-info", "Switched to Sprint.")
+    end
+
+    test "suggests fixes when over budget", %{conn: conn, scope: scope, today: today} do
+      set_deadline(scope, Date.add(today, 130))
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      assert has_element?(view, "#budget", "over by")
+      assert has_element?(view, "#suggestions #suggest-pace-sprint", "Switch to Sprint")
+      assert has_element?(view, "#suggestions #suggest-drop", "Drop the optional skills")
+      assert has_element?(view, "#suggestions #suggest-deadline")
+      refute has_element?(view, "#suggest-pace-gentle")
+
+      {:ok, progress} = Paths.progress(scope, today)
+      {:ok, steady} = progress.paces.steady
+
+      assert has_element?(
+               view,
+               "#suggest-deadline",
+               "Move the deadline to #{Format.date(steady.finish_on, today)}"
+             )
+
+      view |> element("#suggest-deadline") |> render_click()
+
+      assert Profiles.get_profile(scope).deadline == steady.finish_on
+      refute has_element?(view, "#budget", "over by")
+      refute has_element?(view, "#suggestions")
+      assert length(Paths.list_versions(scope)) == 1
+    end
+
+    test "switching pace from a suggestion makes the path fit", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      set_deadline(scope, Date.add(today, 130))
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      view |> element("#suggest-pace-sprint") |> render_click()
+
+      assert Profiles.get_profile(scope).pace == :sprint
+      refute has_element?(view, "#suggestions")
+      refute has_element?(view, "#budget", "over by")
+    end
+
+    test "dropping optional skills makes one new version", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      set_deadline(scope, Date.add(today, 130))
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      view |> element("#suggest-drop") |> render_click()
+
+      excluded =
+        for goal_skill <- Profiles.get_profile(scope).active_goal.goal_skills,
+            goal_skill.excluded,
+            do: goal_skill.skill_key
+
+      assert Enum.sort(excluded) == ~w(docker github-actions linux liveview)
+      assert Paths.active_path(scope).version == 2
+      assert length(Paths.list_versions(scope)) == 2
+      assert has_element?(view, "#flash-info", "Path updated to version 2.")
+      assert has_element?(view, "#path-summary", "version 2")
+    end
+
+    test "skipping a step moves it to the skipped list", %{conn: conn, scope: scope} do
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      steps = Paths.active_path(scope).steps
+      s4 = Enum.at(steps, 3)
+      planner_skipped = Enum.find(steps, &(&1.status == :skipped))
+
+      assert has_element?(view, "#skipped #skipped-#{planner_skipped.id}")
+      refute has_element?(view, "#skip-#{Enum.at(steps, 0).id}")
+
+      view |> element("#skip-#{s4.id}") |> render_click()
+
+      refute has_element?(view, "#steps #step-#{s4.id}")
+      assert has_element?(view, "#skipped #skipped-#{s4.id}", s4.name)
+      assert has_element?(view, "#flash-info", "Skipped #{s4.name}.")
+      assert Enum.find(Paths.active_path(scope).steps, &(&1.id == s4.id)).status == :skipped
+      assert length(Paths.list_versions(scope)) == 1
+    end
+
+    test "pace turbo is rejected", %{conn: conn, scope: scope} do
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      render_click(view, "set_pace", %{"value" => "turbo"})
+
+      assert has_element?(view, "#flash-error")
+      assert Profiles.get_profile(scope).pace == :steady
+      assert has_element?(view, "#pace button[phx-value-value=steady][aria-pressed=true]")
+    end
+
+    test "malformed and foreign events change nothing", %{conn: conn, scope: scope} do
+      other = Scope.for_user(AccountsFixtures.user_fixture())
+      {:ok, other_path} = Demo.seed(other, Date.utc_today())
+      foreign = Enum.find(other_path.steps, &(&1.status == :pending))
+
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      render_click(view, "skip_step", %{"id" => foreign.id})
+      assert has_element?(view, "#flash-error")
+
+      render_click(view, "skip_step", %{})
+      render_click(view, "set_pace", %{})
+      render_click(view, "extend_deadline", %{})
+      render_click(view, "drop_recommended", %{})
+
+      assert Enum.find(Paths.active_path(other).steps, &(&1.id == foreign.id)).status == :pending
+      assert Profiles.get_profile(scope).pace == :steady
+      assert length(Paths.list_versions(scope)) == 1
+      assert has_element?(view, "#steps")
+    end
+  end
+
+  test "no profile shows the way to the wizard", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/path")
+
+    assert has_element?(view, "#no-profile a[href='/profile']")
+    refute has_element?(view, "#steps")
+  end
+
+  test "no goal shows the way to pick one", %{conn: conn, scope: scope} do
+    profile_fixture(scope)
+
+    {:ok, view, _html} = live(conn, ~p"/path")
+
+    assert has_element?(view, "#no-goal a[href='/profile?step=goal']")
+    refute has_element?(view, "#steps")
+  end
+
+  test "the first render shows a skeleton until the socket connects", %{conn: conn, scope: scope} do
+    path_fixture(scope, Date.utc_today())
+
+    html = conn |> get(~p"/path") |> html_response(200)
+    document = LazyHTML.from_document(html)
+
+    assert LazyHTML.query(document, "#path-loading") |> Enum.count() == 1
+    assert LazyHTML.query(document, "#steps") |> Enum.empty?()
+  end
+
+  defp set_deadline(scope, date) do
+    {:ok, _profile} = Profiles.save_profile(scope, %{"deadline" => Date.to_iso8601(date)})
+  end
+
+  # The step cards in `#steps`, in document order.
+  defp step_ids(view) do
+    view
+    |> element("#steps")
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("article[id^=step-]")
+    |> LazyHTML.attribute("id")
+  end
+end
