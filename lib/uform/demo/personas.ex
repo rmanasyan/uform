@@ -15,7 +15,8 @@ defmodule Uform.Demo.Personas do
 
   @doc """
   Alex: a six-year frontend developer (React, TypeScript) moving to Elixir
-  backend work with five 20-minute sessions a week.
+  backend work with 300 minutes a week, three 20-minute sessions each
+  weekday.
   """
   @spec alex() :: persona()
   def alex do

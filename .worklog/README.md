@@ -86,7 +86,7 @@ git log --oneline -- .worklog/README.md
 - **Options considered:** fixed hours per skill; LLM-estimated hours; deterministic bands × complexity × transfer × experience, scheduled into sessions.
 - **Choice:** bands of 2, 8, 20 and 40 h, a complexity factor, the best affinity discount capped at 60%, and an experience factor. Steps under 30 minutes are skipped with the reason shown. Sessions of 20 minutes by default fall on chosen days, with Sprint, Steady and Gentle paces.
 - **Why:** every number can be explained on screen and tested, and the LLM may only explain or nudge within ±30%. Trade-off: the estimates are coarse.
-- **Agent's role:** the agent proposed the model and the constants. I chose the signature features (skip what you know, fits your real life) that it serves.
+- **Agent's role:** the agent proposed the model and the constants. I chose the signature features (skip what you know, fits your real life) that it serves. While building, the controlling agent ruled that prerequisites expand only from gaps (a skill you already have covers its own prerequisites) and tuned the demo data (functional programming complexity 0.5 plus a React→FP affinity) so the plan visibly skips what Alex knows.
 - **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5
 
