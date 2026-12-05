@@ -1,0 +1,333 @@
+defmodule Uform.Profiles do
+  @moduledoc """
+  The learner's inputs, scoped to a user: profile and skills, goal and goal
+  skills, and custom skills. `planning_input/2` assembles them into the map
+  `Uform.Planning.build/1` takes.
+
+  Every function takes a `Uform.Accounts.Scope` first and only touches that
+  user's rows. Every write broadcasts `{:profile_changed, user_id}` on
+  `"user:<id>:profile"`; see `subscribe/1`.
+
+  Attribute maps for forms use string keys (`"skills"` is a list of
+  `%{"skill_key", "level", "years"}`); don't mix string and atom keys.
+  """
+
+  import Ecto.Query, warn: false
+
+  alias Ecto.Multi
+  alias Uform.Accounts.Scope
+  alias Uform.Planning
+  alias Uform.Planning.{Availability, Target}
+  alias Uform.Profiles.{CustomSkill, Goal, GoalSkill, Profile}
+  alias Uform.Repo
+  alias Uform.Skills.{Catalog, Graph}
+
+  @type result(t) :: {:ok, t} | {:error, Ecto.Changeset.t()}
+
+  ## Subscriptions
+
+  @doc "Subscribes the caller to `{:profile_changed, user_id}` messages for this user."
+  @spec subscribe(Scope.t()) :: :ok | {:error, term()}
+  def subscribe(%Scope{user: user}), do: Phoenix.PubSub.subscribe(Uform.PubSub, topic(user.id))
+
+  defp topic(user_id), do: "user:#{user_id}:profile"
+
+  defp broadcast({:ok, _} = result, %Scope{user: user}) do
+    Phoenix.PubSub.broadcast(Uform.PubSub, topic(user.id), {:profile_changed, user.id})
+    result
+  end
+
+  defp broadcast(other, _scope), do: other
+
+  ## Profile
+
+  @doc "The user's profile with `skills` and the active goal (with its `goal_skills`), or `nil`."
+  @spec get_profile(Scope.t()) :: Profile.t() | nil
+  def get_profile(%Scope{user: user}) do
+    Profile
+    |> where(user_id: ^user.id)
+    |> preload(skills: ^from(s in Uform.Profiles.ProfileSkill, order_by: s.skill_key))
+    |> preload(active_goal: [goal_skills: ^from(g in GoalSkill, order_by: g.skill_key)])
+    |> Repo.one()
+  end
+
+  @doc "A changeset for `profile` with `attrs`, validated against the user's skill graph."
+  @spec change_profile(Scope.t(), Profile.t(), map()) :: Ecto.Changeset.t()
+  def change_profile(%Scope{user: user} = scope, %Profile{} = profile, attrs \\ %{}) do
+    true = profile.user_id in [nil, user.id]
+    Profile.changeset(profile, reuse_skill_ids(attrs, profile), graph(scope))
+  end
+
+  @doc """
+  Inserts or updates the user's profile, with its `"skills"` replaced by the
+  given list (`on_replace: :delete`).
+  """
+  @spec save_profile(Scope.t(), map()) :: result(Profile.t())
+  def save_profile(%Scope{user: user} = scope, attrs) do
+    profile = get_profile(scope) || %Profile{user_id: user.id}
+
+    scope
+    |> change_profile(profile, attrs)
+    |> Repo.insert_or_update()
+    |> broadcast(scope)
+  end
+
+  # Updates existing skill rows in place (by skill_key) instead of delete + insert,
+  # which would trip the unique index.
+  defp reuse_skill_ids(%{"skills" => skills} = attrs, %Profile{skills: existing})
+       when is_list(skills) and is_list(existing) do
+    ids = Map.new(existing, &{&1.skill_key, &1.id})
+
+    skills =
+      Enum.map(skills, fn
+        %{"skill_key" => key} = skill when is_map_key(ids, key) ->
+          Map.put_new(skill, "id", Map.fetch!(ids, key))
+
+        skill ->
+          skill
+      end)
+
+    %{attrs | "skills" => skills}
+  end
+
+  defp reuse_skill_ids(attrs, _profile), do: attrs
+
+  ## Goals
+
+  @doc "Sets the active goal from a catalog goal template."
+  @spec set_goal_from_template(Scope.t(), String.t()) ::
+          {:ok, Goal.t()} | {:error, :unknown_template | :no_profile}
+  def set_goal_from_template(%Scope{} = scope, template_key) do
+    with %Profile{} = profile <- fetch_profile(scope) || {:error, :no_profile},
+         {:ok, template} <- fetch_template(template_key) do
+      attrs = %{kind: template.kind, title: template.title, source: :template}
+      scope |> insert_goal(profile, attrs, template.targets) |> broadcast(scope)
+    end
+  end
+
+  defp fetch_template(key) do
+    case Catalog.goal_template(Catalog.dev(), key) do
+      {:ok, template} -> {:ok, template}
+      :error -> {:error, :unknown_template}
+    end
+  end
+
+  @doc """
+  Makes a new goal the active one and stores `targets` as its goal skills,
+  deactivating the previous goal. `attrs` has `kind`, `title`, `description`
+  and `source`. Used by the template flow and by AI or keyword interpretation.
+  """
+  @spec set_goal(Scope.t(), map(), [Target.t()]) :: {:ok, Goal.t()} | {:error, term()}
+  def set_goal(%Scope{} = scope, attrs, targets) do
+    case fetch_profile(scope) do
+      nil -> {:error, :no_profile}
+      profile -> scope |> insert_goal(profile, attrs, targets) |> broadcast(scope)
+    end
+  end
+
+  defp insert_goal(scope, profile, attrs, targets) do
+    graph = graph(scope)
+
+    goal_skills =
+      for %Target{} = t <- targets do
+        GoalSkill.changeset(
+          %GoalSkill{},
+          %{
+            skill_key: t.key,
+            target_level: t.level,
+            origin: t.origin,
+            importance: t.importance
+          },
+          graph
+        )
+      end
+
+    goal =
+      %Goal{profile_id: profile.id}
+      |> Goal.changeset(attrs)
+      |> Ecto.Changeset.put_assoc(:goal_skills, goal_skills)
+
+    Multi.new()
+    |> Multi.update_all(
+      :deactivate,
+      from(g in Goal, where: g.profile_id == ^profile.id and g.active),
+      set: [active: false]
+    )
+    |> Multi.insert(:goal, goal)
+    |> Repo.transaction()
+    |> case do
+      {:ok, %{goal: goal}} -> {:ok, goal}
+      {:error, _step, changeset, _changes} -> {:error, changeset}
+    end
+  end
+
+  @doc """
+  Adds `skill_key` to the active goal at `target_level` (origin `:user`),
+  or updates an existing row (even an excluded one) to it.
+  """
+  @spec add_goal_skill(Scope.t(), String.t(), integer()) ::
+          {:ok, GoalSkill.t()} | {:error, :unknown_skill | :no_goal | Ecto.Changeset.t()}
+  def add_goal_skill(%Scope{} = scope, skill_key, target_level) do
+    with {:ok, goal} <- fetch_active_goal(scope),
+         :ok <- check_known(scope, skill_key) do
+      attrs = %{
+        skill_key: skill_key,
+        target_level: target_level,
+        origin: :user,
+        importance: :core,
+        excluded: false
+      }
+
+      %GoalSkill{goal_id: goal.id}
+      |> GoalSkill.changeset(attrs, graph(scope))
+      |> Repo.insert(
+        on_conflict: {:replace, [:target_level, :origin, :importance, :excluded, :updated_at]},
+        conflict_target: [:goal_id, :skill_key],
+        returning: true
+      )
+      |> broadcast(scope)
+    end
+  end
+
+  @doc """
+  Excludes `skill_key` from the plan. A goal skill is marked `excluded`; a
+  derived prerequisite gets an excluded row of its own.
+  """
+  @spec exclude_goal_skill(Scope.t(), String.t()) ::
+          {:ok, GoalSkill.t()} | {:error, :unknown_skill | :no_goal | Ecto.Changeset.t()}
+  def exclude_goal_skill(%Scope{} = scope, skill_key) do
+    with {:ok, goal} <- fetch_active_goal(scope),
+         :ok <- check_known(scope, skill_key) do
+      case Repo.get_by(GoalSkill, goal_id: goal.id, skill_key: skill_key) do
+        nil ->
+          attrs = %{
+            skill_key: skill_key,
+            target_level: 1,
+            origin: :user,
+            importance: :recommended,
+            excluded: true
+          }
+
+          %GoalSkill{goal_id: goal.id}
+          |> GoalSkill.changeset(attrs, graph(scope))
+          |> Repo.insert()
+
+        goal_skill ->
+          goal_skill |> Ecto.Changeset.change(excluded: true) |> Repo.update()
+      end
+      |> broadcast(scope)
+    end
+  end
+
+  @doc "Undoes `exclude_goal_skill/2`. Idempotent."
+  @spec include_goal_skill(Scope.t(), String.t()) :: :ok | {:error, :no_goal}
+  def include_goal_skill(%Scope{} = scope, skill_key) do
+    with {:ok, goal} <- fetch_active_goal(scope) do
+      case Repo.get_by(GoalSkill, goal_id: goal.id, skill_key: skill_key) do
+        %GoalSkill{excluded: true, origin: :user, importance: :recommended} = row ->
+          # the row only existed to carry the exclusion
+          Repo.delete(row) |> broadcast(scope)
+
+        %GoalSkill{excluded: true} = row ->
+          row |> Ecto.Changeset.change(excluded: false) |> Repo.update() |> broadcast(scope)
+
+        _ ->
+          :noop
+      end
+
+      :ok
+    end
+  end
+
+  defp check_known(scope, skill_key) do
+    with true <- is_binary(skill_key),
+         {:ok, _} <- Graph.skill(graph(scope), skill_key) do
+      :ok
+    else
+      _ -> {:error, :unknown_skill}
+    end
+  end
+
+  defp fetch_profile(%Scope{user: user}), do: Repo.get_by(Profile, user_id: user.id)
+
+  defp fetch_active_goal(%Scope{user: user}) do
+    query =
+      from g in Goal,
+        join: p in assoc(g, :profile),
+        where: p.user_id == ^user.id and g.active
+
+    case Repo.one(query) do
+      nil -> {:error, :no_goal}
+      goal -> {:ok, goal}
+    end
+  end
+
+  ## Custom skills
+
+  @doc """
+  Creates a custom skill with key `"u-" <> Catalog.slug(name)`. Its category
+  and prerequisite keys must exist in `graph/1`.
+  """
+  @spec create_custom_skill(Scope.t(), map()) :: result(CustomSkill.t())
+  def create_custom_skill(%Scope{user: user} = scope, attrs) do
+    %CustomSkill{user_id: user.id}
+    |> CustomSkill.changeset(attrs, graph(scope))
+    |> Repo.insert()
+    |> broadcast(scope)
+  end
+
+  @doc "The user's custom skills, by key."
+  @spec list_custom_skills(Scope.t()) :: [CustomSkill.t()]
+  def list_custom_skills(%Scope{user: user}) do
+    Repo.all(from c in CustomSkill, where: c.user_id == ^user.id, order_by: c.key)
+  end
+
+  @doc "The development catalog graph with the user's custom skills merged in."
+  @spec graph(Scope.t()) :: Graph.t()
+  def graph(%Scope{} = scope) do
+    custom = list_custom_skills(scope)
+
+    Graph.put_skills(
+      Graph.new(Catalog.dev()),
+      Enum.map(custom, &CustomSkill.to_skill/1),
+      Enum.flat_map(custom, &CustomSkill.to_prerequisites/1),
+      []
+    )
+  end
+
+  ## Planning
+
+  @doc """
+  The exact map `Uform.Planning.build/1` takes, from the user's profile and
+  active goal, planning from `today`.
+  """
+  @spec planning_input(Scope.t(), Date.t()) ::
+          {:ok, Planning.input()} | {:error, :no_profile | :no_goal}
+  def planning_input(%Scope{} = scope, %Date{} = today) do
+    case get_profile(scope) do
+      nil -> {:error, :no_profile}
+      %Profile{active_goal: nil} -> {:error, :no_goal}
+      profile -> {:ok, build_input(scope, profile, today)}
+    end
+  end
+
+  defp build_input(scope, profile, today) do
+    {excluded, included} = Enum.split_with(profile.active_goal.goal_skills, & &1.excluded)
+
+    %{
+      graph: graph(scope),
+      levels: Map.new(profile.skills, &{&1.skill_key, &1.level}),
+      experience_years: profile.experience_years,
+      targets: Enum.map(included, &GoalSkill.to_target/1),
+      excluded: MapSet.new(excluded, & &1.skill_key),
+      availability: %Availability{
+        weekly_minutes: profile.weekly_minutes,
+        session_minutes: profile.session_minutes,
+        study_days: profile.study_days,
+        pace: profile.pace,
+        deadline: profile.deadline
+      },
+      from: today
+    }
+  end
+end

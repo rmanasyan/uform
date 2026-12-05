@@ -114,6 +114,21 @@ git log --oneline -- .worklog/README.md
 - **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5
 
+### D8. Persist versioned paths and derive the schedule on read
+
+- **When:** day 2
+- **Area:** data
+- **Context:** C4 needs done steps to survive replans, with a diff between versions. The schedule changes every time the learner misses a day or switches pace.
+- **Options considered:** mutate one path in place; store every planned session; versioned paths with immutable done steps and a time log, with schedules computed on the fly.
+- **Choice:**
+  - `learning_paths` versions (active or superseded) and `path_steps`; done steps carry into the next version through `Replanner.rebase/2`, with the diff stored as JSON.
+  - `study_sessions` logs done and missed time; the pure Scheduler derives the schedule from the remaining minutes and today's date.
+  - Skill keys are strings, and each user has one profile.
+- **Why:** a replan is a pure function plus one Multi, "I missed yesterday" is just a recompute from today, and no stale planned rows exist. Trade-off: the schedule is recomputed on every view, which is cheap at this size.
+- **Agent's role:** the agent derived the tables from the pure core's structs and chose derived schedules. The PRD's original table list was revised after the M1 review.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.
