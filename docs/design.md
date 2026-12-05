@@ -1,56 +1,135 @@
 # uform design system
 
-The reference for anyone building a screen. The tokens live in `assets/css/app.css`, the components in `lib/uform_web/components/` (`core_components.ex`, `uform_components.ex`, `layouts.ex`), and every state is shown at `/dev/styleguide` (dev only). Decision D9.
+The locked system, set by a full Hallmark redesign (M3.5, decision D9). Every screen and every later task reads this first. Change it on purpose: this file is the rule.
+
+- The tokens live in `assets/css/app.css` (`@theme` for light, `[data-theme="dark"]` for dark), and that file is the source of truth for every value.
+- The components live in `lib/uform_web/components/` (`core_components.ex`, `uform_components.ex`, `path_components.ex`, `layouts.ex`), and every state is shown at `/dev/styleguide` (dev only).
+- `test/uform_web/design_tokens_test.exs` checks every text and fill pair below in both themes.
+
+## System
+
+- **Genre:** modern-minimal (a developer tool).
+- **Theme:** Console, Hallmark deal 1/3 (seed `planner-turns-developer-skills-81ee·14f06055·2026-12-05·r0`). Light is Console's `paper` colourway and dark is its `graphite` colourway, on the existing `[data-theme]` toggle.
+- **Shapes:** `/` is a page: Bento Grid (draw 04fa22), a Settled hero, a slab nav and a statement footer. Every other route is an app screen.
+- **Axes:** dark/grotesk-sans/chromatic-amber, posture restrained, modes light+dark.
 
 ## Direction
 
-uform is a personal trainer for skills: calm, focused, and honest about hours and dates. A developer opens it before standup to do one 20-minute session.
+uform is an instrument kept by a careful person. The ground is neutral, so the two meanings sit on it at equal weight, and nothing glows. It is not a neon terminal or a glass dashboard.
 
-- **Palette:** cool morning mist for the page, spruce for ink and actions, sunrise yellow for *now* and for *time saved*. Rose is only for destructive actions, amber only for over budget, indigo only for coach (LLM) output.
-- **Type:** the system sans for reading; **Geologica** (self-hosted, SIL OFL, `priv/static/fonts/`) for headings and every number (`font-display`, plus `tabular-nums` for figures).
-- **The one bold element:** `estimate_bar/1`. The track is a step's baseline time, the solid fill its real estimate, and the hatched part the time known skills save. Use it wherever a duration is explained. Don't invent other decorative graphics.
-- **Shape:** cards sit on 1 px lines, with no shadow. Only floating things (sheets, menus, toasts) cast `shadow-float`. Radius follows hierarchy: pills for tags and chips, `rounded-control` for inputs and buttons, `rounded-card` for panels, `rounded-sheet` for sheets.
-- **Motion:** only in answer to an action (a sheet opening, a step completing, a toast arriving). Use `duration-(--motion-fast|base|slow)` and `ease-out-soft`. Reduced motion zeroes them. No entrance animation on page load.
+- **Two meanings, never swapped:**
+  - **Amber is the person:**
+    - the one primary action, the current step, today and the current selection;
+    - the skill a saving came from;
+    - the "u" of the wordmark.
+  - **Cool is the instrument:** what the planner measured or wrote, such as an estimate, a version, the time saved by transfer, and coach output.
+  - **Ok and danger** are for status and diffs only: done, an added row, a removed row, a destructive action, an error.
+  - Never a third signal, and never an amber reading or a cool deviation.
+- **Type:**
+  - **Host Grotesk** for everything a person reads: 400 for running text, 500 for heads, labels, buttons and tabs. Never 600 or 700, and no italic.
+  - **Atkinson Hyperlegible Mono** (`font-mono`) for what the planner measured: hours, percentages, step numbers, versions, and dates inside data. Always `tabular-nums`. Never on a label, a head or a button.
+  - That's two weights and one mono.
+- **Surfaces:**
+  - A panel is `bg-surface` inside a 1px `border-line` at `rounded-card`.
+  - Panels that sit together are one surface divided by 1px lines; never a card inside a card.
+  - The deepest step, `bg-sunk`, holds inputs, tracks, a changed row and code.
+  - No shadow under a panel, and no gradient, texture or glow. Only floating things (sheets, menus, toasts) take `shadow-float`.
+- **The signature: the transfer reading** (`estimate_bar/1` and the step rows).
+  - The struck baseline sits beside the real estimate in the mono. The skill that saved the time is named in amber ("from React.js"). The saved part of the bar is hatched in cool (`.hatch-saved`).
+  - Use it wherever a duration is explained. Don't invent other decorative graphics.
+- **Motion:**
+  - Motion answers an action: a value changes when its source does, over `duration-(--motion-base)` on `ease-out-soft`.
+  - No reveal on load, no hover lift and no parallax.
+  - Reduced motion zeroes every duration.
+- **Voice:** a lab notebook. A number carries its unit and, where it matters, its date ("6.4 h", "finish Thu 20 May 2027").
 
 ## Tokens (Tailwind utilities)
 
-Tailwind's default palette is switched off: only these colours exist, so `bg-gray-100` silently renders nothing.
+Tailwind's default palette is off (`--color-*: initial`): only these colours exist, so `bg-gray-100` silently renders nothing. Colours are hex. Never hard-code a colour or a dark variant: the variables switch with the theme.
 
-| Role | Utilities |
-|---|---|
-| Page, surfaces | `bg-canvas`, `bg-surface`, `bg-sunk` |
-| Lines | `border-line`, `border-line-strong` (controls; 3:1) |
-| Text | `text-ink`, `text-ink-muted`, `text-ink-faint` (hints) |
-| Primary (spruce) | `bg-primary text-primary-ink`, `bg-primary-soft text-primary-soft-ink`, `text-primary` |
-| Now / saved (sun) | `bg-sun text-sun-ink`, `bg-sun-soft text-sun-soft-ink`, `.hatch-saved` |
-| Danger | `bg-danger text-danger-ink`, `bg-danger-soft text-danger-soft-ink` |
-| Over budget | `bg-warn-soft text-warn-soft-ink` |
-| Coach / LLM | `bg-ai-soft text-ai-soft-ink` |
+| Role | Utilities | Use |
+|---|---|---|
+| Page and surfaces | `bg-canvas`, `bg-surface`, `bg-sunk` | the ground; panels and sheets; wells, inputs, tracks, a changed row |
+| Lines | `border-line`, `border-line-strong` | hairlines between and around panels; control edges (3:1) |
+| Text | `text-ink`, `text-ink-muted`, `text-ink-faint` | heads and running text; secondary text and ledes; hints, placeholders, struck baselines |
+| Primary (amber, the person) | `bg-primary text-primary-ink`, `hover:bg-primary-hover`, `bg-primary-soft text-primary-soft-ink`, `text-primary` | the one primary action, links, the focus ring, the current step's row, the wordmark's u |
+| Now (bright amber) | `bg-sun text-sun-ink`, `bg-sun-soft text-sun-soft-ink` | today, the current step's marker, the selection |
+| **Cool** (new, the instrument) | `text-cool`, `bg-cool-soft text-cool-soft-ink`, `.hatch-saved` | readings, versions, time saved by transfer, a version picker's chosen chip |
+| **Ok** (new) | `text-ok`, `bg-ok-soft text-ok-soft-ink` | done, a diff's added row |
+| Danger | `bg-danger text-danger-ink`, `hover:bg-danger-hover`, `bg-danger-soft text-danger-soft-ink`, `text-danger` | destructive actions, errors, a diff's removed row |
+| Over budget | `bg-warn-soft text-warn-soft-ink` | over the deadline: an amber deviation |
+| Coach / LLM | `bg-ai-soft text-ai-soft-ink` | coach output; the same cool tint, since the coach is an instrument |
+| **Shade** (new) | inside `shadow-float` only | the colour of a floating shadow, never text. Near-black in both themes, so a shadow never turns into a light glow in dark |
 
-Every text/background pair above passes WCAG AA in both themes. Dark mode comes from `[data-theme=dark]` (the theme toggle): never hard-code a dark colour, and use the tokens; the variables switch for you.
+**Pairs** (each passes WCAG 2.2 AA in both themes, checked by the token test):
+- `ink`, `ink-muted` and `ink-faint` on `canvas`, `surface` and `sunk`;
+- `primary`, `cool`, `ok` and `danger` as text on `canvas` and `surface`;
+- every `X-ink` on `X` (and on `X-hover`);
+- every `X-soft-ink` on `X-soft`;
+- `line-strong` on `surface` and on `canvas` at 3:1.
 
-Type scale (Bringhurst): `text-xs` 12, `sm` 14, `base` 16, `lg` 18, `xl` 21, `2xl` 24, `3xl` 36, `4xl` 48, `5xl` 60.
+**Departures from Console's own values:**
+- Dark `line-strong` is `#646a70` (oklch 52%), lifted from Console's `rule-2` at oklch 42% (2.10:1), so control edges reach 3:1 on `surface`.
+- Console's light colourway gives only the ground, ink, amber and cool. The other light tokens are derived on the same hues, and the light amber fill takes a near-white `primary-ink`, because dark ink on it is only 3.6:1.
+
+**Type:**
+- `font-sans` and `font-display` are both Host Grotesk; `font-mono` is Atkinson Hyperlegible Mono. All three are self-hosted, latin subset, SIL OFL; the licences sit beside them in `priv/static/fonts/`.
+- `tracking-display` (−0.03em) is for heads.
+- The scale runs at a ratio of 1.2: `text-xs` 12, `sm` 14, `base` 16, `lg` 19, `xl` 23, `2xl` 28, `3xl` 33.
+- App screens stop at `3xl`. `text-4xl` (section, fluid to 56) and `text-5xl` (display, fluid to 84) are the landing page's only.
+
+**Radius, one per nesting level:** `rounded-chip` 4 (new: tags and chips), `rounded-control` 6 (buttons, inputs), `rounded-card` 10 (panels), `rounded-sheet` 12 (floating sheets). No `rounded-full` on a status label.
+
+**Elevation:** `shadow-raise` is a 1px hairline ring, for a selected thumb on a track. `shadow-float` is a hairline ring plus a soft drop in `shade`, for sheets, menus and toasts only.
+
+**Motion:** `--motion-fast` 120ms, `--motion-base` 220ms, `--motion-slow` 320ms; `ease-out-soft` cubic-bezier(0.16, 1, 0.3, 1); `ease-in-soft` for exits.
+
+## Brand
+
+Task 3 fills this section: the wordmark, the favicon, the outline recipe and the usage rules. The fixed points:
+- The wordmark is live text in `font-display`, one weight (500).
+- Only the first "u" is in `text-primary`; "form" is in `text-ink`.
+- There is never a tile or box around the "u".
 
 ## Components
 
-From `core_components.ex`: `flash`, `button` (`variant` primary | secondary | ghost | danger, `size` sm | md | lg, appends `class`), `input` (all types, plus `hint`), `error`, `header` (title, `subtitle`, `actions`), `table`, `list`, `icon`.
+Every public component keeps its name, attrs, slots and values. Task 4 restyles their markup onto this system.
 
-From `uform_components.ex`:
+**Controls**, with all eight states: default, hover, `:focus-visible`, active, disabled, loading (the `phx-*-loading` variants), error and success.
+
+- **Buttons:**
+  - Primary: `bg-primary text-primary-ink`, 500, `rounded-control`, 36 to 40px tall in app screens, with a 44px hit target on phones.
+  - Secondary: a 1px `border-line-strong` on `bg-surface`, with the same radius and height.
+  - Ghost: text only. Danger: `bg-danger text-danger-ink`.
+  - One primary per screen.
+- **Inputs:** `bg-sunk` inside a 1px `border-line-strong` at `rounded-control`, with the placeholder in `ink-faint`.
+- **Chips and tags:** the label face, a step smaller, sentence case, inside a 1px line at `rounded-chip`, tinted by meaning (`primary-soft`, `cool-soft`, `ok-soft`, `danger-soft`, `warn-soft`). A chip carries state only.
+- **Links:** `text-primary`, underlined in `line-strong`.
+
+From `core_components.ex`:
+- `flash`;
+- `button` (`variant` primary | secondary | ghost | danger, `size` sm | md | lg, appends `class`);
+- `input` (all types, plus `hint`);
+- `error`;
+- `header` (title, `subtitle`, `actions`);
+- `table`, `list` and `icon`.
+
+From `uform_components.ex` and `path_components.ex`:
 
 | Component | Use it for |
 |---|---|
-| `panel` | A block of content. `tone="today"` marks the one thing to do now; `tone="sunk"` for secondary content. |
+| `panel` | A block of content. `tone="today"` marks the one thing to do now (amber); `tone="sunk"` for secondary content. |
 | `tag` | Small status labels: `neutral`, `primary`, `sun`, `warn`, `danger`, `ai`. |
-| `stat` | A figure and its label (remaining hours, finish date). |
+| `stat` | A figure (in the mono) and its label (remaining hours, finish date). |
 | `field` | A fieldset around a custom control (level picker, day picker). |
 | `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). |
-| `skill_chip`, `origin_tag`, `remove_button` | Skills as pills: `known`, `gap`, `excluded`; origin `:added` shows "added" (to the kit graph). |
-| `estimate_bar` | Any explained duration (see Direction). |
-| `step_card` | A path step: `:current`, `:pending`, `:done`, `:skipped`, with an `actions` slot. |
-| `progress_bar`, `budget_meter` | Steps done; finish date against the deadline (fits / over by N days). |
+| `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "added" (to the kit graph). |
+| `estimate_bar` | Any explained duration: the signature (see Direction). |
+| `step_card`, `path_step` | A path step: `:current`, `:pending`, `:done`, `:skipped`, with an `actions` slot. |
+| `progress_bar`, `budget_meter` | Steps done; the finish date against the deadline (fits / over by N days). |
 | `segmented` | The pace switcher (Sprint / Steady / Gentle with finish dates). |
-| `timeline` | Versions or steps in order. |
-| `diff_list` | A replan diff (stored path `diff` map). |
+| `timeline` | Versions or steps in order: a trail on one 1px spine. |
+| `diff_list` | A replan diff (the stored path `diff` map): added rows in ok, removed rows in danger. |
 | `ai_badge` | Where coach text came from: `:ai`, `:cached`, `:fallback` (with reason), `:loading` (M4). |
 | `sheet`, `show_sheet/2`, `hide_sheet/2` | Modal dialogs: a bottom sheet on phones. Render with `:if` plus `show`, and close with `on_cancel`. |
 | `toast` | An in-page confirmation (flash uses the same look). |
@@ -60,9 +139,51 @@ From `uform_components.ex`:
 
 ## Page rules
 
-- Start every LiveView with `<Layouts.app flash={@flash} current_scope={@current_scope} active={:today}>`. `active` highlights the tab; `width` is `narrow` for forms, `default` for most pages and `wide` for the path.
-- One `<.header>` per page, in sentence case. No eyebrow labels, no all-caps, no `→` appended to buttons, and no `A · B · C` meta strings.
-- Copy says what happens: buttons are verbs ("Mark done", "Add to goal"), and the toast repeats the verb ("Marked done"). Errors say what to fix, and an empty state names the one action.
-- Every interactive element is a real `<button>`, `<a>` or `<input>`, gets an `id` for tests, and shows the global focus ring. Check every page at 375 px; the tab bar sits at the bottom there.
-- Anything that loads asynchronously shows a `skeleton` until it arrives.
-- Collections (steps, gaps, versions) are plain assigns, not streams: they are small, derived from the plan and reloaded whole.
+- **Layout:**
+  - Start every LiveView with `<Layouts.app flash={@flash} current_scope={@current_scope} active={:today}>`.
+  - `active` highlights the tab.
+  - `width` is `narrow` for forms, `default` for most pages and `wide` for the path.
+- **App screens** (everything but `/`):
+  - The shell is the top bar, which collapses to the bottom tab bar under 60rem. There is no sidebar: five destinations.
+  - Tables and rows come before cards.
+  - Controls are 32 to 40px with a 44px hit target.
+  - The accent marks only the primary action, the current selection and state.
+  - The screen's one signature object leads.
+  - Every region that loads data draws the loading, empty and error states its logic supports.
+- **Headings:**
+  - One `<.header>` per page, in sentence case.
+  - No eyebrow labels, no all-caps or tracked labels, no `→` appended to a button, and no `A · B · C` meta strings.
+- **Copy** says what happens:
+  - Buttons are verbs ("Mark done", "Add to goal"), and the toast repeats the verb ("Marked done").
+  - Errors say what to fix, and an empty state names the one action.
+  - The sign-up action is "Sign up" everywhere.
+- **Controls:** every interactive element is a real `<button>`, `<a>` or `<input>`, gets an `id` for tests, and shows the global focus ring. Check every page at 375 px; the tab bar sits at the bottom there.
+- **Data:**
+  - Anything that loads asynchronously shows a `skeleton` until it arrives.
+  - Collections (steps, gaps, versions) are plain assigns, not streams: they are small, derived from the plan and reloaded whole.
+
+### Linting with Hallmark
+
+The shorthand: `SLOP` is `node ~/.claude/skills/hallmark/scripts/sloplint.mjs` and `APP(r)` is `http://localhost:4000/dev/sign-in?to=r` (dev only: it signs in a seeded demo guest).
+
+- **The stamp:**
+  - `app.css` serves the page and the app screens, so its stamp keeps the page form (`shape: Bento Grid (/)`).
+  - Never write `shape: app screen` there: sloplint would read every URL as an app screen.
+  - Instead, pass `--scope app` on every run over an app screen.
+- **The page:** `SLOP assets/css/app.css --genre modern-minimal --render --url http://localhost:4000/`
+- **An app screen:** `SLOP assets/css/app.css --genre modern-minimal --render --scope app --url "APP(/today)"`
+- **The before record:**
+  - The record in `.hallmark/before.json` holds all nine routes.
+  - It was recorded in this order, because one browser shares its cookies: the signed-out pages must come before the first `APP()` URL signs in.
+  - The final `--kept` sweep reuses the same URLs in the same order, with `--kept` in place of `--before`:
+
+```
+SLOP assets/css/app.css --genre modern-minimal --render --before \
+  --url http://localhost:4000/users/log-in --url http://localhost:4000/users/register \
+  --url http://localhost:4000/ \
+  --url "http://localhost:4000/dev/sign-in?to=/today" --url "http://localhost:4000/dev/sign-in?to=/path" \
+  --url "http://localhost:4000/dev/sign-in?to=/gaps" --url "http://localhost:4000/dev/sign-in?to=/profile" \
+  --url "http://localhost:4000/dev/sign-in?to=/progress" --url "http://localhost:4000/dev/sign-in?to=/users/settings"
+```
+
+- **Where things are:** screenshots go to `.hallmark/shots/` and `.hallmark/before/`, which Hallmark's own `.hallmark/.gitignore` keeps out of git.
