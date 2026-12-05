@@ -20,6 +20,9 @@ defmodule Mix.Tasks.Uform.PlanTest do
     assert out =~ "Gentle"
     assert out =~ ~r/Phoenix LiveView.*React\.js/
     assert out =~ ~r/fits deadline|over by \d+ days/
+
+    assert out =~
+             ~r/drop the recommended skills to save [\d.]+h and finish on \d{4}-\d{2}-\d{2} \((fits deadline|over by \d+ days)\)/
   end
 
   test "React experience lets Alex skip functional programming basics" do

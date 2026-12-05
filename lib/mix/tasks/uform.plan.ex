@@ -144,9 +144,13 @@ defmodule Mix.Tasks.Uform.Plan do
       case Map.fetch!(results, pace) do
         {:ok, schedule} ->
           [
-            "#{marker}#{name} #{schedule.finish_on}  #{deadline_status(schedule, availability.deadline)}"
+            "#{marker}#{name} #{schedule.finish_on}  " <>
+              deadline_status(schedule.finish_on, availability.deadline)
             | selected_lines(selected?, schedule, availability) ++
-                Enum.map(schedule.suggestions, &"      - #{suggestion(&1)}")
+                Enum.map(
+                  schedule.suggestions,
+                  &"      - #{suggestion(&1, availability.deadline)}"
+                )
           ]
 
         {:error, :no_study_time} ->
@@ -166,19 +170,28 @@ defmodule Mix.Tasks.Uform.Plan do
     ]
   end
 
-  defp deadline_status(%{fits_deadline: nil}, _), do: ""
-  defp deadline_status(%{fits_deadline: true}, _), do: "fits deadline"
+  defp deadline_status(_finish, nil), do: ""
+  defp deadline_status(nil, _deadline), do: "fits deadline"
 
-  defp deadline_status(%{finish_on: finish}, deadline),
-    do: "over by #{Date.diff(finish, deadline)} days"
+  defp deadline_status(finish, deadline) do
+    case Date.diff(finish, deadline) do
+      over when over > 0 -> "over by #{over} days"
+      _ -> "fits deadline"
+    end
+  end
 
-  defp suggestion({:switch_pace, pace, date}),
+  defp suggestion({:switch_pace, pace, date}, _deadline),
     do: "switch to #{@paces[pace]} pace to finish on #{date}"
 
-  defp suggestion({:drop_recommended, minutes}),
-    do: "drop the recommended skills to save #{hours(minutes)}"
+  defp suggestion({:drop_recommended, minutes, nil}, _deadline),
+    do: "drop the recommended skills to save #{hours(minutes)}, leaving nothing to study"
 
-  defp suggestion({:extend_deadline, date}), do: "extend the deadline to #{date}"
+  defp suggestion({:drop_recommended, minutes, finish}, deadline),
+    do:
+      "drop the recommended skills to save #{hours(minutes)} and finish on #{finish} " <>
+        "(#{deadline_status(finish, deadline)})"
+
+  defp suggestion({:extend_deadline, date}, _deadline), do: "extend the deadline to #{date}"
 
   defp deadline_text(nil), do: ""
   defp deadline_text(date), do: ", deadline #{date}"

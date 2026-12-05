@@ -16,6 +16,12 @@ defmodule Uform.Planning.Scheduler do
   filled in sessions of at most `session_minutes`; a step that does not fit
   in the day carries over to the next study day. Returns
   `{:error, :no_study_time}` when there is no time to study at all.
+
+  When the path misses `availability.deadline`, `suggestions` lists, in
+  order: each faster pace that fits, with its finish date; dropping the
+  pending `:recommended` steps, with the minutes saved and the finish date
+  without them (which may still miss the deadline, or be `nil` when nothing
+  is left); and extending the deadline to `finish_on`.
   """
   @spec schedule([Step.t()], Availability.t(), Date.t()) ::
           {:ok, Schedule.t()} | {:error, :no_study_time}
@@ -116,11 +122,23 @@ defmodule Uform.Planning.Scheduler do
           Date.compare(s.finish_on, availability.deadline) != :gt,
           do: {:switch_pace, pace, s.finish_on}
 
-    dropped = steps |> Enum.filter(&(&1.importance == :recommended)) |> Step.pending_minutes()
+    faster ++
+      drop_recommended(steps, availability, from) ++ [{:extend_deadline, schedule.finish_on}]
+  end
 
-    drop = if dropped > 0, do: [{:drop_recommended, dropped}], else: []
+  # Offered whenever recommended work is pending, with the finish date it
+  # leads to, so the learner can see whether dropping is enough on its own.
+  defp drop_recommended(steps, availability, from) do
+    {recommended, kept} = Enum.split_with(steps, &(&1.importance == :recommended))
 
-    faster ++ drop ++ [{:extend_deadline, schedule.finish_on}]
+    case Step.pending_minutes(recommended) do
+      0 ->
+        []
+
+      saved ->
+        {:ok, without} = build(kept, availability, from)
+        [{:drop_recommended, saved, without.finish_on}]
+    end
   end
 
   defp faster_paces(pace) do

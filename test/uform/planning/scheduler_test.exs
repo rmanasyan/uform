@@ -150,7 +150,26 @@ defmodule Uform.Planning.SchedulerTest do
 
     assert Date.compare(sprint_finish, deadline) != :gt
     assert Date.compare(steady_finish, deadline) != :gt
-    assert rest == [{:drop_recommended, 120}, {:extend_deadline, s.finish_on}]
+    # Without b, a alone needs 300 / 36 -> 9 study days: still past the deadline.
+    assert rest == [{:drop_recommended, 120, ~D[2026-12-25]}, {:extend_deadline, s.finish_on}]
+  end
+
+  test "drop_recommended carries the finish date without the recommended steps" do
+    # 420 min at 60 a day ends Dec 21; sprint (90 a day) ends Dec 16, both past Dec 11.
+    steps = [step("a", 120), step("b", 300, importance: :recommended)]
+    {:ok, s} = Scheduler.schedule(steps, avail(deadline: ~D[2026-12-11]), @monday)
+
+    assert s.suggestions == [
+             {:drop_recommended, 300, ~D[2026-12-09]},
+             {:extend_deadline, ~D[2026-12-21]}
+           ]
+  end
+
+  test "dropping every pending step leaves no finish date" do
+    steps = [step("a", 30, status: :done), step("b", 300, importance: :recommended)]
+    {:ok, s} = Scheduler.schedule(steps, avail(deadline: ~D[2026-12-07]), @monday)
+
+    assert {:drop_recommended, 300, nil} in s.suggestions
   end
 
   test "only paces that fit are suggested" do
