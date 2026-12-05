@@ -6,7 +6,7 @@ defmodule UformWeb.UserLive.Login do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} width="narrow">
       <div class="mx-auto max-w-sm space-y-4">
         <div class="text-center">
           <.header>
@@ -17,7 +17,7 @@ defmodule UformWeb.UserLive.Login do
               <% else %>
                 Don't have an account? <.link
                   navigate={~p"/users/register"}
-                  class="font-semibold text-brand hover:underline"
+                  class="font-semibold text-primary underline-offset-2 hover:underline"
                   phx-no-format
                 >Sign up</.link> for an account now.
               <% end %>
@@ -25,8 +25,11 @@ defmodule UformWeb.UserLive.Login do
           </.header>
         </div>
 
-        <div :if={local_mail_adapter?()} class="alert alert-info">
-          <.icon name="hero-information-circle" class="size-6 shrink-0" />
+        <div
+          :if={local_mail_adapter?()}
+          class="flex gap-3 rounded-card bg-sunk p-4 text-sm text-ink-muted"
+        >
+          <.icon name="hero-information-circle" class="size-5 shrink-0 text-ink-faint" />
           <div>
             <p>You are running the local mail adapter.</p>
             <p>
@@ -52,12 +55,14 @@ defmodule UformWeb.UserLive.Login do
             required
             phx-mounted={JS.focus()}
           />
-          <.button class="btn btn-primary w-full">
+          <.button variant="primary" class="w-full">
             Log in with email <span aria-hidden="true">→</span>
           </.button>
         </.form>
 
-        <div class="divider">or</div>
+        <div class="my-6 flex items-center gap-3 text-sm text-ink-faint">
+          <span class="h-px flex-1 bg-line" /> or <span class="h-px flex-1 bg-line" />
+        </div>
 
         <.form
           :let={f}
@@ -83,10 +88,10 @@ defmodule UformWeb.UserLive.Login do
             autocomplete="current-password"
             spellcheck="false"
           />
-          <.button class="btn btn-primary w-full" name={@form[:remember_me].name} value="true">
+          <.button variant="primary" class="w-full" name={@form[:remember_me].name} value="true">
             Log in and stay logged in <span aria-hidden="true">→</span>
           </.button>
-          <.button class="btn btn-primary btn-soft w-full mt-2">
+          <.button class="mt-2 w-full">
             Log in only this time
           </.button>
         </.form>
