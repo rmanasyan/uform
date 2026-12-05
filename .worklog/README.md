@@ -111,7 +111,7 @@ git log --oneline -- .worklog/README.md
 - **Choice:** Phoenix 1.8 phx.gen.auth (magic link, scopes, pbkdf2), with a nullable email for guests. "Try the demo" creates a guest seeded with persona Alex, which expires after 7 days. Production mail goes through iCloud SMTP.
 - **Why:** the generator is the idiomatic Phoenix answer, and its Scope pattern isolates every query by user. Guests remove signup friction. Trade-off: an email provider in production, plus a purge job.
 - **Agent's role:** the agent first proposed guest-only accounts. I asked whether my iCloud SMTP would work with phx.gen.auth, which turned it into real accounts plus a guest demo.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `6915d5d`, `393c75e`, `6eb8e87`, `6f0f9e3`, `ed622ef`, `fe3138d`
 - **Looking back:** filled in on day 5
 
 ### D8. Persist versioned paths and derive the schedule on read
@@ -126,7 +126,7 @@ git log --oneline -- .worklog/README.md
   - Skill keys are strings, and each user has one profile.
 - **Why:** a replan is a pure function plus one Multi, "I missed yesterday" is just a recompute from today, and no stale planned rows exist. Trade-off: the schedule is recomputed on every view, which is cheap at this size.
 - **Agent's role:** the agent derived the tables from the pure core's structs and chose derived schedules. The PRD's original table list was revised after the M1 review.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `63db438`, `30de38d`, `f7ec98d`, `6eb8e87`, `b7fdb02`, `980162d`, `d66f4d9`, `6a6803b`, `428d25a`, `fe592ca`, `2cdbf13`
 - **Looking back:** filled in on day 5
 
 ## Anything else
