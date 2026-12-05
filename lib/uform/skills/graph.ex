@@ -28,8 +28,7 @@ defmodule Uform.Skills.Graph do
     %__MODULE__{
       skills: Map.new(skills, &{&1.key, &1}),
       requires:
-        prerequisites
-        |> Enum.group_by(& &1.skill, &{&1.requires, &1.min_level})
+        Enum.group_by(prerequisites, & &1.skill, &{&1.requires, &1.min_level})
         |> Map.new(fn {key, edges} -> {key, Enum.reverse(edges)} end),
       affinities: Enum.group_by(affinities, & &1.to)
     }
@@ -39,7 +38,10 @@ defmodule Uform.Skills.Graph do
   @spec skill(t(), key()) :: {:ok, Skill.t()} | :error
   def skill(%__MODULE__{skills: skills}, key), do: Map.fetch(skills, key)
 
-  @doc "Direct prerequisites of `key` as `{required_key, min_level}`; `[]` when none."
+  @doc """
+  Direct prerequisites of `key` as `{required_key, min_level}`, in catalog order;
+  `[]` when none.
+  """
   @spec requires(t(), key()) :: [{key(), 1..4}]
   def requires(%__MODULE__{requires: requires}, key), do: Map.get(requires, key, [])
 
@@ -50,6 +52,7 @@ defmodule Uform.Skills.Graph do
   @doc "True when the prerequisite edges contain no cycle (Kahn's algorithm)."
   @spec acyclic?(t()) :: boolean()
   def acyclic?(%__MODULE__{requires: requires}) do
+    # Nodes come from `requires` alone: only prerequisite edges can form cycles.
     nodes =
       requires
       |> Enum.flat_map(fn {key, edges} -> [key | Enum.map(edges, &elem(&1, 0))] end)
@@ -61,7 +64,7 @@ defmodule Uform.Skills.Graph do
 
   # Repeatedly removes nodes with no remaining dependencies; returns how many were removed.
   defp reduce(nodes, deps, removed) do
-    {ready, rest} = Enum.split_with(nodes, &(Map.get(deps, &1, MapSet.new()) == MapSet.new()))
+    {ready, rest} = Enum.split_with(nodes, &(MapSet.size(Map.get(deps, &1, MapSet.new())) == 0))
 
     case ready do
       [] ->
