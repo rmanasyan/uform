@@ -104,6 +104,28 @@ defmodule UformWeb.UformComponentsTest do
     assert text =~ "2 days sooner"
   end
 
+  test "diff_list/1 notes a changed week, and renders diffs stored without the flag" do
+    diff = %{
+      "added" => [],
+      "removed" => [],
+      "moved" => [],
+      "delta_minutes" => 0,
+      "delta_finish_days" => 0
+    }
+
+    old_text = html(&UformComponents.diff_list/1, diff: diff) |> LazyHTML.text()
+    assert old_text =~ "Same steps in the same order."
+    refute old_text =~ "updated week"
+
+    text =
+      html(&UformComponents.diff_list/1, diff: Map.put(diff, "budget_changed", true))
+      |> LazyHTML.text()
+
+    assert text =~ "no change"
+    assert text =~ "same finish date"
+    assert text =~ "Planned with your updated week."
+  end
+
   test "step_card/1 marks today's step for assistive tech" do
     assigns = %{}
 

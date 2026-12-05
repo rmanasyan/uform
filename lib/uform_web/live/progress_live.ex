@@ -46,16 +46,10 @@ defmodule UformWeb.ProgressLive do
           versions: Paths.list_versions(scope)
         )
 
-      {:error, :no_profile} ->
-        assign(socket, status: :no_profile)
-
-      {:error, :no_path} ->
-        assign(socket, status: no_path_status(Profiles.get_profile(scope)))
+      {:error, missing} ->
+        assign(socket, status: missing)
     end
   end
-
-  defp no_path_status(%{active_goal: nil}), do: :no_goal
-  defp no_path_status(_profile), do: :no_path
 
   # Done steps of the active path, oldest first.
   defp done_steps(%Progress{path: path}) do

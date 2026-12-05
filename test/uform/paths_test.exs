@@ -111,8 +111,9 @@ defmodule Uform.PathsTest do
       diff = v2.diff
 
       assert Enum.sort(Map.keys(diff)) ==
-               ~w(added delta_finish_days delta_minutes moved removed)
+               ~w(added budget_changed delta_finish_days delta_minutes moved removed)
 
+      assert diff["budget_changed"] == false
       assert %{"key" => _, "to" => _} = hd(diff["added"])
 
       # remaining minutes, new minus old (no time was logged here)
@@ -143,16 +144,42 @@ defmodule Uform.PathsTest do
       assert %{"added" => [], "removed" => [], "moved" => []} = v2.diff
       assert v2.diff["delta_minutes"] == 0
       assert v2.diff["delta_finish_days"] == 0
+      assert v2.diff["budget_changed"] == true
     end
 
-    test "the diff schedules the old version at its own pace" do
+    test "a version made only by an availability change shows no step or date change" do
       {scope, _v1} = planned_scope()
 
-      {:ok, _} = Profiles.save_profile(scope, Map.put(alex_attrs(), "pace", "sprint"))
+      attrs = alex_attrs() |> Map.put("pace", "sprint") |> Map.put("weekly_minutes", 600)
+      {:ok, _} = Profiles.save_profile(scope, attrs)
       {:ok, v2} = Paths.generate(scope, Date.add(@today, 14))
 
+      assert v2.version == 2
+      assert %{"added" => [], "removed" => [], "moved" => []} = v2.diff
       assert v2.diff["delta_minutes"] == 0
+      assert v2.diff["delta_finish_days"] == 0
+      assert v2.diff["budget_changed"] == true
+    end
+
+    test "removing a skill under the same availability reports its own deltas" do
+      {scope, v1} = planned_scope()
+      docker = Enum.find(pending(v1), &(&1.skill_key == "docker"))
+      {:ok, before} = Paths.progress(scope, @today)
+      {:ok, before_steady} = before.paces.steady
+
+      {:ok, _} = Profiles.exclude_goal_skill(scope, "docker")
+      {:ok, v2} = Paths.generate(scope, @today)
+      {:ok, now} = Paths.progress(scope, @today)
+      {:ok, now_steady} = now.paces.steady
+
+      assert %{"key" => "docker", "to" => docker.to_level} in v2.diff["removed"]
+      assert v2.diff["delta_minutes"] == -docker.est_minutes
+
+      assert v2.diff["delta_finish_days"] ==
+               Date.diff(now_steady.finish_on, before_steady.finish_on)
+
       assert v2.diff["delta_finish_days"] < 0
+      assert v2.diff["budget_changed"] == false
     end
 
     test "an unchanged plan keeps the active version instead of writing a copy" do
@@ -224,8 +251,11 @@ defmodule Uform.PathsTest do
 
       {:ok, _} = Profiles.save_profile(scope, alex_attrs())
       assert {:error, :no_goal} = Paths.generate(scope, @today)
-      assert {:error, :no_path} = Paths.progress(scope, @today)
+      assert {:error, :no_goal} = Paths.progress(scope, @today)
       assert {:error, :no_path} = Paths.log_missed(scope, @today)
+
+      {:ok, _} = Profiles.set_goal_from_template(scope, Personas.alex().goal_template)
+      assert {:error, :no_path} = Paths.progress(scope, @today)
       assert Paths.active_path(scope) == nil
       assert {:error, :not_found} = Paths.complete_step(scope, Ecto.UUID.generate())
       assert {:error, :not_found} = Paths.complete_step(scope, "nope")
@@ -470,5 +500,127 @@ defmodule Uform.PathsTest do
     assert PathStep.to_step(ps, ps.est_minutes + 10).minutes == 0
     done = %{ps | status: :done}
     assert PathStep.to_step(done, 5).minutes == ps.est_minutes
+  end
+
+  describe "preview/2" do
+    test "without a path plans from the profile's own levels and stores nothing" do
+      scope = goal_scope()
+
+      assert {:ok, %Uform.Planning.Outcome{} = outcome} = Paths.preview(scope, @today)
+      assert Enum.any?(outcome.analysis.gaps, &(&1.key == "elixir"))
+      assert Repo.aggregate(LearningPath, :count) == 0
+
+      {:ok, input} = Profiles.planning_input(scope, @today)
+      assert {:ok, outcome} == Uform.Planning.build(input)
+    end
+
+    test "plans what generate/2 would: a done step's skill is no longer a gap" do
+      {scope, v1} = planned_scope()
+      {:ok, outcome} = Paths.preview(scope, @today)
+      step = hd(pending(v1))
+      assert Enum.any?(outcome.analysis.gaps, &(&1.key == step.skill_key))
+
+      {:ok, _} = Paths.complete_step(scope, step.id)
+      before = Repo.aggregate(LearningPath, :count)
+
+      assert {:ok, outcome} = Paths.preview(scope, @today)
+      refute Enum.any?(outcome.analysis.gaps, &(&1.key == step.skill_key))
+      assert Enum.any?(outcome.analysis.met, &(&1.key == step.skill_key))
+      assert Repo.aggregate(LearningPath, :count) == before
+
+      # the same plan generate/2 then stores
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, outcome} = Paths.preview(scope, @today)
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert Enum.map(outcome.plan.steps, &{&1.key, &1.from, &1.to}) ==
+               for(s <- pending(v2), do: {s.skill_key, s.from_level, s.to_level})
+    end
+
+    test "returns :no_profile and :no_goal for missing inputs" do
+      scope = user_scope_fixture()
+      assert {:error, :no_profile} = Paths.preview(scope, @today)
+
+      {:ok, _} = Profiles.save_profile(scope, alex_attrs())
+      assert {:error, :no_goal} = Paths.preview(scope, @today)
+    end
+  end
+
+  describe "reopen_step/2" do
+    test "puts a done step back to pending and progress counts it again" do
+      {scope, v1} = planned_scope()
+      [first, second | _] = pending(v1)
+      {:ok, before} = Paths.progress(scope, @today)
+      {:ok, _} = Paths.complete_step(scope, first.id)
+      Paths.subscribe(scope)
+
+      assert {:ok, %PathStep{status: :pending, done_at: nil} = reopened} =
+               Paths.reopen_step(scope, first.id)
+
+      assert reopened.position == first.position
+      path_id = v1.id
+      assert_receive {:path_changed, ^path_id}
+
+      {:ok, progress} = Paths.progress(scope, @today)
+      assert progress.done_count == before.done_count
+      assert progress.remaining_minutes == before.remaining_minutes
+      assert progress.next_step.id == first.id
+      assert Map.has_key?(progress.step_remaining, first.id)
+
+      # a pending step comes back unchanged, without a broadcast
+      assert {:ok, %PathStep{status: :pending}} = Paths.reopen_step(scope, second.id)
+      refute_received {:path_changed, _}
+    end
+
+    test "puts a step the learner skipped back to pending" do
+      {scope, v1} = planned_scope()
+      first = hd(pending(v1))
+      {:ok, before} = Paths.progress(scope, @today)
+      {:ok, _} = Paths.skip_step(scope, first.id)
+
+      assert {:ok, %PathStep{status: :pending}} = Paths.reopen_step(scope, first.id)
+
+      {:ok, progress} = Paths.progress(scope, @today)
+      assert progress.step_count == before.step_count
+      assert progress.next_step.id == first.id
+    end
+
+    test "refuses planner-skipped steps, other versions and other users' steps" do
+      {scope, v1} = planned_scope()
+      planner_skipped = Enum.find(v1.steps, &(&1.status == :skipped))
+      assert planner_skipped.position == nil
+      assert {:error, :not_found} = Paths.reopen_step(scope, planner_skipped.id)
+
+      first = hd(pending(v1))
+      {:ok, _} = Paths.complete_step(scope, first.id)
+
+      {other, _} = planned_scope()
+      assert {:error, :not_found} = Paths.reopen_step(other, first.id)
+      assert {:error, :not_found} = Paths.reopen_step(scope, "nope")
+
+      # a superseded version's steps are history
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, _v2} = Paths.generate(scope, @today)
+      assert {:error, :not_found} = Paths.reopen_step(scope, first.id)
+      assert Repo.get!(PathStep, first.id).status == :done
+    end
+  end
+
+  test "progress/2 sums today's logged minutes across versions" do
+    {scope, v1} = planned_scope()
+    [first, second | _] = pending(v1)
+    assert {:ok, %Progress{logged_today: 0}} = Paths.progress(scope, @today)
+
+    {:ok, _} = Paths.log_session(scope, first.id, 20, @today)
+    {:ok, _} = Paths.log_session(scope, first.id, 15, Date.add(@today, -1))
+    {:ok, _} = Paths.log_missed(scope, @today)
+
+    {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+    {:ok, v2} = Paths.generate(scope, @today)
+    second_v2 = step_like(v2, second)
+    {:ok, _} = Paths.log_session(scope, second_v2.id, 10, @today)
+
+    assert {:ok, %Progress{logged_today: 30}} = Paths.progress(scope, @today)
+    assert {:ok, %Progress{logged_today: 15}} = Paths.progress(scope, Date.add(@today, -1))
   end
 end

@@ -90,19 +90,10 @@ defmodule UformWeb.TodayLive do
     %{current_scope: scope, today: today} = socket.assigns
 
     case Paths.progress(scope, today) do
-      {:ok, progress} ->
-        assign_progress(socket, progress)
-
-      {:error, :no_profile} ->
-        assign(socket, status: :no_profile, progress: nil)
-
-      {:error, :no_path} ->
-        assign(socket, status: no_path_status(Profiles.get_profile(scope)), progress: nil)
+      {:ok, progress} -> assign_progress(socket, progress)
+      {:error, missing} -> assign(socket, status: missing, progress: nil)
     end
   end
-
-  defp no_path_status(%{active_goal: nil}), do: :no_goal
-  defp no_path_status(_profile), do: :no_path
 
   defp assign_progress(socket, progress) do
     scope = socket.assigns.current_scope

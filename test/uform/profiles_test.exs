@@ -265,6 +265,14 @@ defmodule Uform.ProfilesTest do
       refute_received {:profile_changed, _}
     end
 
+    test "no keys changes nothing and broadcasts nothing" do
+      scope = goal_scope()
+      :ok = Profiles.subscribe(scope)
+
+      assert {:ok, []} = Profiles.exclude_goal_skills(scope, [])
+      refute_received {:profile_changed, _}
+    end
+
     test "an unknown key leaves every row unchanged" do
       scope = goal_scope()
       target = hd(goal_skills(scope)).skill_key
@@ -389,28 +397,6 @@ defmodule Uform.ProfilesTest do
         assert {:error, %Ecto.Changeset{}} = Profiles.create_custom_skill(scope, attrs),
                inspect(attrs)
       end
-    end
-  end
-
-  describe "preview_plan/2" do
-    test "plans from the profile's own levels and stores nothing" do
-      scope = goal_scope()
-      before = Repo.aggregate(Uform.Paths.LearningPath, :count)
-
-      assert {:ok, %Outcome{} = outcome} = Profiles.preview_plan(scope, ~D[2026-12-07])
-      assert Enum.any?(outcome.analysis.gaps, &(&1.key == "elixir"))
-      assert Repo.aggregate(Uform.Paths.LearningPath, :count) == before
-
-      assert {:ok, input} = Profiles.planning_input(scope, ~D[2026-12-07])
-      assert {:ok, outcome} == Planning.build(input)
-    end
-
-    test "returns :no_profile and :no_goal for missing inputs" do
-      scope = user_scope_fixture()
-      assert {:error, :no_profile} = Profiles.preview_plan(scope, ~D[2026-12-07])
-
-      {:ok, _} = Profiles.save_profile(scope, alex_attrs())
-      assert {:error, :no_goal} = Profiles.preview_plan(scope, ~D[2026-12-07])
     end
   end
 

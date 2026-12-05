@@ -160,7 +160,7 @@ defmodule Uform.Profiles do
       set: [active: false]
     )
     |> Multi.insert(:goal, goal)
-    |> Repo.transaction()
+    |> Repo.transact()
     |> case do
       {:ok, %{goal: goal}} -> {:ok, goal}
       {:error, _step, changeset, _changes} -> {:error, changeset}
@@ -205,8 +205,8 @@ defmodule Uform.Profiles do
     with {:ok, goal} <- fetch_active_goal(scope),
          graph = graph(scope),
          :ok <- check_known_keys(graph, [skill_key]) do
-      goal
-      |> exclusion_changeset(skill_key, graph)
+      Repo
+      |> exclusion_changeset(goal, skill_key, graph)
       |> Repo.insert_or_update()
       |> broadcast(scope)
     end
@@ -216,10 +216,13 @@ defmodule Uform.Profiles do
   Excludes every key in `skill_keys` as `exclude_goal_skill/2` does, in one
   transaction: when a key is unknown or a row fails to save, nothing
   changes. Returns the rows in the order of the (deduplicated) keys and
-  broadcasts once on success.
+  broadcasts once on success. No keys return `{:ok, []}` without a
+  broadcast.
   """
   @spec exclude_goal_skills(Scope.t(), [String.t()]) ::
           {:ok, [GoalSkill.t()]} | {:error, :no_goal | :unknown_skill | Ecto.Changeset.t()}
+  def exclude_goal_skills(%Scope{}, []), do: {:ok, []}
+
   def exclude_goal_skills(%Scope{} = scope, skill_keys) when is_list(skill_keys) do
     keys = Enum.uniq(skill_keys)
 
@@ -228,7 +231,7 @@ defmodule Uform.Profiles do
          :ok <- check_known_keys(graph, keys) do
       keys
       |> Enum.reduce(Multi.new(), &exclude_in(&2, goal, &1, graph))
-      |> Repo.transaction()
+      |> Repo.transact()
       |> case do
         {:ok, rows} -> broadcast({:ok, Enum.map(keys, &Map.fetch!(rows, {:exclude, &1}))}, scope)
         {:error, _step, changeset, _changes} -> {:error, changeset}
@@ -240,14 +243,15 @@ defmodule Uform.Profiles do
   # sees the rows the earlier keys wrote.
   defp exclude_in(multi, goal, skill_key, graph) do
     Multi.run(multi, {:exclude, skill_key}, fn repo, _changes ->
-      goal |> exclusion_changeset(skill_key, graph) |> repo.insert_or_update()
+      repo |> exclusion_changeset(goal, skill_key, graph) |> repo.insert_or_update()
     end)
   end
 
   # Marks the goal's row for `skill_key` excluded or, for a derived
   # prerequisite without one, builds the row that carries the exclusion.
-  defp exclusion_changeset(%Goal{} = goal, skill_key, graph) do
-    case Repo.get_by(GoalSkill, goal_id: goal.id, skill_key: skill_key) do
+  # `repo` is the one to read through (the transaction's, inside a Multi).
+  defp exclusion_changeset(repo, %Goal{} = goal, skill_key, graph) do
+    case repo.get_by(GoalSkill, goal_id: goal.id, skill_key: skill_key) do
       nil ->
         attrs = %{
           skill_key: skill_key,
@@ -345,7 +349,7 @@ defmodule Uform.Profiles do
         # inside the transaction, graph/1 already sees the new custom skill
         GoalSkill.changeset(%GoalSkill{goal_id: goal.id}, attrs, graph(scope))
       end)
-      |> Repo.transaction()
+      |> Repo.transact()
       |> case do
         {:ok, changes} -> broadcast({:ok, changes}, scope)
         {:error, _step, changeset, _changes} -> {:error, changeset}
@@ -395,20 +399,6 @@ defmodule Uform.Profiles do
       nil -> {:error, :no_profile}
       %Profile{active_goal: nil} -> {:error, :no_goal}
       profile -> {:ok, build_input(scope, profile, today)}
-    end
-  end
-
-  @doc """
-  The outcome of planning from the profile's own levels as of `today`, for
-  showing a plan before it is saved. Equivalent to `planning_input/2` piped
-  into `Uform.Planning.build/1`; nothing is stored.
-  """
-  @spec preview_plan(Scope.t(), Date.t()) ::
-          {:ok, Planning.Outcome.t()}
-          | {:error, :no_profile | :no_goal | {:cycle, [String.t()]}}
-  def preview_plan(%Scope{} = scope, %Date{} = today) do
-    with {:ok, input} <- planning_input(scope, today) do
-      Planning.build(input)
     end
   end
 

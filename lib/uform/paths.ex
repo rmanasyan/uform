@@ -87,22 +87,41 @@ defmodule Uform.Paths do
   ## Generating
 
   @doc """
+  What `generate/2` would plan from `today`, without saving anything: the
+  gap analysis, plan and schedules built from the profile's levels raised by
+  the active path's settled steps (done, or skipped by the learner), or from
+  the profile's own levels when there is no path yet. The gap analysis
+  therefore agrees with the active path.
+  """
+  @spec preview(Scope.t(), Date.t()) ::
+          {:ok, Planning.Outcome.t()}
+          | {:error, :no_profile | :no_goal | {:cycle, [String.t()]}}
+  def preview(%Scope{} = scope, %Date{} = today) do
+    with {:ok, %{outcome: outcome}} <- plan(scope, active_path(scope), today) do
+      {:ok, outcome}
+    end
+  end
+
+  @doc """
   Plans the user's active goal from `today` and stores it as the active path.
 
   The first call creates version 1. Later calls supersede the active version:
   its settled steps are kept (done ones with `done_at`), the plan is built
-  from levels raised to those steps' targets, coach notes follow their step
-  (same skill, `from_level` and `to_level`), and the new path stores a
-  JSON-safe `diff`:
+  from levels raised to those steps' targets (as `preview/2` shows it), coach
+  notes follow their step (same skill, `from_level` and `to_level`), and the
+  new path stores a JSON-safe `diff`:
   `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
-  "delta_minutes" => n, "delta_finish_days" => n | nil}`. `finish_on` and
-  `total_minutes` come from the schedule at the profile's pace.
+  "delta_minutes" => n, "delta_finish_days" => n | nil,
+  "budget_changed" => boolean}`. `finish_on` and `total_minutes` come from
+  the schedule at the profile's pace.
 
   The deltas compare what is left to study in each version (logged time
-  applied to both, see the module doc), both scheduled from `today`: the old
-  steps with the old version's `budget_snapshot`, the new steps with the
-  current availability. Time passing between the two versions therefore does
-  not show up as a change; only the replan itself does.
+  applied to both, see the module doc), both scheduled from `today` with the
+  current availability. Neither time passing between the two versions nor a
+  change of availability shows up in them; only what the replan changed in
+  the steps does. `"budget_changed"` says whether the availability differs
+  from the old version's `budget_snapshot`. Diffs stored before it existed
+  have no `"budget_changed"` key.
 
   When nothing changed (same goal, same budget snapshot and the same planned
   rows), the active path is returned as it is and nothing is written.
@@ -112,11 +131,8 @@ defmodule Uform.Paths do
           | {:error, :no_profile | :no_goal | {:cycle, [String.t()]} | Ecto.Changeset.t()}
   def generate(%Scope{} = scope, %Date{} = today) do
     old = active_path(scope)
-    settled = settled_steps(old)
 
-    with {:ok, input} <- Profiles.planning_input(scope, today),
-         input = %{input | levels: raise_levels(input.levels, settled)},
-         {:ok, outcome} <- Planning.build(input) do
+    with {:ok, %{input: input, outcome: outcome, settled: settled}} <- plan(scope, old, today) do
       plan = Replanner.rebase(settled, outcome.plan)
       profile = Profiles.get_profile(scope)
       steps = step_changesets(old, plan, outcome.plan.skipped)
@@ -130,11 +146,22 @@ defmodule Uform.Paths do
           total_minutes: plan.total_minutes,
           finish_on: finish_on(outcome.paces, input.availability.pace),
           budget_snapshot: budget,
-          diff: old && encode_diff(old, plan, input.availability, today)
+          diff: old && encode_diff(old, plan, input.availability, budget, today)
         }
 
         persist(scope, old, profile, attrs, steps)
       end
+    end
+  end
+
+  # The planning input with levels raised by `old`'s settled steps, and its outcome.
+  defp plan(scope, old, today) do
+    settled = settled_steps(old)
+
+    with {:ok, input} <- Profiles.planning_input(scope, today),
+         input = %{input | levels: raise_levels(input.levels, settled)},
+         {:ok, outcome} <- Planning.build(input) do
+      {:ok, %{input: input, outcome: outcome, settled: settled}}
     end
   end
 
@@ -158,10 +185,11 @@ defmodule Uform.Paths do
     end
   end
 
-  # Both sides are the remaining work, scheduled from the same `today`.
-  # The new plan carries the old version's settled steps, so the same logged
-  # minutes (and settled-step ceilings) apply to both.
-  defp encode_diff(old, plan, availability, today) do
+  # Both sides are the remaining work, scheduled from the same `today` with
+  # the same (current) availability. The new plan carries the old version's
+  # settled steps, so the same logged minutes (and settled-step ceilings)
+  # apply to both.
+  defp encode_diff(old, plan, availability, budget, today) do
     logged = logged_minutes(old)
 
     old_pending =
@@ -176,7 +204,7 @@ defmodule Uform.Paths do
       Replanner.diff(
         old_pending,
         new_pending,
-        finish_from(old_pending, LearningPath.availability(old), today),
+        finish_from(old_pending, availability, today),
         finish_from(new_pending, availability, today)
       )
 
@@ -185,7 +213,8 @@ defmodule Uform.Paths do
       "removed" => encode_ids(diff.removed),
       "moved" => encode_ids(diff.moved),
       "delta_minutes" => diff.delta_minutes,
-      "delta_finish_days" => diff.delta_finish_days
+      "delta_finish_days" => diff.delta_finish_days,
+      "budget_changed" => old.budget_snapshot != budget
     }
   end
 
@@ -242,7 +271,7 @@ defmodule Uform.Paths do
     Multi.new()
     |> supersede(old)
     |> Multi.insert(:path, path)
-    |> Repo.transaction()
+    |> Repo.transact()
     |> case do
       {:ok, %{path: path}} -> broadcast({:ok, active_path(scope)}, scope, path.id)
       {:error, _step, changeset, _changes} -> {:error, changeset}
@@ -288,6 +317,32 @@ defmodule Uform.Paths do
         |> Ecto.Changeset.change(status: :skipped)
         |> Repo.update()
         |> broadcast(scope, step.path_id)
+      end
+    end
+  end
+
+  @doc """
+  Undoes `complete_step/2` or `skip_step/2`: puts a done step, or a step the
+  learner skipped, of the active path back to `:pending` (clearing
+  `done_at`), so it counts as remaining work again in `progress/2`. A pending
+  step is returned unchanged. A step the planner skipped (no position), a
+  step of a superseded version and another user's step are `:not_found`.
+  """
+  @spec reopen_step(Scope.t(), Ecto.UUID.t()) :: {:ok, PathStep.t()} | {:error, :not_found}
+  def reopen_step(%Scope{} = scope, step_id) do
+    with {:ok, step} <- fetch_step(scope, step_id, [:pending, :done, :skipped]) do
+      cond do
+        step.status == :pending ->
+          {:ok, step}
+
+        PathStep.settled?(step) ->
+          step
+          |> Ecto.Changeset.change(status: :pending, done_at: nil)
+          |> Repo.update()
+          |> broadcast(scope, step.path_id)
+
+        true ->
+          {:error, :not_found}
       end
     end
   end
@@ -377,10 +432,16 @@ defmodule Uform.Paths do
   Progress on the active path as of `today`. Schedules at every pace are
   recomputed from the remaining minutes (see the module doc) starting at
   `today`, so they are never stale.
+
+  Returns `{:error, :no_profile}` without a profile, `{:error, :no_goal}`
+  when the profile has no active goal, and `{:error, :no_path}` when the goal
+  has not been planned yet.
   """
-  @spec progress(Scope.t(), Date.t()) :: {:ok, Progress.t()} | {:error, :no_path | :no_profile}
+  @spec progress(Scope.t(), Date.t()) ::
+          {:ok, Progress.t()} | {:error, :no_profile | :no_goal | :no_path}
   def progress(%Scope{} = scope, %Date{} = today) do
     with %{} = profile <- Profiles.get_profile(scope) || {:error, :no_profile},
+         %{} <- profile.active_goal || {:error, :no_goal},
          %LearningPath{} = path <- active_path(scope) || {:error, :no_path} do
       logged = logged_minutes(path)
 
@@ -408,6 +469,7 @@ defmodule Uform.Paths do
          paces: Scheduler.compare_paces(scheduled, availability, today),
          selected: profile.pace,
          missed_this_week: missed_this_week(path, today),
+         logged_today: logged_on(path, today),
          step_remaining: Map.new(pending, fn {id, step} -> {id, step.minutes} end)
        }}
     end
@@ -441,6 +503,17 @@ defmodule Uform.Paths do
     |> Map.get(key, [])
     |> Enum.filter(fn {to, _} -> to > ceiling end)
     |> Enum.sum_by(fn {_, sum} -> sum end)
+  end
+
+  # Minutes of done study on `on_date`, over every version of the path.
+  defp logged_on(%LearningPath{profile_id: profile_id}, on_date) do
+    Repo.one(
+      from s in StudySession,
+        join: p in LearningPath,
+        on: p.id == s.path_id,
+        where: p.profile_id == ^profile_id and s.status == :done and s.on_date == ^on_date,
+        select: coalesce(sum(s.minutes), 0)
+    )
   end
 
   # Distinct days, so a day recorded on two path versions counts once.

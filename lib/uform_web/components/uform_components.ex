@@ -661,9 +661,11 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   What a replan changed, from a stored path `diff`
-  (`%{"added", "removed", "moved", "delta_minutes", "delta_finish_days"}`):
-  three groups of steps and the change in hours and finish date.
-  `names` maps skill keys to display names.
+  (`%{"added", "removed", "moved", "delta_minutes", "delta_finish_days",
+  "budget_changed"}`): three groups of steps, the change in hours and finish
+  date, and a note when the version was planned with a changed week. Diffs
+  stored before `"budget_changed"` existed lack the key and render without
+  the note. `names` maps skill keys to display names.
   """
   attr :id, :string, default: nil
   attr :diff, :map, required: true
@@ -694,6 +696,9 @@ defmodule UformWeb.UformComponents do
       </div>
       <p :if={@groups == []} class="text-sm text-ink-muted">
         {gettext("Same steps in the same order.")}
+      </p>
+      <p :if={@diff["budget_changed"] == true} class="text-sm text-ink-muted">
+        {gettext("Planned with your updated week.")}
       </p>
       <div :for={group <- @groups} class="text-sm">
         <p class="mb-1 font-medium text-ink">{group.title}</p>

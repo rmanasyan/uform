@@ -4,8 +4,9 @@ defmodule UformWeb.GapsLive do
   (current → target level, why, and the time known skills save), what they
   already know, and what they removed.
 
-  The lists come from `Uform.Profiles.preview_plan/2`, planned from the
-  profile's levels as of `@today`. Gaps the planner skips (transfer leaves
+  The lists come from `Uform.Paths.preview/2`, planned as of `@today` from
+  the profile's levels raised by the path's settled steps, so they agree
+  with the Path screen. Gaps the planner skips (transfer leaves
   less than `Uform.Planning.Estimator.skip_below_minutes/0`) count as known.
 
   Removing a skill excludes it from the plan; a prerequisite asks first,
@@ -130,7 +131,7 @@ defmodule UformWeb.GapsLive do
         origins: Map.new(graph.skills, fn {key, skill} -> {key, skill.origin} end)
       )
 
-    case Profiles.preview_plan(scope, today) do
+    case Paths.preview(scope, today) do
       {:ok, outcome} -> assign_outcome(socket, Profiles.get_profile(scope), outcome)
       {:error, :no_profile} -> assign(socket, status: :no_profile)
       {:error, :no_goal} -> assign(socket, status: :no_goal)
