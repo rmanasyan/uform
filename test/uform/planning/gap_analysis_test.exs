@@ -1,7 +1,9 @@
 defmodule Uform.Planning.GapAnalysisTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Uform.Demo.Personas
+  alias Uform.Generators
   alias Uform.Planning.{GapAnalysis, Requirement, Target}
   alias Uform.Skills.{Catalog, Graph, Prerequisite, Skill}
 
@@ -111,5 +113,39 @@ defmodule Uform.Planning.GapAnalysisTest do
     assert {:prerequisite_of, "postgresql"} in sql.reasons
     assert {:prerequisite_of, "ecto"} in sql.reasons
     refute Enum.any?(res.gaps ++ res.met, &(&1.key == "api"))
+  end
+
+  property "every gap's prerequisites are assumed or required at their min level" do
+    check all(
+            {graph, levels, targets} <- Generators.dag_scenario(),
+            excluded <- excluded_keys(graph),
+            max_runs: 100
+          ) do
+      res = GapAnalysis.analyze(graph, levels, targets, excluded)
+      required = Map.new(res.gaps ++ res.met, &{&1.key, &1})
+      needed_by = Map.new(res.assumed, &{&1.key, &1.needed_by})
+
+      for gap <- res.gaps, {prereq, min_level} <- Graph.requires(graph, gap.key) do
+        if MapSet.member?(excluded, prereq) do
+          assert gap.key in Map.get(needed_by, prereq, []),
+                 "#{prereq} (excluded) should be assumed for #{gap.key}"
+        else
+          assert %Requirement{target: target} = required[prereq],
+                 "#{prereq} (needed by #{gap.key}) is neither a gap nor met"
+
+          assert target >= min_level
+        end
+      end
+
+      refute Enum.any?(res.gaps ++ res.met, &MapSet.member?(excluded, &1.key))
+    end
+  end
+
+  defp excluded_keys(graph) do
+    graph.skills
+    |> Map.keys()
+    |> StreamData.member_of()
+    |> StreamData.list_of(max_length: 3)
+    |> StreamData.map(&MapSet.new/1)
   end
 end
