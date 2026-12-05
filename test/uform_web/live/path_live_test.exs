@@ -39,6 +39,14 @@ defmodule UformWeb.PathLiveTest do
       assert has_element?(view, "#step-#{s2.id} .hero-check-mini")
       refute has_element?(view, "#step-#{s3.id} .hero-check-mini")
 
+      # the estimate says what's left on a started step, and explains experience
+      assert has_element?(view, "#step-#{s3.id}", "left of")
+      assert has_element?(view, "#step-#{s3.id}", "−10% for experience")
+
+      docker = Enum.find(progress.path.steps, &(&1.skill_key == "docker"))
+      assert has_element?(view, "#step-#{docker.id}", "Recommended for this goal")
+      refute has_element?(view, "#step-#{docker.id}", "Goal requires it")
+
       planned = for step <- progress.path.steps, step.status != :skipped, do: "step-#{step.id}"
       assert step_ids(view) == planned
       assert length(planned) == 11
@@ -63,18 +71,18 @@ defmodule UformWeb.PathLiveTest do
 
         assert has_element?(
                  view,
-                 "#pace button[phx-value-value=#{pace}]",
+                 "#pace-#{pace}",
                  Format.date(schedule.finish_on, today)
                )
       end
 
-      assert has_element?(view, "#pace button[phx-value-value=steady][aria-pressed=true]")
+      assert has_element?(view, "#pace-steady[aria-pressed=true]")
 
-      view |> element("#pace button[phx-value-value=sprint]") |> render_click()
+      view |> element("#pace-sprint") |> render_click()
 
       assert Profiles.get_profile(scope).pace == :sprint
       assert length(Paths.list_versions(scope)) == 1
-      assert has_element?(view, "#pace button[phx-value-value=sprint][aria-pressed=true]")
+      assert has_element?(view, "#pace-sprint[aria-pressed=true]")
       assert has_element?(view, "#flash-info", "Switched to Sprint.")
     end
 
@@ -185,11 +193,11 @@ defmodule UformWeb.PathLiveTest do
     test "pace turbo is rejected", %{conn: conn, scope: scope} do
       {:ok, view, _html} = live(conn, ~p"/path")
 
-      render_click(view, "set_pace", %{"value" => "turbo"})
+      render_click(view, "set_pace", %{"option" => "turbo"})
 
       assert has_element?(view, "#flash-error")
       assert Profiles.get_profile(scope).pace == :steady
-      assert has_element?(view, "#pace button[phx-value-value=steady][aria-pressed=true]")
+      assert has_element?(view, "#pace-steady[aria-pressed=true]")
     end
 
     test "malformed and foreign events change nothing", %{conn: conn, scope: scope} do

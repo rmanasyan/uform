@@ -26,6 +26,34 @@ defmodule UformWeb.UformComponentsTest do
       assert LazyHTML.query(doc, ".hatch-saved") |> Enum.count() == 1
     end
 
+    test "says what is left once study has started" do
+      text =
+        html(&UformComponents.estimate_bar/1, minutes: 708, base_minutes: 800, progress: 24)
+        |> LazyHTML.text()
+
+      assert text =~ "11.4 h left of 11.8 h"
+
+      refute html(&UformComponents.estimate_bar/1, minutes: 708, base_minutes: 800)
+             |> LazyHTML.text() =~ "left of"
+    end
+
+    test "explains the experience factor in sentence case" do
+      text = fn factor ->
+        html(&UformComponents.estimate_bar/1,
+          minutes: 100,
+          base_minutes: 100,
+          experience_factor: factor
+        )
+        |> LazyHTML.text()
+      end
+
+      assert text.(0.9) =~ "−10% for experience"
+      assert text.(0.85) =~ "−15% for experience"
+      assert text.(1.2) =~ "+20% while you're new to the field"
+      refute text.(1.0) =~ "experience"
+      refute text.(1.0) =~ "new to the field"
+    end
+
     test "draws no saving when the estimate is not below the baseline" do
       doc = html(&UformComponents.estimate_bar/1, minutes: 120, base_minutes: 100)
 
@@ -124,6 +152,76 @@ defmodule UformWeb.UformComponentsTest do
     assert text =~ "no change"
     assert text =~ "same finish date"
     assert text =~ "Planned with your updated week."
+  end
+
+  test "segmented/1 sends the choice as phx-value-option, one id per option" do
+    assigns = %{}
+
+    doc =
+      rendered_to_string(~H"""
+      <UformComponents.segmented id="pace" label="Pace" event="set_pace" selected={:steady}>
+        <:option :for={pace <- [:sprint, :steady]} value={pace} detail="Mon 1 Mar">
+          {pace}
+        </:option>
+      </UformComponents.segmented>
+      """)
+      |> LazyHTML.from_fragment()
+
+    buttons = LazyHTML.query(doc, "button")
+    assert LazyHTML.attribute(buttons, "id") == ["pace-sprint", "pace-steady"]
+    assert LazyHTML.attribute(buttons, "phx-value-option") == ["sprint", "steady"]
+    assert LazyHTML.attribute(buttons, "phx-value-value") == []
+    assert doc |> LazyHTML.query("#pace-steady[aria-pressed=true]") |> Enum.count() == 1
+    assert doc |> LazyHTML.query(".opacity-80") |> Enum.empty?()
+  end
+
+  test "setup_needed/1 keeps each screen's ids and its own sentence" do
+    assigns = %{}
+
+    doc =
+      rendered_to_string(~H"""
+      <UformComponents.setup_needed status={:no_goal}>
+        Pick a goal for this.
+      </UformComponents.setup_needed>
+      <UformComponents.setup_needed status={:no_profile} />
+      <UformComponents.setup_needed status={:no_path} />
+      """)
+      |> LazyHTML.from_fragment()
+
+    assert doc
+           |> LazyHTML.query("#no-goal a#pick-goal[href='/profile?step=goal']")
+           |> Enum.count() == 1
+
+    assert doc |> LazyHTML.query("#no-goal") |> LazyHTML.text() =~ "Pick a goal for this."
+
+    assert doc |> LazyHTML.query("#no-profile a#set-up-profile[href='/profile']") |> Enum.count() ==
+             1
+
+    assert doc
+           |> LazyHTML.query("#no-path a#plan-goal[href='/profile?step=goal']")
+           |> Enum.count() ==
+             1
+  end
+
+  test "step_card/1 passes the experience factor to its estimate bar" do
+    assigns = %{}
+
+    text =
+      rendered_to_string(~H"""
+      <UformComponents.step_card
+        id="s"
+        name="Elixir"
+        from={0}
+        to={3}
+        minutes={1782}
+        base_minutes={1980}
+        experience_factor={0.9}
+      />
+      """)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+
+    assert text =~ "−10% for experience"
   end
 
   test "step_card/1 marks today's step for assistive tech" do

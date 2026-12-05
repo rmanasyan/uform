@@ -130,7 +130,8 @@ defmodule UformWeb.CoreComponents do
     ]
   end
 
-  defp size_class("sm"), do: "h-8 px-3 text-sm"
+  # Small buttons grow to a 44 px tap target on phones.
+  defp size_class("sm"), do: "h-8 px-3 text-sm max-sm:h-11"
   defp size_class("md"), do: "h-11 px-4 text-sm"
   defp size_class("lg"), do: "h-13 px-6 text-base"
 
@@ -521,6 +522,11 @@ defmodule UformWeb.CoreComponents do
 
   ## JS Commands
 
+  @doc """
+  Shows the element(s) matching `selector` with a short fade and rise.
+  Chains onto `js`.
+  """
+  @spec show(JS.t(), String.t()) :: JS.t()
   def show(js \\ %JS{}, selector) do
     JS.show(js,
       to: selector,
@@ -531,6 +537,11 @@ defmodule UformWeb.CoreComponents do
     )
   end
 
+  @doc """
+  Hides the element(s) matching `selector` with a short fade and drop.
+  Chains onto `js`.
+  """
+  @spec hide(JS.t(), String.t()) :: JS.t()
   def hide(js \\ %JS{}, selector) do
     JS.hide(js,
       to: selector,

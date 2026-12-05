@@ -1,13 +1,15 @@
 defmodule UformWeb.PlanText do
   @moduledoc """
-  Plan-specific text and small derivations for the screens: skill names,
-  the reasons a skill is in the plan, the finish date and today's session.
-  Pure; durations, dates and levels are formatted by `UformWeb.Format`.
+  Plan-specific text and small derivations for the screens: skill names and
+  origins, the reasons a skill is in the plan or skipped, the selected
+  schedule and finish date, today's session and replan messages. Pure;
+  durations, dates and levels are formatted by `UformWeb.Format`.
   """
 
-  alias Uform.Paths.Progress
-  alias Uform.Planning.Schedule
+  alias Uform.Paths.{PathStep, Progress}
+  alias Uform.Planning.{Estimator, Schedule, Step}
   alias Uform.Skills.Graph
+  alias UformWeb.Format
 
   @type reason ::
           :goal
@@ -25,6 +27,21 @@ defmodule UformWeb.PlanText do
   """
   @spec names(Graph.t()) :: %{String.t() => String.t()}
   def names(%Graph{skills: skills}), do: Map.new(skills, fn {key, skill} -> {key, skill.name} end)
+
+  @doc """
+  Maps every skill key of the graph to its origin (`:kit`, `:added`, `:user`
+  or `:ai`), for `UformWeb.UformComponents.origin_tag/1`.
+
+  ## Examples
+
+      iex> graph = Uform.Skills.Graph.new(Uform.Skills.Catalog.dev())
+      iex> origins = UformWeb.PlanText.origins(graph)
+      iex> {origins["reactjs"], origins["elixir"]}
+      {:kit, :added}
+  """
+  @spec origins(Graph.t()) :: %{String.t() => atom()}
+  def origins(%Graph{skills: skills}),
+    do: Map.new(skills, fn {key, skill} -> {key, skill.origin} end)
 
   @doc """
   The name of `key`, or the key itself when it is unknown.
@@ -78,9 +95,10 @@ defmodule UformWeb.PlanText do
   end
 
   @doc """
-  Why a skill is in the plan: `"Goal requires it"` first, then one line
-  naming every skill it is a prerequisite of. Reasons are core reasons or the
-  stored maps (`%{"kind" => "goal"}`).
+  Why a skill is in the plan: the goal first (`"Goal requires it"`, or
+  `"Recommended for this goal"` when `importance` is `:recommended`), then
+  one line naming every skill it is a prerequisite of. Reasons are core
+  reasons or the stored maps (`%{"kind" => "goal"}`).
 
   ## Examples
 
@@ -89,14 +107,22 @@ defmodule UformWeb.PlanText do
       iex> UformWeb.PlanText.reasons(reasons, names)
       ["Goal requires it", "Needed for Ecto, Phoenix and OTP"]
 
+      iex> UformWeb.PlanText.reasons([%{"kind" => "goal"}], %{}, :recommended)
+      ["Recommended for this goal"]
+
       iex> UformWeb.PlanText.reasons([%{"kind" => "prerequisite_of", "key" => "ecto"}], %{"ecto" => "Ecto"})
       ["Needed for Ecto"]
   """
-  @spec reasons([reason()], %{String.t() => String.t()}) :: [String.t()]
-  def reasons(reasons, names) do
+  @spec reasons([reason()], %{String.t() => String.t()}, :core | :recommended) :: [String.t()]
+  def reasons(reasons, names, importance \\ :core) do
     reasons = Enum.map(reasons, &normalize/1)
 
-    goal = if :goal in reasons, do: ["Goal requires it"], else: []
+    goal =
+      cond do
+        :goal not in reasons -> []
+        importance == :recommended -> ["Recommended for this goal"]
+        true -> ["Goal requires it"]
+      end
 
     needed =
       case for({:prerequisite_of, key} <- reasons, do: skill_name(names, key)) do
@@ -128,12 +154,63 @@ defmodule UformWeb.PlanText do
   def join([name]), do: name
   def join(names), do: Enum.join(Enum.drop(names, -1), ", ") <> " and " <> List.last(names)
 
+  @doc """
+  Why a step is skipped: the transfer that leaves less than
+  `Uform.Planning.Estimator.skip_below_minutes/0` to study, or that it is
+  that small anyway; a stored step the learner skipped (it kept its
+  position) says so instead. Takes a core `Uform.Planning.Step` or a stored
+  `Uform.Paths.PathStep`.
+  """
+  @spec skipped_reason(Step.t() | PathStep.t(), %{String.t() => String.t()}) :: String.t()
+  def skipped_reason(%PathStep{status: :skipped, position: position}, _names)
+      when is_integer(position),
+      do: "You skipped it."
+
+  def skipped_reason(%{discount: discount, transfer_from: from}, names)
+      when is_binary(from) and discount > 0,
+      do:
+        "#{Format.discount(discount)} from #{skill_name(names, from)} leaves under #{skip_below()}."
+
+  def skipped_reason(_step, _names), do: "Under #{skip_below()} of study, so uform skips it."
+
+  defp skip_below, do: Format.duration(Estimator.skip_below_minutes())
+
+  @doc """
+  The flash after a change that replanned: `done` plus what happened to the
+  path, given the version before (`nil` when there was none) and after.
+
+  ## Examples
+
+      iex> UformWeb.PlanText.replanned("Saved", 2, 2)
+      "Saved."
+      iex> UformWeb.PlanText.replanned("Saved", nil, 1)
+      "Saved. Your path is ready."
+      iex> UformWeb.PlanText.replanned("Removed SQL", 1, 2)
+      "Removed SQL. Path updated to version 2."
+  """
+  @spec replanned(String.t(), pos_integer() | nil, pos_integer()) :: String.t()
+  def replanned(done, version, version), do: done <> "."
+  def replanned(done, nil, _version), do: done <> ". Your path is ready."
+  def replanned(done, _before, version), do: "#{done}. Path updated to version #{version}."
+
+  @doc """
+  The schedule at the selected pace (the headline one), or `nil` when there
+  is no study time.
+  """
+  @spec selected_schedule(Progress.t()) :: Schedule.t() | nil
+  def selected_schedule(%Progress{paces: paces, selected: selected}) do
+    case Map.fetch!(paces, selected) do
+      {:ok, %Schedule{} = schedule} -> schedule
+      {:error, :no_study_time} -> nil
+    end
+  end
+
   @doc "The finish date at the selected pace, or `nil` when there is no study time."
   @spec finish_on(Progress.t()) :: Date.t() | nil
-  def finish_on(%Progress{paces: paces, selected: selected}) do
-    case Map.fetch!(paces, selected) do
-      {:ok, %Schedule{finish_on: finish_on}} -> finish_on
-      {:error, :no_study_time} -> nil
+  def finish_on(%Progress{} = progress) do
+    case selected_schedule(progress) do
+      %Schedule{finish_on: finish_on} -> finish_on
+      nil -> nil
     end
   end
 
@@ -152,15 +229,10 @@ defmodule UformWeb.PlanText do
   @spec today_session(Schedule.t(), Date.t()) ::
           {:today, pos_integer()} | {:next, Date.t()} | :none
   def today_session(%Schedule{sessions: sessions}, %Date{} = today) do
-    case Enum.filter(sessions, &(&1.date == today)) do
-      [] ->
-        case sessions do
-          [first | _] -> {:next, first.date}
-          [] -> :none
-        end
-
-      todays ->
-        {:today, Enum.sum_by(todays, & &1.minutes)}
+    case {Enum.filter(sessions, &(&1.date == today)), sessions} do
+      {[], [first | _]} -> {:next, first.date}
+      {[], []} -> :none
+      {todays, _sessions} -> {:today, Enum.sum_by(todays, & &1.minutes)}
     end
   end
 end

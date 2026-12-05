@@ -35,6 +35,14 @@ defmodule UformWeb.GapsLiveTest do
       refute has_element?(view, "#gap-functional-programming")
     end
 
+    test "an optional goal skill is recommended, not required", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/gaps")
+
+      assert has_element?(view, "#gap-docker", "Recommended for this goal")
+      refute has_element?(view, "#gap-docker", "Goal requires it")
+      assert has_element?(view, "#gap-elixir", "Goal requires it")
+    end
+
     test "removing a prerequisite warns, then treats it as known", %{conn: conn, scope: scope} do
       {:ok, view, _html} = live(conn, ~p"/gaps")
 

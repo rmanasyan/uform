@@ -9,19 +9,12 @@ defmodule UformWeb.ProgressLive do
   alias Uform.Paths
   alias Uform.Paths.Progress
   alias Uform.Profiles
-  alias UformWeb.PlanText
+  alias UformWeb.{PlanText, PlanUpdates}
 
   @impl true
   def mount(_params, _session, socket) do
     socket = assign(socket, page_title: "Progress", status: :loading)
-    {:ok, if(connected?(socket), do: subscribe_and_load(socket), else: socket)}
-  end
-
-  defp subscribe_and_load(socket) do
-    scope = socket.assigns.current_scope
-    :ok = Profiles.subscribe(scope)
-    :ok = Paths.subscribe(scope)
-    load(socket)
+    {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
   end
 
   @impl true
@@ -91,32 +84,13 @@ defmodule UformWeb.ProgressLive do
             <.skeleton lines={5} label="Loading your progress" />
           </.panel>
         <% :no_profile -> %>
-          <.empty_state id="no-profile" icon="hero-user-circle" title="No profile yet">
-            Tell uform what you know and what you want to learn.
-            <:actions>
-              <.button navigate={~p"/profile"} id="set-up-profile" variant="primary">
-                Set up your profile
-              </.button>
-            </:actions>
-          </.empty_state>
+          <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
-          <.empty_state id="no-goal" icon="hero-flag" title="No goal yet">
-            Pick a goal and uform tracks your progress.
-            <:actions>
-              <.button navigate={~p"/profile?step=goal"} id="pick-goal" variant="primary">
-                Pick a goal
-              </.button>
-            </:actions>
-          </.empty_state>
+          <.setup_needed status={:no_goal}>Pick a goal and uform tracks your progress.</.setup_needed>
         <% :no_path -> %>
-          <.empty_state id="no-path" icon="hero-map" title="No path yet">
+          <.setup_needed status={:no_path}>
             Save your goal again and uform plans your sessions.
-            <:actions>
-              <.button navigate={~p"/profile?step=goal"} id="plan-goal" variant="primary">
-                Review your goal
-              </.button>
-            </:actions>
-          </.empty_state>
+          </.setup_needed>
         <% :ready -> %>
           <div class="space-y-10">
             <div id="progress-stats" class="grid grid-cols-3 gap-4">

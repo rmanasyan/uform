@@ -214,6 +214,16 @@ defmodule UformWeb.TodayLiveTest do
     assert missed_days(scope) == [yesterday]
   end
 
+  test "the account menu closes on Escape and theme buttons keep their pressed state", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/today")
+
+    assert has_element?(view, "#account-menu[phx-key=escape][phx-window-keydown]")
+    assert has_element?(view, "#account-menu-button[phx-click*=focus_first]")
+    assert has_element?(view, "button[data-phx-theme=dark][phx-mounted*=ignore_attrs]")
+  end
+
   test "no profile shows the way to the wizard", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/today")
 

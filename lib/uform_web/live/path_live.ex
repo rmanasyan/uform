@@ -17,32 +17,25 @@ defmodule UformWeb.PathLive do
   import UformWeb.PathComponents
 
   alias Uform.Paths
-  alias Uform.Paths.{PathStep, Progress}
-  alias Uform.Planning.{Estimator, Schedule}
+  alias Uform.Paths.Progress
+  alias Uform.Planning.Schedule
   alias Uform.Profiles
-  alias UformWeb.PlanText
+  alias UformWeb.{PlanText, PlanUpdates}
 
   @paces %{"sprint" => :sprint, "steady" => :steady, "gentle" => :gentle}
 
   @impl true
   def mount(_params, _session, socket) do
     socket = assign(socket, page_title: "Path", status: :loading)
-    {:ok, if(connected?(socket), do: subscribe_and_load(socket), else: socket)}
-  end
-
-  defp subscribe_and_load(socket) do
-    scope = socket.assigns.current_scope
-    :ok = Profiles.subscribe(scope)
-    :ok = Paths.subscribe(scope)
-    load(socket)
+    {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
   end
 
   ## Events
 
   @impl true
-  def handle_event("set_pace", %{"value" => value}, socket) when is_map_key(@paces, value) do
-    done = "Switched to #{Format.pace(Map.fetch!(@paces, value))}."
-    {:noreply, save_profile(socket, %{"pace" => value}, done)}
+  def handle_event("set_pace", %{"option" => pace}, socket) when is_map_key(@paces, pace) do
+    done = "Switched to #{Format.pace(Map.fetch!(@paces, pace))}."
+    {:noreply, save_profile(socket, %{"pace" => pace}, done)}
   end
 
   def handle_event("set_pace", _params, socket),
@@ -107,7 +100,7 @@ defmodule UformWeb.PathLive do
       goal_title: (profile.active_goal && profile.active_goal.title) || "Your path",
       deadline: profile.deadline,
       names: PlanText.names(graph),
-      origins: Map.new(graph.skills, fn {key, skill} -> {key, skill.origin} end),
+      origins: PlanText.origins(graph),
       planned: planned,
       skipped: skipped
     )
@@ -130,7 +123,9 @@ defmodule UformWeb.PathLive do
 
     with {:ok, _goal_skills} <- Profiles.exclude_goal_skills(scope, keys),
          {:ok, path} <- replan(scope, today) do
-      done = replanned("Dropped the optional skills", progress.path.version, path.version)
+      done =
+        PlanText.replanned("Dropped the optional skills", progress.path.version, path.version)
+
       socket |> load() |> put_flash(:info, done)
     else
       {:error, :replan_failed} ->
@@ -153,15 +148,12 @@ defmodule UformWeb.PathLive do
     end
   end
 
-  defp replanned(done, version, version), do: done <> "."
-  defp replanned(done, _before, version), do: "#{done}. Path updated to version #{version}."
-
   ## Derivations
 
   # The selected pace's fixes; empty when it meets the deadline (or has none).
-  defp suggestions(%Progress{paces: paces, selected: selected}) do
-    case Map.fetch!(paces, selected) do
-      {:ok, %Schedule{fits_deadline: false, suggestions: suggestions}} -> suggestions
+  defp suggestions(%Progress{} = progress) do
+    case PlanText.selected_schedule(progress) do
+      %Schedule{fits_deadline: false, suggestions: suggestions} -> suggestions
       _other -> []
     end
   end
@@ -194,22 +186,6 @@ defmodule UformWeb.PathLive do
 
   defp pace_detail({:error, :no_study_time}, _today), do: "no time"
 
-  defp skipped_line(%PathStep{} = step, names) do
-    cond do
-      PathStep.settled?(step) ->
-        "You skipped it."
-
-      is_binary(step.transfer_from) and step.discount > 0 ->
-        source = PlanText.skill_name(names, step.transfer_from)
-        "#{Format.discount(step.discount)} from #{source} leaves under #{skip_below()}."
-
-      true ->
-        "Under #{skip_below()} of study, so uform skips it."
-    end
-  end
-
-  defp skip_below, do: Format.duration(Estimator.skip_below_minutes())
-
   ## Rendering
 
   @impl true
@@ -229,32 +205,11 @@ defmodule UformWeb.PathLive do
             <.skeleton lines={6} label="Loading your path" />
           </.panel>
         <% :no_profile -> %>
-          <.empty_state id="no-profile" icon="hero-user-circle" title="No profile yet">
-            Tell uform what you know and what you want to learn.
-            <:actions>
-              <.button navigate={~p"/profile"} id="set-up-profile" variant="primary">
-                Set up your profile
-              </.button>
-            </:actions>
-          </.empty_state>
+          <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
-          <.empty_state id="no-goal" icon="hero-flag" title="No goal yet">
-            Pick a goal and uform plans the steps.
-            <:actions>
-              <.button navigate={~p"/profile?step=goal"} id="pick-goal" variant="primary">
-                Pick a goal
-              </.button>
-            </:actions>
-          </.empty_state>
+          <.setup_needed status={:no_goal} />
         <% :no_path -> %>
-          <.empty_state id="no-path" icon="hero-map" title="No path yet">
-            Save your goal again and uform plans the steps.
-            <:actions>
-              <.button navigate={~p"/profile?step=goal"} id="plan-goal" variant="primary">
-                Review your goal
-              </.button>
-            </:actions>
-          </.empty_state>
+          <.setup_needed status={:no_path} />
         <% :ready -> %>
           <div class="space-y-10">
             <.plan_fit progress={@progress} deadline={@deadline} today={@today} />
@@ -324,7 +279,7 @@ defmodule UformWeb.PathLive do
     assigns = assign(assigns, pace: pace, finish_on: finish_on)
 
     ~H"""
-    <.button id={"suggest-pace-#{@pace}"} size="sm" phx-click="set_pace" phx-value-value={@pace}>
+    <.button id={"suggest-pace-#{@pace}"} size="sm" phx-click="set_pace" phx-value-option={@pace}>
       Switch to {Format.pace(@pace)}, finish {Format.date(@finish_on, @today)}
     </.button>
     """
@@ -416,7 +371,7 @@ defmodule UformWeb.PathLive do
               <.origin_tag origin={@origins[step.skill_key]} />
             </p>
             <.level_change from={step.from_level} to={step.to_level} class="mt-1" />
-            <p class="mt-1 text-sm text-ink">{skipped_line(step, @names)}</p>
+            <p class="mt-1 text-sm text-ink">{PlanText.skipped_reason(step, @names)}</p>
             <p :if={step.transfer_note} class="mt-0.5 text-sm text-ink-muted text-pretty">
               {step.transfer_note}
             </p>

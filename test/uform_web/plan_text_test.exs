@@ -1,12 +1,126 @@
 defmodule UformWeb.PlanTextTest do
   use ExUnit.Case, async: true
 
-  alias Uform.Planning.Schedule
-  alias UformWeb.PlanText
+  alias Uform.Paths.{PathStep, Progress}
+  alias Uform.Planning.{Estimator, Schedule, Step}
+  alias Uform.Skills.{Catalog, Graph}
+  alias UformWeb.{Format, PlanText}
 
   doctest PlanText
 
-  @names %{"ecto" => "Ecto", "phoenix" => "Phoenix"}
+  @names %{"ecto" => "Ecto", "phoenix" => "Phoenix", "reactjs" => "React.js"}
+
+  describe "reasons/3" do
+    test "an optional goal skill is recommended, not required" do
+      reasons = [:goal, {:prerequisite_of, "ecto"}]
+
+      assert PlanText.reasons(reasons, @names, :recommended) == [
+               "Recommended for this goal",
+               "Needed for Ecto"
+             ]
+
+      assert PlanText.reasons([%{"kind" => "goal"}], @names, :recommended) ==
+               ["Recommended for this goal"]
+    end
+
+    test "a core goal skill is required, as reasons/2 says" do
+      assert PlanText.reasons([:goal], @names, :core) == ["Goal requires it"]
+      assert PlanText.reasons([:goal], @names) == ["Goal requires it"]
+    end
+  end
+
+  test "origins/1 maps every skill key to its origin" do
+    graph = Graph.new(Catalog.dev())
+    origins = PlanText.origins(graph)
+
+    assert origins["reactjs"] == :kit
+    assert origins["elixir"] == :added
+    assert map_size(origins) == map_size(graph.skills)
+    assert Enum.all?(Map.values(origins), &(&1 in [:kit, :added, :user, :ai]))
+  end
+
+  describe "selected_schedule/1 and finish_on/1" do
+    defp progress(paces, selected) do
+      %Progress{
+        path: nil,
+        next_step: nil,
+        done_count: 0,
+        step_count: 0,
+        remaining_minutes: 0,
+        paces: paces,
+        selected: selected,
+        missed_this_week: 0,
+        logged_today: 0,
+        step_remaining: %{}
+      }
+    end
+
+    test "is the schedule at the selected pace" do
+      steady = %Schedule{
+        sessions: [],
+        finish_on: ~D[2027-03-01],
+        total_minutes: 60,
+        daily_minutes: 20,
+        pace: :steady
+      }
+
+      progress =
+        progress(
+          %{sprint: {:error, :no_study_time}, steady: {:ok, steady}, gentle: {:ok, steady}},
+          :steady
+        )
+
+      assert PlanText.selected_schedule(progress) == steady
+      assert PlanText.finish_on(progress) == ~D[2027-03-01]
+    end
+
+    test "is nil without study time" do
+      no_time = {:error, :no_study_time}
+      progress = progress(%{sprint: no_time, steady: no_time, gentle: no_time}, :gentle)
+
+      assert PlanText.selected_schedule(progress) == nil
+      assert PlanText.finish_on(progress) == nil
+    end
+  end
+
+  describe "skipped_reason/2" do
+    @under Format.duration(Estimator.skip_below_minutes())
+
+    defp step(discount) do
+      %Step{
+        key: "liveview",
+        name: "LiveView",
+        from: 0,
+        to: 2,
+        minutes: 10,
+        base_minutes: 40,
+        importance: :core,
+        discount: discount
+      }
+    end
+
+    test "names the transfer that leaves too little to study" do
+      step = %{step(0.35) | transfer_from: "reactjs"}
+
+      assert PlanText.skipped_reason(step, @names) ==
+               "−35% from React.js leaves under #{@under}."
+    end
+
+    test "says the step is too small without a transfer" do
+      step = step(0.0)
+
+      assert PlanText.skipped_reason(step, @names) ==
+               "Under #{@under} of study, so uform skips it."
+    end
+
+    test "says the learner skipped a positioned stored step" do
+      learner = %PathStep{status: :skipped, position: 4, discount: 0.35, transfer_from: "reactjs"}
+      planner = %{learner | position: nil}
+
+      assert PlanText.skipped_reason(learner, @names) == "You skipped it."
+      assert PlanText.skipped_reason(planner, @names) =~ "from React.js leaves under"
+    end
+  end
 
   describe "reasons/2" do
     test "puts the goal first and joins every prerequisite_of on one line" do

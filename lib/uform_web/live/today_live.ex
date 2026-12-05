@@ -18,19 +18,12 @@ defmodule UformWeb.TodayLive do
   alias Uform.Paths.Progress
   alias Uform.Planning.Schedule
   alias Uform.Profiles
-  alias UformWeb.PlanText
+  alias UformWeb.{PlanText, PlanUpdates}
 
   @impl true
   def mount(_params, _session, socket) do
     socket = assign(socket, page_title: "Today", status: :loading, progress: nil, notice: nil)
-    {:ok, if(connected?(socket), do: subscribe_and_load(socket), else: socket)}
-  end
-
-  defp subscribe_and_load(socket) do
-    scope = socket.assigns.current_scope
-    :ok = Profiles.subscribe(scope)
-    :ok = Paths.subscribe(scope)
-    load(socket)
+    {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
   end
 
   ## Events
@@ -103,11 +96,11 @@ defmodule UformWeb.TodayLive do
     assign(socket,
       status: if(progress.next_step, do: :ready, else: :complete),
       progress: progress,
-      schedule: selected_schedule(progress),
+      schedule: PlanText.selected_schedule(progress),
       session_minutes: profile.session_minutes,
       deadline: profile.deadline,
       names: PlanText.names(graph),
-      origins: Map.new(graph.skills, fn {key, skill} -> {key, skill.origin} end),
+      origins: PlanText.origins(graph),
       next_up: following_step(progress)
     )
   end
@@ -164,13 +157,6 @@ defmodule UformWeb.TodayLive do
   defp put_success(socket, _text), do: assign(socket, notice: nil)
 
   ## Derivations
-
-  defp selected_schedule(%Progress{paces: paces, selected: selected}) do
-    case Map.fetch!(paces, selected) do
-      {:ok, %Schedule{} = schedule} -> schedule
-      {:error, :no_study_time} -> nil
-    end
-  end
 
   # The pending step after the current one.
   defp following_step(%Progress{path: path}) do
@@ -284,32 +270,13 @@ defmodule UformWeb.TodayLive do
             <.skeleton lines={5} label="Loading today's session" />
           </.panel>
         <% :no_profile -> %>
-          <.empty_state id="no-profile" icon="hero-user-circle" title="No profile yet">
-            Tell uform what you know and what you want to learn.
-            <:actions>
-              <.button navigate={~p"/profile"} id="set-up-profile" variant="primary">
-                Set up your profile
-              </.button>
-            </:actions>
-          </.empty_state>
+          <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
-          <.empty_state id="no-goal" icon="hero-flag" title="No goal yet">
-            Pick a goal and uform plans your sessions.
-            <:actions>
-              <.button navigate={~p"/profile?step=goal"} id="pick-goal" variant="primary">
-                Pick a goal
-              </.button>
-            </:actions>
-          </.empty_state>
+          <.setup_needed status={:no_goal}>Pick a goal and uform plans your sessions.</.setup_needed>
         <% :no_path -> %>
-          <.empty_state id="no-path" icon="hero-map" title="No path yet">
+          <.setup_needed status={:no_path}>
             Save your goal again and uform plans your sessions.
-            <:actions>
-              <.button navigate={~p"/profile?step=goal"} id="plan-goal" variant="primary">
-                Review your goal
-              </.button>
-            </:actions>
-          </.empty_state>
+          </.setup_needed>
         <% :complete -> %>
           <.empty_state id="path-complete" icon="hero-trophy" title="Path complete">
             Every step is done or skipped. See what you studied and how the plan changed.

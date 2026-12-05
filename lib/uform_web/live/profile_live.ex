@@ -18,7 +18,7 @@ defmodule UformWeb.ProfileLive do
   alias Uform.Profiles
   alias Uform.Profiles.Profile
   alias Uform.Skills.Catalog
-  alias UformWeb.PlanText
+  alias UformWeb.{PlanText, PlanUpdates}
 
   @steps [skills: "Skills", goal: "Goal", availability: "Your week"]
   @kinds [role: "Roles", project: "Projects", stack: "Stacks"]
@@ -46,12 +46,10 @@ defmodule UformWeb.ProfileLive do
   end
 
   defp load(socket) do
-    scope = socket.assigns.current_scope
-    :ok = Profiles.subscribe(scope)
-    :ok = Paths.subscribe(scope)
-    profile = Profiles.get_profile(scope)
+    profile = Profiles.get_profile(socket.assigns.current_scope)
 
     socket
+    |> PlanUpdates.subscribe()
     |> assign(loaded?: true, goal_error?: false, goal_groups: goal_groups())
     |> assign_profile(profile)
     |> assign_goal(goal_key(profile))
@@ -329,7 +327,7 @@ defmodule UformWeb.ProfileLive do
       {:ok, path} ->
         socket
         |> assign(path_version: path.version)
-        |> put_flash(:info, saved_message(before, path.version))
+        |> put_flash(:info, PlanText.replanned("Saved", before, path.version))
 
       {:error, :no_goal} ->
         put_flash(socket, :info, "Saved. Pick a goal to plan your path.")
@@ -338,10 +336,6 @@ defmodule UformWeb.ProfileLive do
         put_flash(socket, :error, "Saved, but the path couldn't be updated. Try again.")
     end
   end
-
-  defp saved_message(version, version), do: "Saved."
-  defp saved_message(nil, _version), do: "Saved. Your path is ready."
-  defp saved_message(_before, version), do: "Saved. Path updated to version #{version}."
 
   ## Steps
 

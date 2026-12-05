@@ -10,8 +10,9 @@ defmodule UformWeb.UformComponents do
   """
   use Phoenix.Component
   use Gettext, backend: UformWeb.Gettext
+  use UformWeb, :verified_routes
 
-  import UformWeb.CoreComponents, only: [icon: 1, error: 1, translate_error: 1]
+  import UformWeb.CoreComponents, only: [button: 1, icon: 1, error: 1, translate_error: 1]
 
   alias Phoenix.LiveView.JS
   alias UformWeb.Format
@@ -332,7 +333,9 @@ defmodule UformWeb.UformComponents do
   (minutes already studied) darkens the start of the fill.
 
   The text beside it carries the same information, so the bar itself is
-  decorative for screen readers.
+  decorative for screen readers: once study has started it says what is
+  left ("11.4 h left of 11.8 h"), and an `experience_factor` other than 1.0
+  shows as a tag ("−10% for experience").
   """
   attr :id, :string, default: nil
   attr :minutes, :integer, required: true
@@ -340,6 +343,7 @@ defmodule UformWeb.UformComponents do
   attr :progress, :integer, default: 0
   attr :discount, :float, default: 0.0
   attr :transfer_from, :string, default: nil, doc: "display name of the source skill"
+  attr :experience_factor, :float, default: 1.0, doc: "how years of experience scale the estimate"
   attr :show_label, :boolean, default: true
   attr :class, :any, default: nil
 
@@ -352,7 +356,9 @@ defmodule UformWeb.UformComponents do
         est_pct: pct(assigns.minutes, track),
         saved_pct: pct(saved, track),
         progress_pct: pct(min(assigns.progress, assigns.minutes), track),
-        saved: saved
+        saved: saved,
+        estimate: estimate_label(assigns.minutes, assigns.progress),
+        experience: experience_label(assigns.experience_factor)
       )
 
     ~H"""
@@ -372,9 +378,7 @@ defmodule UformWeb.UformComponents do
         />
       </div>
       <p :if={@show_label} class="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-        <span class="font-display font-semibold tabular-nums text-ink">
-          {Format.duration(@minutes)}
-        </span>
+        <span class="font-display font-semibold tabular-nums text-ink">{@estimate}</span>
         <span :if={@saved > 0} class="text-ink-muted">
           <span class="sr-only">{gettext("instead of")}</span>
           <span class="tabular-nums line-through decoration-ink-faint/60">
@@ -385,10 +389,39 @@ defmodule UformWeb.UformComponents do
           {Format.discount(@discount)}{if @transfer_from,
             do: " " <> gettext("from %{skill}", skill: @transfer_from)}
         </.tag>
+        <.tag
+          :if={@experience}
+          tone="neutral"
+          title={gettext("Estimates scale with your years as a developer")}
+        >
+          {@experience}
+        </.tag>
       </p>
     </div>
     """
   end
+
+  defp estimate_label(minutes, progress) when progress > 0 do
+    gettext("%{left} left of %{total}",
+      left: Format.duration(max(minutes - progress, 0)),
+      total: Format.duration(minutes)
+    )
+  end
+
+  defp estimate_label(minutes, _progress), do: Format.duration(minutes)
+
+  # "−10% for experience", "+20% while you're new to the field", or nil.
+  defp experience_label(factor) when is_number(factor) do
+    percent = round(abs(factor - 1.0) * 100)
+
+    cond do
+      percent == 0 -> nil
+      factor < 1.0 -> gettext("−%{percent}% for experience", percent: percent)
+      true -> gettext("+%{percent}% while you're new to the field", percent: percent)
+    end
+  end
+
+  defp experience_label(_factor), do: nil
 
   defp pct(_part, 0), do: 0
   defp pct(part, whole), do: Float.round(part / whole * 100, 2)
@@ -411,6 +444,7 @@ defmodule UformWeb.UformComponents do
   attr :discount, :float, default: 0.0
   attr :transfer_from, :string, default: nil
   attr :transfer_note, :string, default: nil
+  attr :experience_factor, :float, default: 1.0
   attr :reasons, :list, default: [], doc: "plain-language reasons, e.g. \"Goal requires it\""
   attr :importance, :atom, default: :core
   attr :origin, :atom, default: :kit
@@ -471,6 +505,7 @@ defmodule UformWeb.UformComponents do
             progress={@progress}
             discount={@discount}
             transfer_from={@transfer_from}
+            experience_factor={@experience_factor}
             class="mt-3"
           />
           <p :if={@transfer_note && @state != :done} class="mt-2 text-sm text-ink-muted text-pretty">
@@ -767,7 +802,9 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   A segmented choice, for example the pace switcher. Each option is a
-  button with `aria-pressed`; clicking sends `event` with `value`.
+  button with `aria-pressed` and the id `"<id>-<value>"`; clicking sends
+  `event` with the option's value as `"option"` (a button's own `value`
+  would win over `phx-value-value`, so that name is avoided).
   """
   attr :id, :string, required: true
   attr :label, :string, required: true
@@ -790,9 +827,10 @@ defmodule UformWeb.UformComponents do
     >
       <button
         :for={opt <- @option}
+        id={"#{@id}-#{opt.value}"}
         type="button"
         phx-click={@event}
-        phx-value-value={opt.value}
+        phx-value-option={opt.value}
         aria-pressed={to_string(to_string(opt.value) == to_string(@selected))}
         class={[
           "flex min-w-0 flex-col items-center rounded-[calc(var(--radius-card)-0.25rem)] px-2 py-2 text-sm",
@@ -802,7 +840,7 @@ defmodule UformWeb.UformComponents do
         ]}
       >
         <span class="font-semibold">{render_slot(opt)}</span>
-        <span :if={opt[:detail]} class="truncate text-xs tabular-nums opacity-80">{opt.detail}</span>
+        <span :if={opt[:detail]} class="truncate text-xs tabular-nums">{opt.detail}</span>
       </button>
     </div>
     """
@@ -833,7 +871,7 @@ defmodule UformWeb.UformComponents do
         <label
           :for={day <- 1..7}
           class={[
-            "flex h-10 min-w-12 cursor-pointer items-center justify-center rounded-control border px-2 text-sm font-medium",
+            "flex h-11 min-w-12 cursor-pointer items-center justify-center rounded-control border px-2 text-sm font-medium",
             "border-line bg-surface text-ink-muted transition-colors duration-(--motion-fast)",
             "hover:border-line-strong hover:text-ink",
             "has-checked:border-primary has-checked:bg-primary has-checked:text-primary-ink",
@@ -1066,7 +1104,69 @@ defmodule UformWeb.UformComponents do
   end
 
   @doc """
-  A remove button for a chip or row, with an accessible label.
+  The empty state of a plan screen that can't show anything yet, with the
+  one action that fixes it: `:no_profile` (set up the profile), `:no_goal`
+  (pick a goal) or `:no_path` (review the goal so uform plans it). Each
+  keeps the ids the screens' tests use (`#no-profile` with
+  `#set-up-profile`, `#no-goal` with `#pick-goal`, `#no-path` with
+  `#plan-goal`). The inner block is the screen's own sentence; without one
+  a general sentence shows.
+  """
+  attr :status, :atom, required: true, values: [:no_profile, :no_goal, :no_path]
+  slot :inner_block
+
+  def setup_needed(assigns) do
+    assigns = assign(assigns, setup_copy(assigns.status))
+
+    ~H"""
+    <.empty_state id={@id} icon={@icon} title={@title}>
+      {if @inner_block != [], do: render_slot(@inner_block), else: @sentence}
+      <:actions>
+        <.button navigate={@to} id={@action_id} variant="primary">{@action}</.button>
+      </:actions>
+    </.empty_state>
+    """
+  end
+
+  defp setup_copy(:no_profile) do
+    %{
+      id: "no-profile",
+      icon: "hero-user-circle",
+      title: gettext("No profile yet"),
+      sentence: gettext("Tell uform what you know and what you want to learn."),
+      to: ~p"/profile",
+      action_id: "set-up-profile",
+      action: gettext("Set up your profile")
+    }
+  end
+
+  defp setup_copy(:no_goal) do
+    %{
+      id: "no-goal",
+      icon: "hero-flag",
+      title: gettext("No goal yet"),
+      sentence: gettext("Pick a goal and uform plans the steps."),
+      to: ~p"/profile?step=goal",
+      action_id: "pick-goal",
+      action: gettext("Pick a goal")
+    }
+  end
+
+  defp setup_copy(:no_path) do
+    %{
+      id: "no-path",
+      icon: "hero-map",
+      title: gettext("No path yet"),
+      sentence: gettext("Save your goal again and uform plans the steps."),
+      to: ~p"/profile?step=goal",
+      action_id: "plan-goal",
+      action: gettext("Review your goal")
+    }
+  end
+
+  @doc """
+  A remove button for a chip or row, with an accessible label. The icon is
+  small, but a transparent pseudo-element makes the tap target 44 px.
   """
   attr :label, :string, required: true
   attr :rest, :global, include: ~w(phx-click phx-value-key disabled)
@@ -1075,7 +1175,7 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <button
       type="button"
-      class="flex size-6 items-center justify-center rounded-full text-current opacity-60 transition-opacity hover:bg-ink/10 hover:opacity-100"
+      class="relative flex size-6 items-center justify-center rounded-full text-current opacity-60 transition-opacity after:absolute after:-inset-2.5 hover:bg-ink/10 hover:opacity-100"
       aria-label={@label}
       {@rest}
     >

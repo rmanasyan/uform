@@ -161,7 +161,13 @@ defmodule UformWeb.Layouts do
     assigns = assign(assigns, :guest?, User.guest?(assigns.user))
 
     ~H"""
-    <div class="relative" id="account-menu" phx-click-away={hide_menu()}>
+    <div
+      class="relative"
+      id="account-menu"
+      phx-click-away={hide_menu()}
+      phx-window-keydown={escape_menu()}
+      phx-key="escape"
+    >
       <button
         id="account-menu-button"
         type="button"
@@ -223,6 +229,8 @@ defmodule UformWeb.Layouts do
     """
   end
 
+  # Opening moves focus to the first item. The selector matches only once
+  # aria-expanded has flipped to "true", so closing leaves focus alone.
   defp toggle_menu do
     JS.toggle(
       to: "#account-menu-panel",
@@ -232,11 +240,20 @@ defmodule UformWeb.Layouts do
       out: {"transition ease-in-soft duration-100", "opacity-100", "opacity-0"}
     )
     |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#account-menu-button")
+    |> JS.focus_first(to: "#account-menu-button[aria-expanded=true] + #account-menu-panel")
   end
 
-  defp hide_menu do
-    JS.hide(to: "#account-menu-panel")
+  defp hide_menu(js \\ %JS{}) do
+    js
+    |> JS.hide(to: "#account-menu-panel")
     |> JS.set_attribute({"aria-expanded", "false"}, to: "#account-menu-button")
+  end
+
+  # Escape closes an open menu and returns focus to its button; when the
+  # menu is closed, the selector matches nothing and focus stays put.
+  defp escape_menu do
+    JS.focus(to: "#account-menu-button[aria-expanded=true]")
+    |> hide_menu()
   end
 
   @doc """
@@ -270,7 +287,7 @@ defmodule UformWeb.Layouts do
         phx-connected={hide("#client-error") |> JS.set_attribute({"hidden", ""})}
         hidden
       >
-        {gettext("Reconnecting. Your changes are saved once it's back.")}
+        {gettext("Reconnecting…")}
         <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
       </.flash>
 
@@ -285,7 +302,7 @@ defmodule UformWeb.Layouts do
         phx-connected={hide("#server-error") |> JS.set_attribute({"hidden", ""})}
         hidden
       >
-        {gettext("Reconnecting")}
+        {gettext("Reconnecting…")}
         <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
       </.flash>
     </div>
@@ -294,7 +311,10 @@ defmodule UformWeb.Layouts do
 
   @doc """
   Switches between the system, light and dark themes. The choice is kept in
-  localStorage and applied before paint by the script in `root.html.heex`.
+  localStorage and applied before paint by the script in `root.html.heex`,
+  which also sets `aria-pressed` on every `[data-phx-theme]` button (the
+  theme isn't known on the server, so LiveView patches leave that attribute
+  alone). Each button has a 44 px tall tap target.
   """
   attr :class, :any, default: nil
 
@@ -323,8 +343,9 @@ defmodule UformWeb.Layouts do
           ]
         }
         type="button"
-        class="relative flex size-8 items-center justify-center rounded-full text-ink-muted hover:text-ink"
+        class="relative flex size-8 items-center justify-center rounded-full text-ink-muted after:absolute after:inset-x-0 after:-inset-y-1.5 hover:text-ink"
         phx-click={JS.dispatch("phx:set-theme")}
+        phx-mounted={JS.ignore_attributes(["aria-pressed"])}
         data-phx-theme={theme}
         aria-label={label}
         title={label}

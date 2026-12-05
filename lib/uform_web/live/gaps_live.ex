@@ -17,10 +17,10 @@ defmodule UformWeb.GapsLive do
   use UformWeb, :live_view
 
   alias Uform.Paths
-  alias Uform.Planning.{Estimator, Requirement}
+  alias Uform.Planning.Requirement
   alias Uform.Profiles
   alias Uform.Profiles.CustomSkill
-  alias UformWeb.PlanText
+  alias UformWeb.{PlanText, PlanUpdates}
 
   @default_level 2
 
@@ -35,14 +35,7 @@ defmodule UformWeb.GapsLive do
         goal_keys: MapSet.new()
       )
 
-    {:ok, if(connected?(socket), do: subscribe_and_load(socket), else: socket)}
-  end
-
-  defp subscribe_and_load(socket) do
-    scope = socket.assigns.current_scope
-    :ok = Profiles.subscribe(scope)
-    :ok = Paths.subscribe(scope)
-    load(socket)
+    {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
   end
 
   ## Events
@@ -128,7 +121,7 @@ defmodule UformWeb.GapsLive do
     socket =
       assign(socket,
         names: PlanText.names(graph),
-        origins: Map.new(graph.skills, fn {key, skill} -> {key, skill.origin} end)
+        origins: PlanText.origins(graph)
       )
 
     case Paths.preview(scope, today) do
@@ -221,7 +214,7 @@ defmodule UformWeb.GapsLive do
 
     case Paths.generate(scope, today) do
       {:ok, path} ->
-        socket |> load() |> put_flash(:info, done_message(done, before, path.version))
+        socket |> load() |> put_flash(:info, PlanText.replanned(done, before, path.version))
 
       {:error, _reason} ->
         socket
@@ -236,10 +229,6 @@ defmodule UformWeb.GapsLive do
       [] -> nil
     end
   end
-
-  defp done_message(done, version, version), do: done <> "."
-  defp done_message(done, nil, _version), do: done <> ". Your path is ready."
-  defp done_message(done, _before, version), do: "#{done}. Path updated to version #{version}."
 
   defp put_error(socket, %Ecto.Changeset{data: %CustomSkill{}} = changeset) do
     socket
@@ -327,16 +316,6 @@ defmodule UformWeb.GapsLive do
   defp met_line(%Requirement{current: current, target: target}),
     do: "You're at #{Format.level_name(current)}, the goal needs #{Format.level_name(target)}."
 
-  defp skipped_line(%{discount: discount, transfer_from: from}, names)
-       when is_binary(from) and discount > 0 do
-    source = PlanText.skill_name(names, from)
-    "#{Format.discount(discount)} from #{source} leaves under #{skip_below()}."
-  end
-
-  defp skipped_line(_step, _names), do: "Under #{skip_below()} of study, so uform skips it."
-
-  defp skip_below, do: Format.duration(Estimator.skip_below_minutes())
-
   defp removed_line(%{needed_by: [_ | _] = needed_by}, names),
     do: "Treated as known. Needed for #{PlanText.join(names_of(names, needed_by))}."
 
@@ -379,23 +358,11 @@ defmodule UformWeb.GapsLive do
             <.skeleton lines={6} label="Loading your gaps" />
           </.panel>
         <% :no_profile -> %>
-          <.empty_state id="no-profile" icon="hero-user-circle" title="No profile yet">
-            Tell uform what you know and what you want to learn.
-            <:actions>
-              <.button navigate={~p"/profile"} id="set-up-profile" variant="primary">
-                Set up your profile
-              </.button>
-            </:actions>
-          </.empty_state>
+          <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
-          <.empty_state id="no-goal" icon="hero-flag" title="No goal yet">
+          <.setup_needed status={:no_goal}>
             Pick a goal and uform works out the skills it takes.
-            <:actions>
-              <.button navigate={~p"/profile?step=goal"} id="pick-goal" variant="primary">
-                Pick a goal
-              </.button>
-            </:actions>
-          </.empty_state>
+          </.setup_needed>
         <% :cycle -> %>
           <.empty_state id="plan-error" icon="hero-exclamation-triangle" title="Can't plan this goal">
             Some of its skills build on each other in a loop. Pick another goal to continue.
@@ -552,7 +519,10 @@ defmodule UformWeb.GapsLive do
         {@step.transfer_note}
       </p>
       <ul class="mt-2 space-y-0.5 text-sm text-ink-muted">
-        <li :for={reason <- PlanText.reasons(@gap.reasons, @names)} class="flex items-start gap-1.5">
+        <li
+          :for={reason <- PlanText.reasons(@gap.reasons, @names, @gap.importance)}
+          class="flex items-start gap-1.5"
+        >
           <.icon name="hero-link-mini" class="mt-0.5 size-3.5 shrink-0 text-ink-faint" />
           <span>{reason}</span>
         </li>
@@ -584,7 +554,7 @@ defmodule UformWeb.GapsLive do
             <.level_change from={step.from} to={step.to} class="mt-1" />
             <p class="mt-1 text-sm text-ink">
               <.icon name="hero-bolt-mini" class="-mt-0.5 size-4 text-sun-soft-ink" />
-              {skipped_line(step, @names)}
+              {PlanText.skipped_reason(step, @names)}
             </p>
             <p :if={step.transfer_note} class="mt-0.5 text-sm text-ink-muted text-pretty">
               {step.transfer_note}

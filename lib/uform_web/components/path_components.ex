@@ -34,7 +34,7 @@ defmodule UformWeb.PathComponents do
         progress: progress(step, assigns.remaining),
         transfer_from:
           step.transfer_from && PlanText.skill_name(assigns.names, step.transfer_from),
-        reasons: PlanText.reasons(step.reasons, assigns.names)
+        reasons: PlanText.reasons(step.reasons, assigns.names, step.importance)
       )
 
     ~H"""
@@ -50,6 +50,7 @@ defmodule UformWeb.PathComponents do
       discount={@step.discount}
       transfer_from={@transfer_from}
       transfer_note={@step.transfer_note}
+      experience_factor={@step.experience_factor}
       reasons={@reasons}
       importance={@step.importance}
       origin={@origin}
