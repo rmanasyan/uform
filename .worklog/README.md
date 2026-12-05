@@ -78,6 +78,18 @@ git log --oneline -- .worklog/README.md
 - **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5
 
+### D5. Estimate time from level bands, transfer and real weekly availability
+
+- **When:** day 2
+- **Area:** domain model
+- **Context:** a path must show its duration and fit a time budget. The signature features need savings from known skills that can be explained, and planning in short sessions.
+- **Options considered:** fixed hours per skill; LLM-estimated hours; deterministic bands × complexity × transfer × experience, scheduled into sessions.
+- **Choice:** bands of 2, 8, 20 and 40 h, a complexity factor, the best affinity discount capped at 60%, and an experience factor. Steps under 30 minutes are skipped with the reason shown. Sessions of 20 minutes by default fall on chosen days, with Sprint, Steady and Gentle paces.
+- **Why:** every number can be explained on screen and tested, and the LLM may only explain or nudge within ±30%. Trade-off: the estimates are coarse.
+- **Agent's role:** the agent proposed the model and the constants. I chose the signature features (skip what you know, fits your real life) that it serves.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.
