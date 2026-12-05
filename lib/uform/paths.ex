@@ -384,9 +384,11 @@ defmodule Uform.Paths do
          %LearningPath{} = path <- active_path(scope) || {:error, :no_path} do
       logged = logged_minutes(path)
 
-      scheduled =
+      pending =
         for %PathStep{status: :pending} = ps <- path.steps,
-            do: PathStep.to_step(ps, logged_for(logged, ps.skill_key))
+            do: {ps.id, PathStep.to_step(ps, logged_for(logged, ps.skill_key))}
+
+      scheduled = Enum.map(pending, &elem(&1, 1))
 
       availability = %Planning.Availability{
         weekly_minutes: profile.weekly_minutes,
@@ -405,7 +407,8 @@ defmodule Uform.Paths do
          remaining_minutes: Step.pending_minutes(scheduled),
          paces: Scheduler.compare_paces(scheduled, availability, today),
          selected: profile.pace,
-         missed_this_week: missed_this_week(path, today)
+         missed_this_week: missed_this_week(path, today),
+         step_remaining: Map.new(pending, fn {id, step} -> {id, step.minutes} end)
        }}
     end
   end

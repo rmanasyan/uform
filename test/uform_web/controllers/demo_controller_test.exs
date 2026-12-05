@@ -8,12 +8,21 @@ defmodule UformWeb.DemoControllerTest do
 
   test "POST /demo logs in a seeded guest", %{conn: conn} do
     conn = post(conn, ~p"/demo")
-    assert redirected_to(conn) == ~p"/"
+    assert redirected_to(conn) == ~p"/today"
 
     token = get_session(conn, :user_token)
     assert token
     {user, _} = Accounts.get_user_by_session_token(token)
     assert User.guest?(user)
+    assert %{steps: [_ | _]} = Paths.active_path(Scope.for_user(user))
+  end
+
+  test "POST /demo seeds from the browser's local date", %{conn: conn} do
+    today = Date.to_iso8601(Date.utc_today())
+    conn = post(conn, ~p"/demo", %{"today" => today})
+    assert redirected_to(conn) == ~p"/today"
+
+    {user, _} = Accounts.get_user_by_session_token(get_session(conn, :user_token))
     assert %{steps: [_ | _]} = Paths.active_path(Scope.for_user(user))
   end
 

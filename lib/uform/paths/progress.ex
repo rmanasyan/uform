@@ -4,7 +4,8 @@ defmodule Uform.Paths.Progress do
   pending by position), counts, `remaining_minutes`, schedules at every pace
   computed from the remaining work and `today`, the `selected` pace (the
   profile's own, so `paces[selected]` is the headline schedule), and the
-  number of `missed_this_week` days (ISO week of `today`).
+  number of `missed_this_week` days (ISO week of `today`). `step_remaining`
+  maps each pending step id to its remaining minutes (estimate minus logged).
   """
 
   alias Uform.Paths.{LearningPath, PathStep}
@@ -18,7 +19,8 @@ defmodule Uform.Paths.Progress do
     :remaining_minutes,
     :paces,
     :selected,
-    :missed_this_week
+    :missed_this_week,
+    :step_remaining
   ]
   defstruct @enforce_keys
 
@@ -30,6 +32,7 @@ defmodule Uform.Paths.Progress do
           remaining_minutes: non_neg_integer(),
           paces: Scheduler.paces(),
           selected: Availability.pace(),
-          missed_this_week: non_neg_integer()
+          missed_this_week: non_neg_integer(),
+          step_remaining: %{Ecto.UUID.t() => non_neg_integer()}
         }
 end

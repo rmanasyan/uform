@@ -327,6 +327,20 @@ defmodule Uform.Profiles do
     end
   end
 
+  @doc """
+  The outcome of planning from the profile's own levels as of `today`, for
+  showing a plan before it is saved. Equivalent to `planning_input/2` piped
+  into `Uform.Planning.build/1`; nothing is stored.
+  """
+  @spec preview_plan(Scope.t(), Date.t()) ::
+          {:ok, Planning.Outcome.t()}
+          | {:error, :no_profile | :no_goal | {:cycle, [String.t()]}}
+  def preview_plan(%Scope{} = scope, %Date{} = today) do
+    with {:ok, input} <- planning_input(scope, today) do
+      Planning.build(input)
+    end
+  end
+
   defp build_input(scope, profile, today) do
     {excluded, included} = Enum.split_with(profile.active_goal.goal_skills, & &1.excluded)
 

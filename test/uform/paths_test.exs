@@ -258,6 +258,21 @@ defmodule Uform.PathsTest do
       assert p2.next_step.id == Enum.at(pending(path), 1).id
     end
 
+    test "step_remaining maps each pending step to its remaining minutes" do
+      {scope, path} = planned_scope()
+      step = hd(pending(path))
+      {:ok, _} = Paths.log_session(scope, step.id, 30, @today)
+
+      {:ok, progress} = Paths.progress(scope, @today)
+
+      assert progress.step_remaining[step.id] == max(step.est_minutes - 30, 0)
+
+      assert Map.keys(progress.step_remaining) |> Enum.sort() ==
+               path |> pending() |> Enum.map(& &1.id) |> Enum.sort()
+
+      assert progress.remaining_minutes == progress.step_remaining |> Map.values() |> Enum.sum()
+    end
+
     test "partial progress survives a replan" do
       {scope, v1} = planned_scope()
       target = Enum.find(pending(v1), &(&1.est_minutes > 40))

@@ -59,7 +59,7 @@ defmodule UformWeb.Router do
     pipe_through [:browser, :require_authenticated_user]
 
     live_session :require_authenticated_user,
-      on_mount: [{UformWeb.UserAuth, :require_authenticated}] do
+      on_mount: [{UformWeb.UserAuth, :require_authenticated}, UformWeb.LocalDate] do
       live "/today", ShellLive, :today
       live "/path", ShellLive, :path
       live "/gaps", ShellLive, :gaps

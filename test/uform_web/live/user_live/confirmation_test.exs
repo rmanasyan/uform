@@ -64,7 +64,7 @@ defmodule UformWeb.UserLive.ConfirmationTest do
       assert Accounts.get_user!(user.id).confirmed_at
       # we are logged in now
       assert get_session(conn, :user_token)
-      assert redirected_to(conn) == ~p"/"
+      assert redirected_to(conn) == ~p"/today"
 
       # log out, new conn
       conn = build_conn()
