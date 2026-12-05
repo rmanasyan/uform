@@ -4,7 +4,7 @@
     key: "functional-programming",
     name: "Functional Programming",
     category: nil,
-    complexity: 1.1
+    complexity: 0.5
   },
   %{key: "elixir", name: "Elixir", category: nil, complexity: 1.1},
   %{key: "phoenix", name: "Phoenix", category: "elixir", complexity: 1.0},

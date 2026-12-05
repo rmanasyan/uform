@@ -7,6 +7,8 @@
    "Test structure, assertions, setup blocks and the red-green workflow carry over."},
   {"javascript", "functional-programming", 0.35,
    "Higher-order functions, map and reduce, and immutable data habits carry over."},
+  {"reactjs", "functional-programming", 0.5,
+   "React's pure components, hooks and immutable state updates are functional programming in practice."},
   {"nextjs", "phoenix", 0.3,
    "Routing, server rendering, layouts and the request-to-page mental model carry over."},
   {"sql", "ecto", 0.3,

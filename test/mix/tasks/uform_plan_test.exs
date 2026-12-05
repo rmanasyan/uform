@@ -22,6 +22,24 @@ defmodule Mix.Tasks.Uform.PlanTest do
     assert out =~ ~r/fits deadline|over by \d+ days/
   end
 
+  test "React experience lets Alex skip functional programming basics" do
+    alias Uform.Demo.Personas
+    alias Uform.Planning.{GapAnalysis, Planner}
+    alias Uform.Skills.{Catalog, Graph}
+
+    alex = Personas.alex()
+    catalog = Catalog.dev()
+    graph = Graph.new(catalog)
+    {:ok, template} = Catalog.goal_template(catalog, alex.goal_template)
+    analysis = GapAnalysis.analyze(graph, alex.levels, template.targets, MapSet.new())
+    {:ok, plan} = Planner.plan(analysis, graph, alex.levels, alex.experience_years)
+
+    assert %{transfer_from: "reactjs"} =
+             Enum.find(plan.skipped, &(&1.key == "functional-programming"))
+
+    refute Enum.any?(plan.steps, &(&1.key == "functional-programming"))
+  end
+
   test "no step comes before its prerequisites" do
     out = run(["--from", "2026-12-07"])
 
