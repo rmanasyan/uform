@@ -35,7 +35,7 @@ uform is an instrument kept by a careful person. The ground is neutral, so the t
   - The deepest step, `bg-sunk`, holds inputs, tracks, a changed row and code.
   - No shadow under a panel, and no gradient, texture or glow. Only floating things (sheets, menus, toasts) take `shadow-float`.
 - **The signature: the transfer reading** (`estimate_bar/1` and the step rows).
-  - The struck baseline sits beside the real estimate in the mono. The skill that saved the time is named in amber ("from React.js"). The saved part of the bar is hatched in cool (`.hatch-saved`).
+  - The struck baseline sits beside the real estimate in the mono. The skill that saved the time is named in amber ("from React.js"). The part of the bar that transfer saves is hatched in cool (`.hatch-saved`); what years of experience take off stays plain track, and the experience factor is stated once per list, never on every row.
   - Use it wherever a duration is explained. Don't invent other decorative graphics.
 - **Motion:**
   - Motion answers an action: a value changes when its source does, over `duration-(--motion-base)` on `ease-out-soft`.
@@ -184,14 +184,15 @@ From `uform_components.ex` and `path_components.ex`:
 |---|---|
 | `panel` | A block of content. `tone="today"` marks the one thing to do now (amber); `tone="sunk"` for secondary content. |
 | `tag` | Small status labels: `neutral`, `primary`, `sun`, `warn`, `danger`, `ai`, and (new) `ok` (done, fits) and `cool` (a reading). |
-| `reading` | Any measured value in running text or a column: a duration (`minutes`, as `Format.duration` writes it, or `fixed` for one decimal on every hour) or other `text` (a date, "3 of 9"), in the mono with the point closed and body-face spaces. |
+| `reading` | Any measured value in running text or a column: a duration (`minutes`, as `Format.duration` writes it, or `fixed` for one decimal on every hour) or other `text` (a date, "3 of 9"), in the mono with the point closed and body-face spaces. Screen readers read one plain copy (`sr-only`) and skip the styled runs (`aria-hidden`); a sentence that gives itself one plain copy passes `sr={false}` to the readings inside it. |
+| `experience_note` | What years of experience do to every estimate ("−10% for experience"), said once for a list. |
 | `stat` | A figure (in the mono) and its label (remaining hours, finish date). |
 | `field` | A fieldset around a custom control (level picker, day picker). |
 | `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). |
-| `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "added" (to the kit graph). |
+| `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "Added" (to the kit graph), `:user` "Custom". |
 | `estimate_bar` | Any explained duration: the signature (see Direction). |
-| `step_card`, `path_step` | A path step as a row of the record: from `sm` its hours sit in a right-hand column (the reading, what it's left of, the struck baseline, a small bar), so a list reads as a ledger. `:current` (bright-amber marker; as a row, the caller tints it `bg-sun-soft`), `:pending`, `:done` (ok check; reading kept, no bar, note or reasons), `:skipped` (no level change, reading or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason/2`, and keeps its transfer note), with an `actions` slot. `frame={false}` draws it as a row inside a surface that already frames it; `lead` is a screen's one lead step (Today), its hours at display size. |
-| `progress_bar`, `budget_meter` | Steps done; the finish date against the deadline (fits / over by N days). |
+| `step_card`, `path_step` | A path step as a row of the record: from `sm` its hours sit in a right-hand column (the reading, what it's left of, the struck baseline, a small bar), so a list reads as a ledger. `:current` (bright-amber marker; as a row, the caller tints it `bg-sun-soft`), `:pending`, `:done` (ok check; reading kept, no bar, note or reasons), `:skipped` (no level change, reading or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason/2`, and keeps its transfer note), with an `actions` slot. `frame={false}` draws it as a row inside a surface that already frames it; `lead` is a screen's one lead step (Today), its hours at display size; `fold` keeps a long list a ledger: the note and reasons behind a "Why this step" disclosure (a button with `aria-expanded`) and the actions under the hours column. |
+| `progress_bar`, `budget_meter` | Steps done; the finish date against the deadline (fits / over by N days). Over, the deadline is labelled under its tick and the right end with the finish date. The meter's tags stay lower case ("over by 8 days", "fits, …", "no deadline"): tests pin them. |
 | `segmented` | The pace switcher (Sprint / Steady / Gentle with finish dates); on phones the options stack as rows so a full date fits. |
 | `timeline` | Versions or steps in order: a trail on one 1px spine. |
 | `diff_list` | A replan diff (the stored path `diff` map): added rows in ok, removed rows in danger. |

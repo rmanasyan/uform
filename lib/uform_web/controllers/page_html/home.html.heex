@@ -239,10 +239,17 @@
           </li>
         </ol>
         <div class="mt-6 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-line pt-4 text-sm text-ink-muted">
+          <%!-- one plain copy for screen readers; the readings inside are shown only --%>
           <p>
-            <span class="font-mono tabular-nums text-ink">{@page.week.sessions}</span>
-            sessions of <.reading minutes={@page.week.session_minutes} fixed class="text-ink" />
-            a day
+            <span class="sr-only select-none">
+              {@page.week.sessions} sessions of {Format.duration(@page.week.session_minutes)} a day
+            </span>
+            <span aria-hidden="true">
+              <span class="font-mono tabular-nums text-ink">{@page.week.sessions}</span>
+              sessions of
+              <.reading minutes={@page.week.session_minutes} fixed sr={false} class="text-ink" />
+              a day
+            </span>
           </p>
           <p>
             Finish

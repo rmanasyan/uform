@@ -67,6 +67,15 @@ new MutationObserver(records => {
   }
 }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ["class"]})
 
+// The server moves focus when an action replaces the control that had it
+// (Mark done, Skip, Undo, skipping a step on the path):
+// push_event(socket, "focus", %{to: selector}). LiveView dispatches it once
+// the page is patched, so the target exists.
+window.addEventListener("phx:focus", ({detail}) => {
+  const target = detail && document.querySelector(detail.to)
+  if (target) target.focus()
+})
+
 // connect if there are any LiveViews on the page
 liveSocket.connect()
 

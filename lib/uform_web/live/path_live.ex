@@ -12,6 +12,11 @@ defmodule UformWeb.PathLive do
   and replans once with `Uform.Paths.generate/2`. Skipping a step, and
   restoring one the learner skipped, record progress on the active version.
   PubSub messages only re-read.
+
+  Skipping moves a row into the Skipped group, so focus moves to the next
+  row's Skip (or, after the last one, to the skipped step's Restore), and
+  restoring moves it to the restored row's Skip: the `"focus"` event, which
+  `app.js` handles once the page is patched.
   """
   use UformWeb, :live_view
 
@@ -65,8 +70,16 @@ defmodule UformWeb.PathLive do
 
   def handle_event("skip_step", %{"id" => id}, socket) when is_binary(id) do
     case Paths.skip_step(socket.assigns.current_scope, id) do
-      {:ok, step} -> {:noreply, socket |> load() |> put_flash(:info, "Skipped #{step.name}.")}
-      {:error, :not_found} -> {:noreply, put_flash(socket, :error, "That step can't be skipped.")}
+      {:ok, step} ->
+        socket = load(socket)
+
+        {:noreply,
+         socket
+         |> put_flash(:info, "Skipped #{step.name}. Restore it under Skipped.")
+         |> push_event("focus", %{to: after_skip(socket.assigns, step)})}
+
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "That step can't be skipped.")}
     end
   end
 
@@ -77,7 +90,11 @@ defmodule UformWeb.PathLive do
   def handle_event("restore_step", %{"id" => id}, socket) when is_binary(id) do
     case Paths.reopen_step(socket.assigns.current_scope, id) do
       {:ok, step} ->
-        {:noreply, socket |> load() |> put_flash(:info, "Restored #{step.name}.")}
+        {:noreply,
+         socket
+         |> load()
+         |> put_flash(:info, "Restored #{step.name}.")
+         |> push_event("focus", %{to: "#skip-#{step.id}"})}
 
       {:error, :not_found} ->
         {:noreply, put_flash(socket, :error, "That step can't be restored.")}
@@ -184,6 +201,26 @@ defmodule UformWeb.PathLive do
     |> Enum.uniq()
   end
 
+  # Where focus goes once `step` is skipped: the next pending row's Skip, or
+  # the skipped step's own Restore when it was the last.
+  defp after_skip(%{status: :ready, planned: planned}, step) do
+    case Enum.find(planned, &(&1.status == :pending and &1.position > step.position)) do
+      nil -> "#restore-#{step.id}"
+      next -> "#skip-#{next.id}"
+    end
+  end
+
+  defp after_skip(_assigns, step), do: "#restore-#{step.id}"
+
+  # The experience line, said once for the list: years of experience scale
+  # every estimate by the same factor.
+  defp experience_factor(planned) do
+    case planned do
+      [%PathStep{experience_factor: factor} | _] when factor != 1.0 -> factor
+      _none -> nil
+    end
+  end
+
   defp next_step_id(%Progress{next_step: nil}), do: nil
   defp next_step_id(%Progress{next_step: step}), do: step.id
 
@@ -191,6 +228,10 @@ defmodule UformWeb.PathLive do
 
   defp steps_word(1), do: "step"
   defp steps_word(_count), do: "steps"
+
+  # "11 steps, 118.5 h, version 1": the summary's plain copy for assistive tech.
+  defp summary(%Progress{step_count: count, remaining_minutes: minutes, path: path}),
+    do: "#{count} #{steps_word(count)}, #{Format.duration(minutes)}, version #{path.version}"
 
   defp pace_detail({:ok, %Schedule{finish_on: finish_on}}, today),
     do: Format.date(finish_on, today)
@@ -219,7 +260,13 @@ defmodule UformWeb.PathLive do
       <.header>
         {if @status == :ready, do: @goal_title, else: "Your path"}
         <:subtitle :if={@status == :ready}>
-          <span id="path-summary" phx-no-format><.reading text={to_string(@progress.step_count)} /> {steps_word(@progress.step_count)}, <.reading minutes={@progress.remaining_minutes} />, version <.reading text={to_string(@progress.path.version)} /></span>
+          <span id="path-summary"><span class="sr-only select-none">{summary(@progress)}</span><span
+            aria-hidden="true"
+            phx-no-format
+          ><.reading text={to_string(@progress.step_count)} sr={false} /> {steps_word(@progress.step_count)}, <.reading minutes={@progress.remaining_minutes} sr={false} />, version <.reading text={to_string(@progress.path.version)} sr={false} /></span></span>
+        </:subtitle>
+        <:subtitle :if={@status == :loading}>
+          <span class="skeleton inline-block h-4 w-48 align-middle" aria-hidden="true" />
         </:subtitle>
       </.header>
 
@@ -337,7 +384,11 @@ defmodule UformWeb.PathLive do
   attr :origins, :map, required: true
 
   defp steps(assigns) do
-    assigns = assign(assigns, :next_step_id, next_step_id(assigns.progress))
+    assigns =
+      assign(assigns,
+        next_step_id: next_step_id(assigns.progress),
+        experience: experience_factor(assigns.planned)
+      )
 
     ~H"""
     <section aria-labelledby="steps-title">
@@ -350,6 +401,9 @@ defmodule UformWeb.PathLive do
           /> done
         </p>
       </div>
+      <p :if={@experience} id="steps-experience" class="mt-0.5 text-sm text-ink-muted">
+        Estimates include <.experience_note factor={@experience} />.
+      </p>
       <.panel class="mt-3 overflow-hidden">
         <ol id="steps" class="divide-y divide-line">
           <li :for={{step, number} <- Enum.with_index(@planned, 1)}>
@@ -361,9 +415,10 @@ defmodule UformWeb.PathLive do
               remaining={@progress.step_remaining[step.id]}
               position={number}
               origin={@origins[step.skill_key]}
+              fold={step_state(step, @next_step_id) != :current}
               frame={false}
               class={[
-                "px-4 py-4 sm:px-5",
+                "px-4 py-3.5 sm:px-5",
                 step_state(step, @next_step_id) == :current && "bg-sun-soft"
               ]}
             >
@@ -374,9 +429,10 @@ defmodule UformWeb.PathLive do
                   size="sm"
                   phx-click="skip_step"
                   phx-value-id={step.id}
-                  class="-ml-4 sm:-ml-3"
+                  aria-label={"Skip, I know it: #{step.name}"}
+                  class="-mr-4 sm:-mr-3"
                 >
-                  Skip, I know it<span class="sr-only">: {step.name}</span>
+                  Skip, I know it
                 </.button>
               </:actions>
             </.path_step>
@@ -419,8 +475,9 @@ defmodule UformWeb.PathLive do
                   size="sm"
                   phx-click="restore_step"
                   phx-value-id={step.id}
+                  aria-label={"Restore: #{step.name}"}
                 >
-                  Restore<span class="sr-only">: {step.name}</span>
+                  Restore
                 </.button>
               </:actions>
             </.path_step>

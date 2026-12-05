@@ -11,6 +11,13 @@ defmodule UformWeb.TodayLive do
   (`Uform.Paths.reopen_step/2`). None of them changes the plan's inputs
   (schedules are derived on read), so nothing is replanned. PubSub messages
   only re-read.
+
+  The notice appears under the control that caused it, so nothing above it
+  moves. Mark done, Skip and Undo replace the step the buttons belong to,
+  so the server moves focus to what comes next (the `"focus"` event, which
+  `app.js` handles once the page is patched): Undo after Mark done or Skip,
+  Mark done after Undo. Once yesterday is marked missed, "I missed
+  yesterday" reads as disabled for the rest of the visit.
   """
   use UformWeb, :live_view
 
@@ -24,7 +31,15 @@ defmodule UformWeb.TodayLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    socket = assign(socket, page_title: "Today", status: :loading, progress: nil, notice: nil)
+    socket =
+      assign(socket,
+        page_title: "Today",
+        status: :loading,
+        progress: nil,
+        notice: nil,
+        missed_marked: false
+      )
+
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
   end
 
@@ -35,8 +50,11 @@ defmodule UformWeb.TodayLive do
     before = socket.assigns.progress
 
     case Paths.complete_step(socket.assigns.current_scope, id) do
-      {:ok, step} -> {:noreply, moved_on(socket, step, "Marked #{step.name} done.", before)}
-      {:error, :not_found} -> {:noreply, refuse(socket, "That step can't be marked done.")}
+      {:ok, step} ->
+        {:noreply, moved_on(socket, step, :success, "Marked #{step.name} done.", before)}
+
+      {:error, :not_found} ->
+        {:noreply, refuse(socket, "That step can't be marked done.")}
     end
   end
 
@@ -44,7 +62,7 @@ defmodule UformWeb.TodayLive do
     before = socket.assigns.progress
 
     case Paths.skip_step(socket.assigns.current_scope, id) do
-      {:ok, step} -> {:noreply, moved_on(socket, step, "Skipped #{step.name}.", before)}
+      {:ok, step} -> {:noreply, moved_on(socket, step, :info, "Skipped #{step.name}.", before)}
       {:error, :not_found} -> {:noreply, refuse(socket, "That step can't be skipped.")}
     end
   end
@@ -72,6 +90,10 @@ defmodule UformWeb.TodayLive do
       {:error, _changeset} -> {:noreply, refuse(socket, "Couldn't log that session. Try again.")}
     end
   end
+
+  # Yesterday is already marked: the button reads as disabled and does nothing.
+  def handle_event("missed", _params, %{assigns: %{missed_marked: true}} = socket),
+    do: {:noreply, socket}
 
   def handle_event("missed", _params, socket) do
     %{current_scope: scope, today: today} = socket.assigns
@@ -125,24 +147,35 @@ defmodule UformWeb.TodayLive do
   defp refuse(socket, message), do: socket |> assign(notice: nil) |> put_flash(:error, message)
 
   # After done or skip: what comes next and where the finish date went, with
-  # an Undo for `step`.
-  defp moved_on(socket, step, done, before) do
-    socket = load(socket)
-
-    put_success(
-      socket,
+  # an Undo for `step`, which takes the focus the replaced step's buttons had.
+  defp moved_on(socket, step, kind, done, before) do
+    socket
+    |> load()
+    |> put_notice(
+      kind,
       fn %Progress{} = progress, today ->
         sentences([done, next_sentence(progress), finish_sentence(before, progress, today)])
       end,
       step.id
     )
+    |> focus_on(:notice, "#undo")
   end
 
   defp undone(socket, step) do
     socket
     |> load()
     |> assign(notice: notice(:info, "Undone. #{step.name} is back on your path."))
+    |> focus_on(:ready, "#mark-done")
   end
+
+  # Moves focus once the page is patched, if the target is on it.
+  defp focus_on(%{assigns: %{notice: %{undo: id}}} = socket, :notice, to) when is_binary(id),
+    do: push_event(socket, "focus", %{to: to})
+
+  defp focus_on(%{assigns: %{status: :ready}} = socket, :ready, to),
+    do: push_event(socket, "focus", %{to: to})
+
+  defp focus_on(socket, _when, _to), do: socket
 
   # `before` is the progress the learner acted on, so it holds the step.
   defp logged(socket, session, %Progress{} = before) do
@@ -154,8 +187,9 @@ defmodule UformWeb.TodayLive do
     socket = load(socket)
 
     # logging only adds time, so it has no Undo
-    put_success(
+    put_notice(
       socket,
+      :success,
       fn %Progress{} = progress, today ->
         left = left_sentence(progress.step_remaining[session.step_id])
         sentences([done, left, finish_sentence(before, progress, today)])
@@ -174,27 +208,33 @@ defmodule UformWeb.TodayLive do
         text =
           sentences(["Marked yesterday as missed.", restart_sentence(schedule, deadline, today)])
 
-        assign(socket, notice: notice(kind, text))
+        assign(socket, notice: notice(kind, text, nil, :missed), missed_marked: true)
 
       _no_path ->
-        assign(socket, notice: notice(:info, "Marked yesterday as missed."))
+        assign(socket,
+          notice: notice(:info, "Marked yesterday as missed.", nil, :missed),
+          missed_marked: true
+        )
     end
   end
 
-  # A success notice built from the re-read progress (none if it vanished).
-  defp put_success(socket, text, undo)
+  # A notice built from the re-read progress (none if it vanished).
+  defp put_notice(socket, kind, text, undo)
 
-  defp put_success(
+  defp put_notice(
          %{assigns: %{progress: %Progress{} = progress, today: today}} = socket,
+         kind,
          text,
          undo
        ),
-       do: assign(socket, notice: notice(:success, text.(progress, today), undo))
+       do: assign(socket, notice: notice(kind, text.(progress, today), undo))
 
-  defp put_success(socket, _text, _undo), do: assign(socket, notice: nil)
+  defp put_notice(socket, _kind, _text, _undo), do: assign(socket, notice: nil)
 
-  # `undo` is the id of the step the notice's Undo reopens, if any.
-  defp notice(kind, text, undo \\ nil), do: %{kind: kind, text: text, undo: undo}
+  # `undo` is the id of the step the notice's Undo reopens, if any; `at` is
+  # where it shows: under the step's actions, or under "I missed yesterday".
+  defp notice(kind, text, undo \\ nil, at \\ :step),
+    do: %{kind: kind, text: text, undo: undo, at: at}
 
   ## Derivations
 
@@ -249,15 +289,20 @@ defmodule UformWeb.TodayLive do
     "The plan starts again from today: finishing #{Format.date(finish_on, today)}#{budget}."
   end
 
-  # "Steady pace, over by 8 days", "Steady pace, on track for Thu 8 Jul".
+  # "Steady pace, over by 8 days", "Steady pace, 41 days to spare". The
+  # finish date itself is in the budget meter, so the line doesn't repeat it.
   defp status_line(%Progress{selected: pace}, schedule, deadline, today),
     do: "#{Format.pace(pace)} pace, #{budget_status(schedule, deadline, today)}"
 
   defp budget_status(nil, _deadline, _today), do: "no study time"
   defp budget_status(%Schedule{fits_deadline: nil}, _deadline, _today), do: "no deadline"
 
-  defp budget_status(%Schedule{fits_deadline: true, finish_on: finish_on}, _deadline, today),
-    do: "on track for #{Format.date(finish_on, today)}"
+  defp budget_status(%Schedule{fits_deadline: true, finish_on: finish_on}, deadline, _today) do
+    case Date.diff(deadline, finish_on) do
+      0 -> "finishing on your deadline"
+      spare -> "#{Format.days(spare)} to spare"
+    end
+  end
 
   defp budget_status(%Schedule{fits_deadline: false} = schedule, deadline, _today),
     do: "over by #{Format.days(over_days(schedule, deadline))}"
@@ -275,8 +320,8 @@ defmodule UformWeb.TodayLive do
     end
   end
 
-  defp missed_line(1), do: "1 missed day this week. The plan has already moved."
-  defp missed_line(n), do: "#{n} missed days this week. The plan has already moved."
+  defp missed_line(1), do: "1 missed day this week. The plan was rescheduled from today."
+  defp missed_line(n), do: "#{n} missed days this week. The plan was rescheduled from today."
 
   ## Rendering
 
@@ -289,6 +334,10 @@ defmodule UformWeb.TodayLive do
         {if @status == :loading, do: "Today", else: Format.long_date(@today)}
         <:subtitle :if={@status == :ready}>
           <span id="today-status">{status_line(@progress, @schedule, @deadline, @today)}</span>
+        </:subtitle>
+        <%!-- the status line's place while the socket connects, so nothing jumps --%>
+        <:subtitle :if={@status == :loading}>
+          <span class="skeleton inline-block h-4 w-56 max-w-full align-middle" aria-hidden="true" />
         </:subtitle>
       </.header>
 
@@ -323,6 +372,7 @@ defmodule UformWeb.TodayLive do
             origins={@origins}
             today={@today}
             notice={@notice}
+            missed_marked={@missed_marked}
           />
           <.standing
             progress={@progress}
@@ -337,8 +387,9 @@ defmodule UformWeb.TodayLive do
   end
 
   # The one lead panel: when to study, the step to study (its hours left as
-  # the reading) with its actions, what the last action did, and a missed day.
-  # The notice comes after the actions, so it never pushes them away.
+  # the reading) with its actions, and a missed day. Each notice comes after
+  # the control that caused it (the step's actions, or "I missed yesterday"),
+  # so it never pushes that control away.
   attr :progress, Progress, required: true
   attr :schedule, Schedule, default: nil
   attr :session_minutes, :integer, required: true
@@ -346,6 +397,7 @@ defmodule UformWeb.TodayLive do
   attr :origins, :map, required: true
   attr :today, Date, required: true
   attr :notice, :map, default: nil
+  attr :missed_marked, :boolean, default: false
 
   defp session(assigns) do
     assigns = assign(assigns, :step, assigns.progress.next_step)
@@ -397,8 +449,14 @@ defmodule UformWeb.TodayLive do
           </.button>
         </:actions>
       </.path_step>
-      <.notice_toast :if={@notice} notice={@notice} inset class="sm:px-6" />
-      <div class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-1.5 sm:px-6">
+      <.notice_toast :if={@notice && @notice.at == :step} notice={@notice} inset class="sm:px-6" />
+      <%!-- on phones the button comes first, so the line appearing below it
+           moves nothing; once yesterday is marked it reads as disabled but
+           keeps focus (aria-disabled, not disabled) --%>
+      <div
+        id="missed"
+        class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-1.5 sm:px-6"
+      >
         <p :if={@progress.missed_this_week > 0} id="missed-week" class="py-1.5 text-sm text-ink-muted">
           {missed_line(@progress.missed_this_week)}
         </p>
@@ -407,11 +465,21 @@ defmodule UformWeb.TodayLive do
           variant="ghost"
           size="sm"
           phx-click="missed"
-          class="-ml-4 sm:-mr-3 sm:ml-auto"
+          aria-disabled={@missed_marked && "true"}
+          class={[
+            "-ml-4 max-sm:order-first sm:-mr-3 sm:ml-auto",
+            "aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:hover:bg-transparent!"
+          ]}
         >
           I missed yesterday
         </.button>
       </div>
+      <.notice_toast
+        :if={@notice && @notice.at == :missed}
+        notice={@notice}
+        inset
+        class="sm:px-6"
+      />
     </.panel>
     """
   end
@@ -497,14 +565,15 @@ defmodule UformWeb.TodayLive do
   # The shared text link, with a 44 px target on phones.
   defp link_class, do: "link inline-flex items-center text-sm font-medium max-sm:min-h-11"
 
-  # The session panel's shape while the socket connects.
+  # The loaded layout's shape while the socket connects: the session panel
+  # with its missed-day zone, then "Your path".
   defp session_skeleton(assigns) do
     ~H"""
     <div id="today-loading" role="status" aria-label="Loading today's session" aria-busy="true">
       <div class="rounded-card border border-line bg-surface">
-        <div class="space-y-2.5 px-4 py-4 sm:px-6 sm:pt-5">
+        <div class="px-4 py-4 sm:px-6 sm:pt-5">
           <div class="skeleton h-5 w-52 max-w-full" />
-          <div class="skeleton h-3.5 w-72 max-w-full" />
+          <div class="skeleton mt-2.5 h-3.5 w-72 max-w-full" />
         </div>
         <div class="flex gap-3 border-t border-line px-4 py-5 sm:gap-6 sm:px-6">
           <div class="skeleton size-7 shrink-0" />
@@ -513,13 +582,29 @@ defmodule UformWeb.TodayLive do
             <div class="skeleton mt-2.5 h-3.5 w-28" />
             <div class="skeleton mt-4 h-9 w-24 sm:hidden" />
             <div class="skeleton mt-5 h-2 w-full" />
+            <div class="skeleton mt-3 h-3.5 w-48 max-w-full" />
+            <div class="skeleton mt-3 h-3.5 w-full" />
             <div class="mt-6 flex gap-2">
-              <div class="skeleton h-10 w-28" />
-              <div class="skeleton h-10 w-28" />
+              <div class="skeleton h-10 w-28 max-sm:h-11 max-sm:flex-1" />
+              <div class="skeleton h-10 w-28 max-sm:h-11 max-sm:flex-1" />
             </div>
           </div>
           <div class="skeleton hidden h-9 w-24 sm:block" />
         </div>
+        <div class="flex items-center justify-between gap-4 border-t border-line px-4 py-3.5 sm:px-6">
+          <div class="skeleton h-3.5 w-64 max-w-full" />
+          <div class="skeleton hidden h-3.5 w-28 sm:block" />
+        </div>
+      </div>
+      <div class="mt-10 flex items-center justify-between gap-4">
+        <div class="skeleton h-5 w-24" />
+        <div class="skeleton h-3.5 w-32" />
+      </div>
+      <div class="skeleton mt-4 h-5 w-72 max-w-full" />
+      <div class="skeleton mt-4 h-2 w-full" />
+      <div class="mt-6 divide-y divide-line border-y border-line">
+        <div class="py-4"><div class="skeleton h-3.5 w-56 max-w-full" /></div>
+        <div class="py-4"><div class="skeleton h-3.5 w-full" /></div>
       </div>
     </div>
     """

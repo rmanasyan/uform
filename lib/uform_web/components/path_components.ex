@@ -17,8 +17,8 @@ defmodule UformWeb.PathComponents do
   planner's threshold). `names` maps skill keys to names (see
   `UformWeb.PlanText.names/1`); `position` overrides the stored one, for a
   list numbered without skipped steps. `frame={false}` draws it as a row
-  inside a surface that already frames it, and `lead` as a screen's one
-  lead step (see `step_card/1`).
+  inside a surface that already frames it, `lead` as a screen's one lead
+  step and `fold` as a scannable row of a long list (see `step_card/1`).
   """
   attr :id, :string, required: true
   attr :step, PathStep, required: true
@@ -28,6 +28,7 @@ defmodule UformWeb.PathComponents do
   attr :position, :integer, default: nil
   attr :origin, :atom, default: :kit, doc: "where the skill comes from (`:kit`, `:added`, ...)"
   attr :lead, :boolean, default: false
+  attr :fold, :boolean, default: false
   attr :frame, :boolean, default: true
   attr :class, :any, default: nil
   slot :actions
@@ -64,6 +65,7 @@ defmodule UformWeb.PathComponents do
       state={@state}
       skip_reason={@skip_reason}
       lead={@lead}
+      fold={@fold}
       frame={@frame}
       class={@class}
     >

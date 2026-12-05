@@ -399,6 +399,9 @@ defmodule UformWeb.Dev.StyleguideLive do
               base_minutes={360}
               discount={0.3}
               transfer_from="Jest"
+              transfer_note="Describe blocks, assertions and mocks carry over."
+              reasons={["Goal requires it"]}
+              fold
               frame={false}
               class="py-4"
             />
