@@ -136,7 +136,7 @@ lib/uform_web/
 | `goals` | profile_id, kind, title, description, source: template / ai / keywords, active |
 | `goal_skills` | goal_id, skill_key, target_level, origin: template / ai / user, excluded |
 | `learning_paths` | profile_id, goal_id, version, status: active / superseded, total_minutes, finish_on, budget_snapshot, diff (jsonb) |
-| `path_steps` | path_id, position, skill_key, from_level, to_level, est_minutes, discount, discount_reason, status: pending / done / skipped, done_at, coach (jsonb) |
+| `path_steps` | path_id, position, skill_key, from_level, to_level, est_minutes, base_minutes, discount, discount_reason, experience_factor, status: pending / done / skipped, done_at, coach (jsonb) |
 | `study_sessions` | path_id, step_id, on_date, minutes, status: planned / done / missed |
 | `llm_calls` | kind, model, input_tokens, output_tokens, latency_ms, outcome, error_reason. Used for observability and the token budget. |
 

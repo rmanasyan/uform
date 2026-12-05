@@ -4,7 +4,7 @@ defmodule Uform.Planning.PlannerTest do
 
   alias Uform.Generators
   alias Uform.Planning.{GapAnalysis, Plan, Planner, Step, Target}
-  alias Uform.Skills.{Graph, Prerequisite, Skill}
+  alias Uform.Skills.{Affinity, Graph, Prerequisite, Skill}
 
   defp skill(key, opts \\ []),
     do: %Skill{key: key, name: opts[:name] || String.upcase(key), complexity: opts[:c] || 1.0}
@@ -68,6 +68,29 @@ defmodule Uform.Planning.PlannerTest do
     assert [%Step{key: "a", requires: [], position: 1}] = plan.steps
     assert [%Step{key: "tiny", status: :skipped, position: nil}] = plan.skipped
     assert plan.total_minutes == hd(plan.steps).minutes
+  end
+
+  test "steps and skipped steps keep the estimate's baseline and factors" do
+    graph =
+      Graph.from_parts(
+        [skill("a"), skill("tiny", c: 0.1), skill("src")],
+        [prereq("a", "tiny")],
+        [%Affinity{from: "src", to: "a", factor: 0.4, note: "src helps a"}]
+      )
+
+    levels = %{"src" => 4}
+    analysis = GapAnalysis.analyze(graph, levels, [target("a", 2)], MapSet.new())
+
+    assert {:ok, %Plan{steps: [a], skipped: [tiny]}} = Planner.plan(analysis, graph, levels, 6)
+
+    # 0->2 is 10 h; 600 x (1 - 0.4) x 0.9 = 324
+    assert %Step{base_minutes: 600, minutes: 324, transfer_from: "src"} = a
+    assert_in_delta a.discount, 0.4, 1.0e-9
+    assert_in_delta a.experience_factor, 0.9, 1.0e-9
+
+    # 0->1 is 2 h x 0.1 complexity = 12 base minutes, skipped below 30
+    assert %Step{base_minutes: 12, minutes: 11, discount: +0.0, status: :skipped} = tiny
+    assert_in_delta tiny.experience_factor, 0.9, 1.0e-9
   end
 
   test "goal already met gives an empty plan" do

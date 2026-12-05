@@ -14,6 +14,7 @@ defmodule Uform.Planning.SchedulerTest do
       from: 0,
       to: 1,
       minutes: minutes,
+      base_minutes: minutes,
       importance: opts[:importance] || :core,
       status: opts[:status] || :pending
     }

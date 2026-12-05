@@ -60,9 +60,11 @@ defmodule Uform.Planning.Planner do
       from: req.current,
       to: req.target,
       minutes: estimate.minutes,
+      base_minutes: estimate.base_minutes,
       discount: estimate.discount,
       transfer_from: estimate.transfer_from,
       transfer_note: estimate.transfer_note,
+      experience_factor: estimate.experience_factor,
       importance: req.importance,
       reasons: req.reasons,
       requires: graph |> Graph.requires(req.key) |> Enum.map(&elem(&1, 0)) |> Enum.uniq()

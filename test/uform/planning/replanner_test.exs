@@ -11,6 +11,7 @@ defmodule Uform.Planning.ReplannerTest do
       from: opts[:from] || 0,
       to: opts[:to] || 1,
       minutes: minutes,
+      base_minutes: minutes,
       importance: :core,
       status: opts[:status] || :pending
     }
