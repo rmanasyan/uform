@@ -39,7 +39,7 @@ defmodule Uform.Planning.Planner do
          %Plan{
            steps: ordered,
            skipped: skipped,
-           total_minutes: ordered |> Enum.map(& &1.minutes) |> Enum.sum()
+           total_minutes: Step.pending_minutes(ordered)
          }}
 
       {:error, stuck} ->

@@ -12,8 +12,8 @@ defmodule Uform.Planning.Replanner do
 
   Raising a goal (Elixir 3→4 next to a done Elixir 0→3) is therefore an
   added step, while a step whose starting level or estimate changed is the
-  same step. Ids are assumed unique within each list, as `Planner.plan/4`
-  and `rebase/2` produce them.
+  same step. Ids are assumed unique within each list, as
+  `Uform.Planning.Planner.plan/4` and `rebase/2` produce them.
 
   `added` (in new order) and `removed` (in old order) are ids in only one
   list. An id counts as `moved` when it is in both lists but not part of a
@@ -37,7 +37,7 @@ defmodule Uform.Planning.Replanner do
       removed: Enum.reject(old_ids, &MapSet.member?(new_set, &1)),
       moved:
         Enum.filter(new_ids, &(MapSet.member?(old_set, &1) and not MapSet.member?(stable, &1))),
-      delta_minutes: pending_minutes(new) - pending_minutes(old),
+      delta_minutes: Step.pending_minutes(new) - Step.pending_minutes(old),
       delta_finish_days: finish_delta(old_finish, new_finish)
     }
   end
@@ -67,11 +67,8 @@ defmodule Uform.Planning.Replanner do
       |> Enum.with_index(1)
       |> Enum.map(fn {step, i} -> %{step | position: i} end)
 
-    %{plan | steps: steps, total_minutes: pending_minutes(steps)}
+    %{plan | steps: steps, total_minutes: Step.pending_minutes(steps)}
   end
-
-  defp pending_minutes(steps),
-    do: for(%Step{status: :pending, minutes: m} <- steps, reduce: 0, do: (acc -> acc + m))
 
   defp finish_delta(nil, _), do: nil
   defp finish_delta(_, nil), do: nil

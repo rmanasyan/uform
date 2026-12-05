@@ -63,4 +63,16 @@ defmodule Uform.Planning.Step do
   """
   @spec id(t()) :: id()
   def id(%__MODULE__{key: key, to: to}), do: {key, to}
+
+  @doc """
+  The minutes still to study: the sum over `:pending` steps. Done and
+  skipped steps count as zero. Plans, schedules and diffs all total their
+  steps this way.
+  """
+  @spec pending_minutes([t()]) :: non_neg_integer()
+  def pending_minutes(steps) do
+    steps
+    |> Enum.filter(&(&1.status == :pending))
+    |> Enum.sum_by(& &1.minutes)
+  end
 end

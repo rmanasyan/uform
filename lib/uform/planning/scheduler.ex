@@ -56,7 +56,7 @@ defmodule Uform.Planning.Scheduler do
          %Schedule{
            sessions: sessions,
            finish_on: sessions |> List.last() |> then(&(&1 && &1.date)),
-           total_minutes: pending_minutes(steps),
+           total_minutes: Step.pending_minutes(steps),
            daily_minutes: daily,
            pace: availability.pace
          }}
@@ -72,9 +72,6 @@ defmodule Uform.Planning.Scheduler do
   defp daily_minutes(%Availability{} = a) do
     round(a.weekly_minutes * Map.fetch!(@multipliers, a.pace) / length(a.study_days))
   end
-
-  defp pending_minutes(steps),
-    do: for(%Step{status: :pending, minutes: m} <- steps, reduce: 0, do: (acc -> acc + m))
 
   # Walks study days, giving `left` minutes of room to each day.
   defp fill([], _a, _daily, _day, _left, acc), do: Enum.reverse(acc)
@@ -119,10 +116,7 @@ defmodule Uform.Planning.Scheduler do
           Date.compare(s.finish_on, availability.deadline) != :gt,
           do: {:switch_pace, pace, s.finish_on}
 
-    dropped =
-      for %Step{status: :pending, importance: :recommended, minutes: m} <- steps,
-          reduce: 0,
-          do: (acc -> acc + m)
+    dropped = steps |> Enum.filter(&(&1.importance == :recommended)) |> Step.pending_minutes()
 
     drop = if dropped > 0, do: [{:drop_recommended, dropped}], else: []
 
