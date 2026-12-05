@@ -46,6 +46,13 @@ defmodule UformWeb.DesignTokensTest do
     {"ai-soft-ink", "ai-soft", 4.5},
     {"cool-soft-ink", "cool-soft", 4.5},
     {"ok-soft-ink", "ok-soft", 4.5},
+    # The current step's row (bg-sun-soft) holds a whole step: running text,
+    # the struck baseline, the cool saving and the amber skill it came from.
+    {"ink", "sun-soft", 4.5},
+    {"ink-muted", "sun-soft", 4.5},
+    {"ink-faint", "sun-soft", 4.5},
+    {"primary", "sun-soft", 4.5},
+    {"cool", "sun-soft", 4.5},
     # Control edges (WCAG 1.4.11, non-text contrast).
     {"line-strong", "surface", 3.0},
     {"line-strong", "canvas", 3.0},

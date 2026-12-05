@@ -52,8 +52,8 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 | Page and surfaces | `bg-canvas`, `bg-surface`, `bg-sunk` | the ground; panels and sheets; wells, inputs, tracks, a changed row |
 | Lines | `border-line`, `border-line-strong` | hairlines between and around panels; control edges (3:1) |
 | Text | `text-ink`, `text-ink-muted`, `text-ink-faint` | heads and running text; secondary text and ledes; hints, placeholders, struck baselines |
-| Primary (amber, the person) | `bg-primary text-primary-ink`, `hover:bg-primary-hover`, `bg-primary-soft text-primary-soft-ink`, `text-primary` | the one primary action, links, the focus ring, the current step's row, the wordmark's u |
-| Now (bright amber) | `bg-sun text-sun-ink`, `bg-sun-soft text-sun-soft-ink` | today, the current step's marker, the selection |
+| Primary (amber, the person) | `bg-primary text-primary-ink`, `hover:bg-primary-hover`, `bg-primary-soft text-primary-soft-ink`, `text-primary` | the one primary action, links, the focus ring, the wordmark's u |
+| Now (bright amber) | `bg-sun text-sun-ink`, `bg-sun-soft text-sun-soft-ink` | today, the current step's marker and its row, the selection (amber text on `primary-soft` is 4.41:1, on `sun-soft` 4.55:1) |
 | **Cool** (new, the instrument) | `text-cool`, `bg-cool-soft text-cool-soft-ink`, `.hatch-saved` | readings, versions, time saved by transfer, a version picker's chosen chip |
 | **Ok** (new) | `text-ok`, `bg-ok-soft text-ok-soft-ink` | done, a diff's added row |
 | Danger | `bg-danger text-danger-ink`, `hover:bg-danger-hover`, `bg-danger-soft text-danger-soft-ink`, `text-danger` | destructive actions, errors, a diff's removed row |
@@ -192,7 +192,7 @@ From `uform_components.ex` and `path_components.ex`:
 | `estimate_bar` | Any explained duration: the signature (see Direction). |
 | `step_card`, `path_step` | A path step as a row of the record: from `sm` its hours sit in a right-hand column (the reading, what it's left of, the struck baseline, a small bar), so a list reads as a ledger. `:current` (bright-amber marker; as a row, the caller tints it `bg-sun-soft`), `:pending`, `:done` (ok check; reading kept, no bar, note or reasons), `:skipped` (no level change, reading or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason/2`, and keeps its transfer note), with an `actions` slot. `frame={false}` draws it as a row inside a surface that already frames it; `lead` is a screen's one lead step (Today), its hours at display size. |
 | `progress_bar`, `budget_meter` | Steps done; the finish date against the deadline (fits / over by N days). |
-| `segmented` | The pace switcher (Sprint / Steady / Gentle with finish dates). |
+| `segmented` | The pace switcher (Sprint / Steady / Gentle with finish dates); on phones the options stack as rows so a full date fits. |
 | `timeline` | Versions or steps in order: a trail on one 1px spine. |
 | `diff_list` | A replan diff (the stored path `diff` map): added rows in ok, removed rows in danger. |
 | `ai_badge` | Where coach text came from: `:ai`, `:cached`, `:fallback` (with reason), `:loading` (M4). |
@@ -207,8 +207,8 @@ From `uform_components.ex` and `path_components.ex`:
 - **Layout:**
   - Start every LiveView with `<Layouts.app flash={@flash} current_scope={@current_scope} active={:today}>`.
   - `active` highlights the tab.
-  - `width` is `narrow` for forms, `default` for most pages and `wide` for the path.
-  - **One column for the bar and the page:** the top bar's container is the page's column, so the wordmark, the tabs and the page title start on one edge. The column is `max-w-3xl` by default and `max-w-5xl` when wide. A signed-in `narrow` page (a form among the tabs: Profile, Settings) keeps the default column and holds its content to `max-w-xl` from that edge. A signed-out `narrow` page (log in, sign up) is its own centred `max-w-xl` column, bar included. A screen that needs more than the default column must say why; the wide path moves the shell's edge between tabs, which Task 6 settles.
+  - `width` is `narrow` for forms and `default` for everything else. `wide` stays in the layout for a screen that earns it; none does today.
+  - **One column for the bar and the page:** the top bar's container is the page's column, so the wordmark, the tabs and the page title start on one edge. The column is `max-w-3xl` by default and `max-w-5xl` when wide. A signed-in `narrow` page (a form among the tabs: Profile, Settings) keeps the default column and holds its content to `max-w-xl` from that edge. A signed-out `narrow` page (log in, sign up) is its own centred `max-w-xl` column, bar included. A screen that needs more than the default column must say why, because a wider column moves the shell's edge between tabs. Path holds the default column (Task 6): its steps are rows with the hours in a right-hand column, which fit `max-w-3xl`, so the wordmark and the tabs never move.
 - **App screens** (everything but `/`):
   - The shell is the top bar, which collapses to the bottom tab bar under 60rem (`shell:`). There is no sidebar: five destinations.
   - The current tab is marked by more than colour: a 2px `primary` indicator (under the top-bar tab, over the bottom tab) and, in the tab bar, the solid icon.

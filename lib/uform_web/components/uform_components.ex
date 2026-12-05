@@ -1030,8 +1030,9 @@ defmodule UformWeb.UformComponents do
   button with `aria-pressed` and the id `"<id>-<value>"`; clicking sends
   `event` with the option's value as `"option"` (a button's own `value`
   would win over `phx-value-value`, so that name is avoided). The chosen
-  option takes the amber edge and tint; the `detail` (a finish date) is in
-  the measured face.
+  option takes the amber edge and tint; the `detail` (a finish date) is a
+  reading. On phones the options stack as rows, the detail at the right, so
+  a full date fits.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true
@@ -1052,7 +1053,7 @@ defmodule UformWeb.UformComponents do
       id={@id}
       role="group"
       aria-label={@label}
-      class={["grid auto-cols-fr grid-flow-col gap-1", @class]}
+      class={["grid gap-1 sm:auto-cols-fr sm:grid-flow-col", @class]}
     >
       <button
         :for={opt <- @option}
@@ -1062,15 +1063,22 @@ defmodule UformWeb.UformComponents do
         phx-value-option={opt.value}
         aria-pressed={to_string(to_string(opt.value) == to_string(@selected))}
         class={[
-          "flex min-h-12 min-w-0 flex-col items-center justify-center rounded-control border px-2 py-1.5 text-sm",
+          "flex min-h-12 min-w-0 items-center justify-between gap-3 rounded-control border px-3 py-1.5 text-sm",
+          "sm:flex-col sm:justify-center sm:gap-0 sm:px-2",
           @option_classes,
           "not-aria-pressed:hover:bg-sunk hover:text-ink active:translate-y-px",
           "aria-pressed:border-primary aria-pressed:bg-sun-soft aria-pressed:text-sun-soft-ink aria-pressed:shadow-selected",
-          "phx-click-loading:cursor-progress phx-click-loading:opacity-70"
+          "phx-click-loading:cursor-progress"
         ]}
       >
-        <span class="font-medium">{render_slot(opt)}</span>
-        <span :if={opt[:detail]} class="truncate font-mono text-xs tabular-nums">{opt.detail}</span>
+        <span class="inline-flex items-center gap-1.5 font-medium">
+          <.icon
+            name="hero-arrow-path-mini"
+            class="hidden size-3.5 shrink-0 motion-safe:animate-spin phx-click-loading:inline-block"
+          />
+          {render_slot(opt)}
+        </span>
+        <.reading :if={opt[:detail]} text={opt.detail} class="max-w-full truncate text-xs" />
       </button>
     </div>
     """

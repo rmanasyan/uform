@@ -19,7 +19,7 @@ defmodule UformWeb.PathLive do
 
   alias Uform.Paths
   alias Uform.Paths.{PathStep, Progress}
-  alias Uform.Planning.Schedule
+  alias Uform.Planning.{Estimator, Schedule}
   alias Uform.Profiles
   alias UformWeb.{PlanText, PlanUpdates}
 
@@ -189,35 +189,43 @@ defmodule UformWeb.PathLive do
 
   ## Text
 
-  defp summary(%Progress{step_count: count, remaining_minutes: minutes, path: path}),
-    do: "#{step_count(count)}, #{Format.duration(minutes)}, version #{path.version}"
-
-  defp step_count(1), do: "1 step"
-  defp step_count(n), do: "#{n} steps"
+  defp steps_word(1), do: "step"
+  defp steps_word(_count), do: "steps"
 
   defp pace_detail({:ok, %Schedule{finish_on: finish_on}}, today),
     do: Format.date(finish_on, today)
 
   defp pace_detail({:error, :no_study_time}, _today), do: "no time"
 
+  # The Skipped group's lede, true for the steps it holds: the learner's own
+  # skips (which Restore can undo) and the planner's, which come to under
+  # its threshold, with or without a transfer.
+  defp skipped_lede(skipped) do
+    below = Format.duration(Estimator.skip_below_minutes())
+
+    case Enum.split_with(skipped, &PathStep.settled?/1) do
+      {_yours, []} -> "You skipped these. Restore one to plan it again."
+      {[], _planners} -> "Each comes to under #{below} of study, so uform leaves it out."
+      _both -> "You skipped some; the rest come to under #{below} of study."
+    end
+  end
+
   ## Rendering
 
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} active={:path} width="wide">
+    <Layouts.app flash={@flash} current_scope={@current_scope} active={:path}>
       <.header>
         {if @status == :ready, do: @goal_title, else: "Your path"}
         <:subtitle :if={@status == :ready}>
-          <span id="path-summary" class="tabular-nums">{summary(@progress)}</span>
+          <span id="path-summary" phx-no-format><.reading text={to_string(@progress.step_count)} /> {steps_word(@progress.step_count)}, <.reading minutes={@progress.remaining_minutes} />, version <.reading text={to_string(@progress.path.version)} /></span>
         </:subtitle>
       </.header>
 
       <%= case @status do %>
         <% :loading -> %>
-          <.panel id="path-loading" class="p-5 sm:p-6">
-            <.skeleton lines={6} label="Loading your path" />
-          </.panel>
+          <.path_skeleton />
         <% :no_profile -> %>
           <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
@@ -235,6 +243,8 @@ defmodule UformWeb.PathLive do
     """
   end
 
+  # The pace switcher and the budget meter as one panel, with the fixes in
+  # its last zone when the selected pace runs past the deadline.
   attr :progress, Progress, required: true
   attr :deadline, Date, default: nil
   attr :today, Date, required: true
@@ -244,42 +254,42 @@ defmodule UformWeb.PathLive do
 
     ~H"""
     <section id="plan-fit" aria-labelledby="plan-fit-title">
-      <h2 id="plan-fit-title" class="font-display text-xl font-semibold tracking-tight text-ink">
-        Pace and deadline
-      </h2>
-      <p class="mb-4 text-sm text-ink-muted">
+      <h2 id="plan-fit-title" class="text-lg text-ink">Pace and deadline</h2>
+      <p class="mt-0.5 text-sm text-ink-muted">
         Each pace finishes on a different date. Switching keeps your steps.
       </p>
-      <.segmented
-        id="pace"
-        label="Pace"
-        event="set_pace"
-        selected={@progress.selected}
-        class="max-w-xl"
-      >
-        <:option
-          :for={pace <- [:sprint, :steady, :gentle]}
-          value={pace}
-          detail={pace_detail(@progress.paces[pace], @today)}
+      <.panel class="mt-3">
+        <div class="p-4 sm:p-5">
+          <.segmented id="pace" label="Pace" event="set_pace" selected={@progress.selected}>
+            <:option
+              :for={pace <- [:sprint, :steady, :gentle]}
+              value={pace}
+              detail={pace_detail(@progress.paces[pace], @today)}
+            >
+              {Format.pace(pace)}
+            </:option>
+          </.segmented>
+          <.budget_meter
+            id="budget"
+            today={@today}
+            finish_on={PlanText.finish_on(@progress)}
+            deadline={@deadline}
+            remaining_minutes={@progress.remaining_minutes}
+            class="mt-6"
+          />
+        </div>
+        <div
+          :if={@suggestions != []}
+          id="suggestions"
+          class="scroll-mt-20 border-t border-line p-4 sm:p-5"
         >
-          {Format.pace(pace)}
-        </:option>
-      </.segmented>
-      <.budget_meter
-        id="budget"
-        today={@today}
-        finish_on={PlanText.finish_on(@progress)}
-        deadline={@deadline}
-        remaining_minutes={@progress.remaining_minutes}
-        class="mt-6 max-w-xl"
-      />
-      <.panel :if={@suggestions != []} id="suggestions" class="mt-6 max-w-xl p-4 sm:p-5">
-        <h3 class="font-display text-base font-semibold text-ink">Finish by your deadline</h3>
-        <p class="mt-0.5 text-sm text-ink-muted">
-          {Format.pace(@progress.selected)} pace runs past it. Try one of these changes.
-        </p>
-        <div class="mt-4 flex flex-wrap gap-2">
-          <.suggestion :for={suggestion <- @suggestions} suggestion={suggestion} today={@today} />
+          <h3 class="text-base text-ink">Finish by your deadline</h3>
+          <p class="mt-0.5 text-sm text-ink-muted">
+            {Format.pace(@progress.selected)} pace runs past it. Try one of these changes.
+          </p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <.suggestion :for={suggestion <- @suggestions} suggestion={suggestion} today={@today} />
+          </div>
         </div>
       </.panel>
     </section>
@@ -319,6 +329,8 @@ defmodule UformWeb.PathLive do
     """
   end
 
+  # The path as a record: every planned step a row of one surface, in path
+  # order, its hours in the right-hand column; the current row on the tint.
   attr :planned, :list, required: true, doc: "the done and pending steps, in order"
   attr :progress, Progress, required: true
   attr :names, :map, required: true
@@ -329,43 +341,57 @@ defmodule UformWeb.PathLive do
 
     ~H"""
     <section aria-labelledby="steps-title">
-      <div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="steps-title" class="font-display text-xl font-semibold tracking-tight text-ink">
-          Steps
-        </h2>
-        <p class="text-sm text-ink-muted tabular-nums">
-          {@progress.done_count} of {@progress.step_count} done
+      <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="steps-title" class="text-lg text-ink">Steps</h2>
+        <p class="text-sm text-ink-muted">
+          <.reading
+            text={"#{@progress.done_count} of #{@progress.step_count}"}
+            class="text-ink"
+          /> done
         </p>
       </div>
-      <ol id="steps" class="space-y-3">
-        <li :for={{step, number} <- Enum.with_index(@planned, 1)}>
-          <.path_step
-            id={"step-#{step.id}"}
-            step={step}
-            names={@names}
-            state={step_state(step, @next_step_id)}
-            remaining={@progress.step_remaining[step.id]}
-            position={number}
-            origin={@origins[step.skill_key]}
-          >
-            <:actions :if={step.status == :pending}>
-              <.button
-                id={"skip-#{step.id}"}
-                variant="ghost"
-                size="sm"
-                phx-click="skip_step"
-                phx-value-id={step.id}
-              >
-                Skip, I know it<span class="sr-only">: {step.name}</span>
-              </.button>
-            </:actions>
-          </.path_step>
-        </li>
-      </ol>
+      <.panel class="mt-3 overflow-hidden">
+        <ol id="steps" class="divide-y divide-line">
+          <li :for={{step, number} <- Enum.with_index(@planned, 1)}>
+            <.path_step
+              id={"step-#{step.id}"}
+              step={step}
+              names={@names}
+              state={step_state(step, @next_step_id)}
+              remaining={@progress.step_remaining[step.id]}
+              position={number}
+              origin={@origins[step.skill_key]}
+              frame={false}
+              class={[
+                "px-4 py-4 sm:px-5",
+                step_state(step, @next_step_id) == :current && "bg-sun-soft"
+              ]}
+            >
+              <:actions :if={step.status == :pending}>
+                <.button
+                  id={"skip-#{step.id}"}
+                  variant="ghost"
+                  size="sm"
+                  phx-click="skip_step"
+                  phx-value-id={step.id}
+                  class="-ml-4 sm:-ml-3"
+                >
+                  Skip, I know it<span class="sr-only">: {step.name}</span>
+                </.button>
+              </:actions>
+            </.path_step>
+          </li>
+        </ol>
+        <p :if={@planned == []} class="px-4 py-5 text-sm text-ink-muted sm:px-5">
+          Nothing left to study: every step is skipped.
+        </p>
+      </.panel>
     </section>
     """
   end
 
+  # Skipped steps in their own group, each with its real reason; the ones
+  # you skipped can be restored.
   attr :skipped, :list, required: true
   attr :names, :map, required: true
   attr :origins, :map, required: true
@@ -373,41 +399,66 @@ defmodule UformWeb.PathLive do
   defp skipped(assigns) do
     ~H"""
     <section id="skipped" aria-labelledby="skipped-title">
-      <h2 id="skipped-title" class="font-display text-xl font-semibold tracking-tight text-ink">
-        Skipped
-      </h2>
-      <p class="mb-3 text-sm text-ink-muted">You know these well enough to leave them out.</p>
-      <.panel class="px-4 sm:px-5">
+      <h2 id="skipped-title" class="text-lg text-ink">Skipped</h2>
+      <p class="mt-0.5 text-sm text-ink-muted">{skipped_lede(@skipped)}</p>
+      <.panel class="mt-3">
         <ul class="divide-y divide-line">
-          <li
-            :for={step <- @skipped}
-            id={"skipped-#{step.id}"}
-            class="flex items-start justify-between gap-3 py-3"
-          >
-            <div class="min-w-0">
-              <p class="flex flex-wrap items-center gap-2">
-                <span class="font-medium text-ink">{step.name}</span>
-                <.origin_tag origin={@origins[step.skill_key]} />
-              </p>
-              <.level_change from={step.from_level} to={step.to_level} class="mt-1" />
-              <p class="mt-1 text-sm text-ink">{PlanText.skipped_reason(step, @names)}</p>
-              <p :if={step.transfer_note} class="mt-0.5 text-sm text-ink-muted text-pretty">
-                {step.transfer_note}
-              </p>
-            </div>
-            <.button
-              :if={PathStep.settled?(step)}
-              id={"restore-#{step.id}"}
-              size="sm"
-              phx-click="restore_step"
-              phx-value-id={step.id}
+          <li :for={step <- @skipped}>
+            <.path_step
+              id={"skipped-#{step.id}"}
+              step={step}
+              names={@names}
+              state={:skipped}
+              origin={@origins[step.skill_key]}
+              frame={false}
+              class="px-4 py-4 sm:px-5"
             >
-              Restore<span class="sr-only">: {step.name}</span>
-            </.button>
+              <:actions :if={PathStep.settled?(step)}>
+                <.button
+                  id={"restore-#{step.id}"}
+                  size="sm"
+                  phx-click="restore_step"
+                  phx-value-id={step.id}
+                >
+                  Restore<span class="sr-only">: {step.name}</span>
+                </.button>
+              </:actions>
+            </.path_step>
           </li>
         </ul>
       </.panel>
     </section>
+    """
+  end
+
+  # The pace panel's and the steps' shape while the socket connects.
+  defp path_skeleton(assigns) do
+    ~H"""
+    <div id="path-loading" role="status" aria-label="Loading your path" aria-busy="true">
+      <div class="skeleton h-5 w-40" />
+      <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
+      <div class="mt-3 rounded-card border border-line bg-surface p-4 sm:p-5">
+        <div class="grid grid-cols-3 gap-1">
+          <div :for={_ <- 1..3} class="skeleton h-12" />
+        </div>
+        <div class="skeleton mt-6 h-4 w-64 max-w-full" />
+        <div class="skeleton mt-3 h-2 w-full" />
+      </div>
+      <div class="skeleton mt-10 h-5 w-24" />
+      <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
+        <div :for={_ <- 1..4} class="flex gap-3 px-4 py-4 sm:gap-6 sm:px-5">
+          <div class="skeleton size-7 shrink-0" />
+          <div class="min-w-0 flex-1">
+            <div class="skeleton h-5 w-40 max-w-full" />
+            <div class="skeleton mt-2.5 h-3.5 w-28" />
+          </div>
+          <div class="w-16 sm:w-28">
+            <div class="skeleton ml-auto h-4 w-14" />
+            <div class="skeleton mt-3 h-2 w-full" />
+          </div>
+        </div>
+      </div>
+    </div>
     """
   end
 end

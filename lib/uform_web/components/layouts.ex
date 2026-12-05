@@ -32,8 +32,9 @@ defmodule UformWeb.Layouts do
 
   `active` marks the current section tab (`:today`, `:path`, `:gaps`,
   `:progress` or `:profile`). The tabs show only to a logged-in user.
-  `width` is `"narrow"` for forms, `"default"` for most pages and
-  `"wide"` for the path.
+  `width` is `"narrow"` for forms and `"default"` for everything else.
+  `"wide"` is for a screen that earns a wider column; none does today,
+  since a wider column moves the bar's edge between tabs.
 
   The top bar and the page share one column, so the wordmark, the tabs and
   the page title start on the same edge (docs/design.md, Page rules):

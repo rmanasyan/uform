@@ -308,6 +308,7 @@ defmodule UformWeb.Dev.StyleguideLive do
               origin={:added}
               reasons={["Goal requires it", "Needed for Phoenix, Ecto and OTP"]}
               state={:current}
+              lead
             >
               <:actions>
                 <.button variant="primary">Mark done</.button>
@@ -334,7 +335,7 @@ defmodule UformWeb.Dev.StyleguideLive do
           <h3 class="mt-8 mb-3 text-sm font-medium text-ink">
             As rows in one surface (<code class="font-mono text-xs">frame=false</code>)
           </h3>
-          <.panel class="divide-y divide-line px-4 sm:px-5">
+          <.panel class="divide-y divide-line overflow-hidden [&>article]:px-4 sm:[&>article]:px-5">
             <.step_card
               id="sg-step-done"
               position={1}
@@ -373,6 +374,20 @@ defmodule UformWeb.Dev.StyleguideLive do
               skip_reason="You skipped it."
               frame={false}
               class="py-4"
+            />
+            <.step_card
+              id="sg-row-current"
+              position={3}
+              name="Elixir"
+              from={0}
+              to={3}
+              minutes={1782}
+              base_minutes={1980}
+              progress={60}
+              experience_factor={0.9}
+              state={:current}
+              frame={false}
+              class="bg-sun-soft py-4"
             />
             <.step_card
               id="sg-row-pending"
