@@ -27,10 +27,9 @@ defmodule UformWeb.CoreComponents do
 
   """
   use Phoenix.Component
-
-  alias Phoenix.HTML.Form
   use Gettext, backend: UformWeb.Gettext
 
+  alias Phoenix.HTML.Form
   alias Phoenix.LiveView.JS
 
   @doc """
