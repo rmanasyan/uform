@@ -1,0 +1,811 @@
+defmodule UformWeb.GapsLive do
+  @moduledoc """
+  The gap analysis (C2): what the learner is missing for the active goal
+  (current → target level, why, and the time known skills save), what they
+  already know, and what they removed.
+
+  The lists come from `Uform.Profiles.preview_plan/2`, planned from the
+  profile's levels as of `@today`. Gaps the planner skips (transfer leaves
+  under 30 minutes) count as known.
+
+  Removing a skill excludes it from the plan; a prerequisite asks first,
+  because uform then treats it as known. Adding one puts a catalog skill or a
+  new custom skill into the goal. Every change replans with
+  `Uform.Paths.generate/2` in its event handler; PubSub messages only re-read.
+  """
+  use UformWeb, :live_view
+
+  alias Uform.Paths
+  alias Uform.Planning.Requirement
+  alias Uform.Profiles
+  alias Uform.Profiles.CustomSkill
+  alias UformWeb.PlanText
+
+  @default_level 2
+
+  @impl true
+  def mount(_params, _session, socket) do
+    socket =
+      assign(socket,
+        page_title: "Gaps",
+        status: :loading,
+        confirm: nil,
+        adding?: false,
+        goal_keys: MapSet.new()
+      )
+
+    {:ok, if(connected?(socket), do: subscribe_and_load(socket), else: socket)}
+  end
+
+  defp subscribe_and_load(socket) do
+    scope = socket.assigns.current_scope
+    :ok = Profiles.subscribe(scope)
+    :ok = Paths.subscribe(scope)
+    load(socket)
+  end
+
+  ## Events
+
+  @impl true
+  def handle_event("ask_remove", %{"key" => key}, socket) when is_binary(key) do
+    gap = Enum.find(gaps(socket.assigns), &(&1.key == key))
+
+    case gap && dependents(gap) do
+      nil -> {:noreply, put_flash(socket, :error, "That skill isn't in your plan.")}
+      [] -> handle_event("exclude", %{"key" => key}, socket)
+      dependents -> {:noreply, assign(socket, confirm: %{key: key, dependents: dependents})}
+    end
+  end
+
+  def handle_event("cancel_remove", _params, socket), do: {:noreply, assign(socket, confirm: nil)}
+
+  def handle_event("exclude", %{"key" => key}, socket) when is_binary(key) do
+    {_result, socket} = socket |> assign(confirm: nil) |> change_plan(&exclude(&1, key))
+    {:noreply, socket}
+  end
+
+  def handle_event("include", %{"key" => key}, socket) when is_binary(key) do
+    if removed?(socket.assigns, key) do
+      {_result, socket} = change_plan(socket, &include(&1, key))
+      {:noreply, socket}
+    else
+      {:noreply, put_flash(socket, :error, "That skill isn't removed.")}
+    end
+  end
+
+  def handle_event("open_add", _params, %{assigns: %{status: :ready}} = socket),
+    do: {:noreply, socket |> assign(adding?: true) |> reset_add()}
+
+  def handle_event("open_add", _params, socket), do: {:noreply, socket}
+
+  def handle_event("close_add", _params, socket), do: {:noreply, assign(socket, adding?: false)}
+
+  def handle_event("catalog_change", params, socket),
+    do: {:noreply, assign_catalog(socket, params)}
+
+  def handle_event("add_catalog", %{"key" => key} = params, socket) when is_binary(key) do
+    case parse_level(params["level"] || @default_level) do
+      {:ok, level} -> socket |> change_plan(&add_catalog_skill(&1, key, level)) |> close_add()
+      :error -> {:noreply, put_flash(socket, :error, "Pick a target level from 1 to 4.")}
+    end
+  end
+
+  def handle_event("add_catalog", _params, socket),
+    do: {:noreply, put_flash(socket, :error, "Pick a skill from the list.")}
+
+  def handle_event("custom_change", %{"custom_skill" => params}, socket) when is_map(params) do
+    changeset = Profiles.change_custom_skill(socket.assigns.current_scope, custom_attrs(params))
+    {:noreply, assign(socket, custom_form: to_form(changeset, action: :validate))}
+  end
+
+  def handle_event("add_custom", %{"custom_skill" => params}, socket) when is_map(params) do
+    case parse_level(params["level"] || @default_level) do
+      {:ok, level} -> socket |> change_plan(&add_custom_skill(&1, params, level)) |> close_add()
+      :error -> {:noreply, put_flash(socket, :error, "Pick a target level from 1 to 4.")}
+    end
+  end
+
+  @impl true
+  def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, load(socket)}
+  def handle_info({:path_changed, _path_id}, socket), do: {:noreply, load(socket)}
+
+  ## Loading
+
+  defp load(socket) do
+    %{current_scope: scope, today: today} = socket.assigns
+    graph = Profiles.graph(scope)
+
+    socket =
+      assign(socket,
+        names: PlanText.names(graph),
+        origins: Map.new(graph.skills, fn {key, skill} -> {key, skill.origin} end)
+      )
+
+    case Profiles.preview_plan(scope, today) do
+      {:ok, outcome} -> assign_outcome(socket, Profiles.get_profile(scope), outcome)
+      {:error, :no_profile} -> assign(socket, status: :no_profile)
+      {:error, :no_goal} -> assign(socket, status: :no_goal)
+      {:error, {:cycle, _keys}} -> assign(socket, status: :cycle)
+    end
+  end
+
+  defp assign_outcome(socket, profile, %{analysis: analysis, plan: plan}) do
+    steps = Map.new(plan.steps ++ plan.skipped, &{&1.key, &1})
+    skipped = MapSet.new(plan.skipped, & &1.key)
+
+    gaps =
+      analysis.gaps
+      |> Enum.reject(&(&1.key in skipped))
+      |> Enum.sort_by(&(steps[&1.key].position || 0))
+
+    {for_goal, needed_first} = Enum.split_with(gaps, &(:goal in &1.reasons))
+    {excluded, included} = Enum.split_with(profile.active_goal.goal_skills, & &1.excluded)
+    assumed = Map.new(analysis.assumed, &{&1.key, &1.needed_by})
+    confirm = socket.assigns.confirm
+
+    assign(socket,
+      status: :ready,
+      goal_title: profile.active_goal.title,
+      for_goal: for_goal,
+      needed_first: needed_first,
+      steps: steps,
+      total_minutes: plan.total_minutes,
+      met: analysis.met,
+      skipped: plan.skipped,
+      removed: Enum.map(excluded, &%{key: &1.skill_key, needed_by: assumed[&1.skill_key]}),
+      goal_keys: MapSet.new(included, & &1.skill_key),
+      # another tab may have removed the skill being confirmed
+      confirm: if(confirm && Enum.any?(gaps, &(&1.key == confirm.key)), do: confirm)
+    )
+  end
+
+  defp gaps(%{status: :ready} = assigns), do: assigns.for_goal ++ assigns.needed_first
+  defp gaps(_assigns), do: []
+
+  defp name(assigns, key), do: PlanText.skill_name(assigns.names, key)
+
+  defp removed?(%{status: :ready, removed: removed}, key),
+    do: Enum.any?(removed, &(&1.key == key))
+
+  defp removed?(_assigns, _key), do: false
+
+  defp dependents(%Requirement{reasons: reasons}),
+    do: for({:prerequisite_of, key} <- reasons, do: key)
+
+  ## Changing the plan
+
+  # Runs `change` on the assigns (`{:ok, done}` or `{:error, reason}`), then
+  # replans and says what happened, with the version before and after.
+  defp change_plan(socket, change) do
+    before = current_version(socket.assigns.current_scope)
+
+    case change.(socket.assigns) do
+      {:ok, done} -> {:ok, replan(socket, before, done)}
+      {:error, reason} -> {:error, put_error(socket, reason)}
+    end
+  end
+
+  defp exclude(%{current_scope: scope} = assigns, key) do
+    with {:ok, _goal_skill} <- Profiles.exclude_goal_skill(scope, key),
+         do: {:ok, "Removed #{name(assigns, key)}"}
+  end
+
+  defp include(%{current_scope: scope} = assigns, key) do
+    with :ok <- Profiles.include_goal_skill(scope, key),
+         do: {:ok, "Added back #{name(assigns, key)}"}
+  end
+
+  defp add_catalog_skill(%{current_scope: scope} = assigns, key, level) do
+    with {:ok, _goal_skill} <- Profiles.add_goal_skill(scope, key, level),
+         do: {:ok, "Added #{name(assigns, key)}"}
+  end
+
+  defp add_custom_skill(%{current_scope: scope}, params, level) do
+    with {:ok, skill} <- Profiles.create_custom_skill(scope, custom_attrs(params)),
+         {:ok, _goal_skill} <- Profiles.add_goal_skill(scope, skill.key, level),
+         do: {:ok, "Added #{skill.name}"}
+  end
+
+  defp replan(socket, before, done) do
+    %{current_scope: scope, today: today} = socket.assigns
+
+    case Paths.generate(scope, today) do
+      {:ok, path} ->
+        socket |> load() |> put_flash(:info, done_message(done, before, path.version))
+
+      {:error, _reason} ->
+        socket
+        |> load()
+        |> put_flash(:error, "#{done}, but the path couldn't be updated. Try again.")
+    end
+  end
+
+  defp current_version(scope) do
+    case Paths.list_versions(scope) do
+      [latest | _] -> latest.version
+      [] -> nil
+    end
+  end
+
+  defp done_message(done, version, version), do: done <> "."
+  defp done_message(done, nil, _version), do: done <> ". Your path is ready."
+  defp done_message(done, _before, version), do: "#{done}. Path updated to version #{version}."
+
+  defp put_error(socket, %Ecto.Changeset{data: %CustomSkill{}} = changeset) do
+    socket
+    |> assign(custom_form: to_form(changeset))
+    |> put_flash(:error, "Couldn't add your skill. Fix the fields marked below.")
+  end
+
+  defp put_error(socket, :unknown_skill),
+    do: put_flash(socket, :error, "That skill isn't in the catalog.")
+
+  defp put_error(socket, :no_goal), do: put_flash(socket, :error, "Pick a goal first.")
+
+  defp put_error(socket, _reason),
+    do: put_flash(socket, :error, "Couldn't change your goal. Try again.")
+
+  # The sheet closes once the skill is added; on an error it stays open.
+  defp close_add({:ok, socket}), do: {:noreply, assign(socket, adding?: false)}
+  defp close_add({:error, socket}), do: {:noreply, socket}
+
+  ## Adding a skill (params are untrusted)
+
+  defp reset_add(socket) do
+    changeset = Profiles.change_custom_skill(socket.assigns.current_scope)
+    socket |> assign_catalog(%{}) |> assign(custom_form: to_form(changeset))
+  end
+
+  defp assign_catalog(socket, params) do
+    query = if is_binary(params["q"]), do: params["q"], else: ""
+    results = PlanText.search_skills(socket.assigns.names, query, [])
+    key = params["key"]
+
+    key =
+      if Enum.any?(results, &(elem(&1, 0) == key)) and key not in socket.assigns.goal_keys,
+        do: key
+
+    level =
+      case parse_level(params["level"]) do
+        {:ok, level} -> level
+        :error -> @default_level
+      end
+
+    assign(socket,
+      catalog_form: to_form(%{"q" => query, "key" => key, "level" => level}),
+      catalog_results: results
+    )
+  end
+
+  # The form's name, target level and "builds on" key, plus the one
+  # prerequisite edge that key becomes.
+  defp custom_attrs(params) do
+    prerequisites =
+      case params["builds_on"] do
+        key when is_binary(key) and key != "" -> [%{"key" => key, "min_level" => 2}]
+        _ -> []
+      end
+
+    params
+    |> Map.take(["name", "builds_on", "level"])
+    |> Map.put("prerequisites", prerequisites)
+  end
+
+  defp parse_level(level) when level in 1..4, do: {:ok, level}
+
+  defp parse_level(level) when is_binary(level) do
+    case Integer.parse(level) do
+      {n, ""} when n in 1..4 -> {:ok, n}
+      _ -> :error
+    end
+  end
+
+  defp parse_level(_level), do: :error
+
+  ## Text
+
+  defp skill_count(1), do: "1 skill"
+  defp skill_count(n), do: "#{n} skills"
+
+  defp join_names([name]), do: name
+  defp join_names(names), do: Enum.join(Enum.drop(names, -1), ", ") <> " and " <> List.last(names)
+
+  defp builds_on_line(names, [_one] = keys),
+    do: join_names(names_of(names, keys)) <> " builds on it"
+
+  defp builds_on_line(names, keys), do: join_names(names_of(names, keys)) <> " build on it"
+
+  defp names_of(names, keys), do: Enum.map(keys, &PlanText.skill_name(names, &1))
+
+  defp met_line(%Requirement{current: current, target: target}),
+    do: "You're at #{Format.level_name(current)}, the goal needs #{Format.level_name(target)}."
+
+  # The planner skips a step whose estimate is under 30 minutes
+  # (`Uform.Planning.Estimator`).
+  defp skipped_line(%{discount: discount, transfer_from: from}, names)
+       when is_binary(from) and discount > 0 do
+    source = PlanText.skill_name(names, from)
+    "#{Format.discount(discount)} from #{source} leaves under 30 minutes."
+  end
+
+  defp skipped_line(_step, _names), do: "Under 30 minutes of study, so uform skips it."
+
+  defp assumed_line(needed_by, names) do
+    [needed] = PlanText.reasons(Enum.map(needed_by, &{:prerequisite_of, &1}), names)
+    "Treated as known. #{needed}."
+  end
+
+  defp skill_options(names) do
+    names
+    |> Enum.sort_by(fn {key, name} -> {String.downcase(name), key} end)
+    |> Enum.map(fn {key, name} -> {name, key} end)
+  end
+
+  defp remove_click(%Requirement{key: key} = gap) do
+    case dependents(gap) do
+      [] -> JS.push("exclude", value: %{key: key})
+      _dependents -> JS.push_focus() |> JS.push("ask_remove", value: %{key: key})
+    end
+  end
+
+  ## Rendering
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} active={:gaps}>
+      <.header>
+        Your gaps
+        <:subtitle :if={@status == :ready}>
+          Your goal is {@goal_title}. Add or remove a skill and your path updates.
+        </:subtitle>
+        <:actions :if={@status == :ready}>
+          <.button id="add-skill" phx-click={JS.push_focus() |> JS.push("open_add")}>
+            <.icon name="hero-plus-mini" class="size-4" /> Add a skill
+          </.button>
+        </:actions>
+      </.header>
+
+      <%= case @status do %>
+        <% :loading -> %>
+          <.panel id="gaps-loading" class="p-5 sm:p-6">
+            <.skeleton lines={6} label="Loading your gaps" />
+          </.panel>
+        <% :no_profile -> %>
+          <.empty_state id="no-profile" icon="hero-user-circle" title="No profile yet">
+            Tell uform what you know and what you want to learn.
+            <:actions>
+              <.button navigate={~p"/profile"} id="set-up-profile" variant="primary">
+                Set up your profile
+              </.button>
+            </:actions>
+          </.empty_state>
+        <% :no_goal -> %>
+          <.empty_state id="no-goal" icon="hero-flag" title="No goal yet">
+            Pick a goal and uform works out the skills it takes.
+            <:actions>
+              <.button navigate={~p"/profile?step=goal"} id="pick-goal" variant="primary">
+                Pick a goal
+              </.button>
+            </:actions>
+          </.empty_state>
+        <% :cycle -> %>
+          <.empty_state id="plan-error" icon="hero-exclamation-triangle" title="Can't plan this goal">
+            Some of its skills build on each other in a loop. Pick another goal to continue.
+            <:actions>
+              <.button navigate={~p"/profile?step=goal"} id="change-goal" variant="primary">
+                Change your goal
+              </.button>
+            </:actions>
+          </.empty_state>
+        <% :ready -> %>
+          <div class="space-y-10">
+            <.to_learn
+              for_goal={@for_goal}
+              needed_first={@needed_first}
+              steps={@steps}
+              total_minutes={@total_minutes}
+              names={@names}
+              origins={@origins}
+            />
+            <.known met={@met} skipped={@skipped} names={@names} origins={@origins} />
+            <.removed :if={@removed != []} removed={@removed} names={@names} origins={@origins} />
+          </div>
+      <% end %>
+
+      <.confirm_remove :if={@confirm} confirm={@confirm} names={@names} />
+      <.add_skill_sheet
+        :if={@adding?}
+        catalog_form={@catalog_form}
+        catalog_results={@catalog_results}
+        custom_form={@custom_form}
+        goal_keys={@goal_keys}
+        names={@names}
+      />
+    </Layouts.app>
+    """
+  end
+
+  attr :for_goal, :list, required: true
+  attr :needed_first, :list, required: true
+  attr :steps, :map, required: true
+  attr :total_minutes, :integer, required: true
+  attr :names, :map, required: true
+  attr :origins, :map, required: true
+
+  defp to_learn(assigns) do
+    ~H"""
+    <section id="to-learn" aria-labelledby="to-learn-title">
+      <div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="to-learn-title" class="font-display text-xl font-semibold tracking-tight text-ink">
+          To learn
+        </h2>
+        <p :if={@for_goal ++ @needed_first != []} class="text-sm text-ink-muted tabular-nums">
+          {skill_count(length(@for_goal) + length(@needed_first))}, {Format.duration(@total_minutes)} of study
+        </p>
+      </div>
+
+      <.panel
+        :if={@for_goal ++ @needed_first == []}
+        id="nothing-to-learn"
+        tone="sunk"
+        class="p-5 text-sm text-ink-muted"
+      >
+        Nothing to learn. You already have every skill this goal needs.
+      </.panel>
+
+      <div class="space-y-8">
+        <.gap_group
+          :if={@for_goal != []}
+          id="for-goal"
+          title="For your goal"
+          gaps={@for_goal}
+          steps={@steps}
+          names={@names}
+          origins={@origins}
+        />
+        <.gap_group
+          :if={@needed_first != []}
+          id="needed-first"
+          title="Needed first"
+          hint="The skills above build on these."
+          gaps={@needed_first}
+          steps={@steps}
+          names={@names}
+          origins={@origins}
+        />
+      </div>
+    </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :hint, :string, default: nil
+  attr :gaps, :list, required: true
+  attr :steps, :map, required: true
+  attr :names, :map, required: true
+  attr :origins, :map, required: true
+
+  defp gap_group(assigns) do
+    ~H"""
+    <div id={@id}>
+      <h3 class="font-display text-base font-semibold text-ink">{@title}</h3>
+      <p :if={@hint} class="text-sm text-ink-muted">{@hint}</p>
+      <ul class="mt-3 space-y-3">
+        <.gap_row
+          :for={gap <- @gaps}
+          gap={gap}
+          step={@steps[gap.key]}
+          names={@names}
+          origin={@origins[gap.key]}
+        />
+      </ul>
+    </div>
+    """
+  end
+
+  attr :gap, Requirement, required: true
+  attr :step, :any, default: nil, doc: "the plan step for this skill, if any"
+  attr :names, :map, required: true
+  attr :origin, :atom, default: :kit
+
+  defp gap_row(assigns) do
+    assigns = assign(assigns, :name, PlanText.skill_name(assigns.names, assigns.gap.key))
+
+    ~H"""
+    <li id={"gap-#{@gap.key}"} class="rounded-card border border-line bg-surface p-4 sm:p-5">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h4 class="font-display text-lg font-semibold tracking-tight text-ink">{@name}</h4>
+            <.origin_tag origin={@origin} />
+            <.tag :if={@gap.importance == :recommended}>optional</.tag>
+          </div>
+          <.level_change from={@gap.current} to={@gap.target} class="mt-1" />
+        </div>
+        <.remove_button
+          id={"remove-#{@gap.key}"}
+          label={"Remove #{@name}"}
+          phx-click={remove_click(@gap)}
+        />
+      </div>
+      <.estimate_bar
+        :if={@step}
+        minutes={@step.minutes}
+        base_minutes={@step.base_minutes}
+        discount={@step.discount}
+        transfer_from={@step.transfer_from && PlanText.skill_name(@names, @step.transfer_from)}
+        class="mt-3"
+      />
+      <p
+        :if={@step && @step.transfer_note && @step.discount > 0}
+        class="mt-2 text-sm text-ink-muted text-pretty"
+      >
+        {@step.transfer_note}
+      </p>
+      <ul class="mt-2 space-y-0.5 text-sm text-ink-muted">
+        <li :for={reason <- PlanText.reasons(@gap.reasons, @names)} class="flex items-start gap-1.5">
+          <.icon name="hero-link-mini" class="mt-0.5 size-3.5 shrink-0 text-ink-faint" />
+          <span>{reason}</span>
+        </li>
+      </ul>
+    </li>
+    """
+  end
+
+  attr :met, :list, required: true
+  attr :skipped, :list, required: true
+  attr :names, :map, required: true
+  attr :origins, :map, required: true
+
+  defp known(assigns) do
+    ~H"""
+    <section id="known" aria-labelledby="known-title">
+      <h2 id="known-title" class="font-display text-xl font-semibold tracking-tight text-ink">
+        You already know
+      </h2>
+      <p class="mb-3 text-sm text-ink-muted">uform leaves these out of your path.</p>
+      <.panel :if={@met ++ @skipped != []} class="px-4 sm:px-5">
+        <ul class="divide-y divide-line">
+          <li :for={req <- @met} id={"known-#{req.key}"} class="py-3">
+            <.known_name name={PlanText.skill_name(@names, req.key)} origin={@origins[req.key]} />
+            <p class="mt-0.5 text-sm text-ink-muted">{met_line(req)}</p>
+          </li>
+          <li :for={step <- @skipped} id={"known-#{step.key}"} class="py-3">
+            <.known_name name={PlanText.skill_name(@names, step.key)} origin={@origins[step.key]} />
+            <.level_change from={step.from} to={step.to} class="mt-1" />
+            <p class="mt-1 text-sm text-ink">
+              <.icon name="hero-bolt-mini" class="-mt-0.5 size-4 text-sun-soft-ink" />
+              {skipped_line(step, @names)}
+            </p>
+            <p :if={step.transfer_note} class="mt-0.5 text-sm text-ink-muted text-pretty">
+              {step.transfer_note}
+            </p>
+          </li>
+        </ul>
+      </.panel>
+      <.panel :if={@met ++ @skipped == []} tone="sunk" class="p-5 text-sm text-ink-muted">
+        None of this goal's skills are covered by what you know yet.
+      </.panel>
+    </section>
+    """
+  end
+
+  attr :name, :string, required: true
+  attr :origin, :atom, default: :kit
+
+  defp known_name(assigns) do
+    ~H"""
+    <p class="flex flex-wrap items-center gap-2">
+      <span class="font-medium text-ink">{@name}</span>
+      <.origin_tag origin={@origin} />
+    </p>
+    """
+  end
+
+  attr :removed, :list, required: true
+  attr :names, :map, required: true
+  attr :origins, :map, required: true
+
+  defp removed(assigns) do
+    ~H"""
+    <section id="removed" aria-labelledby="removed-title">
+      <h2 id="removed-title" class="font-display text-xl font-semibold tracking-tight text-ink">
+        Removed
+      </h2>
+      <p class="mb-3 text-sm text-ink-muted">Left out of your path. Add one back any time.</p>
+      <ul class="space-y-2">
+        <li
+          :for={item <- @removed}
+          id={"removed-#{item.key}"}
+          class="flex items-center justify-between gap-3 rounded-card border border-dashed border-line-strong/60 px-4 py-3"
+        >
+          <div class="min-w-0">
+            <p class="flex flex-wrap items-center gap-2">
+              <span class="font-medium text-ink-muted line-through decoration-ink-faint/60">
+                {PlanText.skill_name(@names, item.key)}
+              </span>
+              <.origin_tag origin={@origins[item.key]} />
+            </p>
+            <p class="mt-0.5 text-sm text-ink-muted">
+              {if item.needed_by,
+                do: assumed_line(item.needed_by, @names),
+                else: "Not in your plan."}
+            </p>
+          </div>
+          <.button
+            id={"include-#{item.key}"}
+            size="sm"
+            aria-label={"Add back #{PlanText.skill_name(@names, item.key)}"}
+            phx-click={JS.push("include", value: %{key: item.key})}
+          >
+            Add back
+          </.button>
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
+  attr :confirm, :map, required: true
+  attr :names, :map, required: true
+
+  defp confirm_remove(assigns) do
+    assigns = assign(assigns, :name, PlanText.skill_name(assigns.names, assigns.confirm.key))
+
+    ~H"""
+    <.sheet id="confirm-remove" show on_cancel={JS.push("cancel_remove")}>
+      <:title>Remove {@name}?</:title>
+      <p class="text-ink-muted text-pretty">
+        {builds_on_line(@names, @confirm.dependents)}, so uform will treat {@name} as already known.
+      </p>
+      <%!-- The buttons sit in the content so the sheet focuses "Keep it" first. --%>
+      <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <.button id="cancel-remove" phx-click={JS.exec("data-cancel", to: "#confirm-remove")}>
+          Keep it
+        </.button>
+        <.button
+          id="confirm-remove-button"
+          variant="danger"
+          phx-click={JS.push("exclude", value: %{key: @confirm.key})}
+        >
+          Remove {@name}
+        </.button>
+      </div>
+    </.sheet>
+    """
+  end
+
+  attr :catalog_form, Phoenix.HTML.Form, required: true
+  attr :catalog_results, :list, required: true
+  attr :custom_form, Phoenix.HTML.Form, required: true
+  attr :goal_keys, :any, required: true
+  attr :names, :map, required: true
+
+  defp add_skill_sheet(assigns) do
+    assigns = assign(assigns, :query, String.trim(assigns.catalog_form[:q].value))
+
+    ~H"""
+    <.sheet id="add-skill-sheet" show on_cancel={JS.push("close_add")}>
+      <:title>Add a skill</:title>
+
+      <.form
+        for={@catalog_form}
+        id="catalog-form"
+        phx-change="catalog_change"
+        phx-submit="add_catalog"
+      >
+        <h3 class="mb-3 font-display text-base font-semibold text-ink">From the catalog</h3>
+        <.input
+          field={@catalog_form[:q]}
+          id="catalog-search"
+          type="search"
+          label="Find a skill"
+          placeholder="GraphQL, Rust, Kafka"
+          autocomplete="off"
+          phx-debounce="200"
+        />
+        <fieldset :if={@catalog_results != []} id="catalog-results" class="mb-4">
+          <legend class="sr-only">Pick a skill</legend>
+          <div class="flex flex-wrap gap-2">
+            <label
+              :for={{key, name} <- @catalog_results}
+              for={"catalog-#{key}"}
+              class={[
+                "group inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line-strong/60 bg-surface py-1.5 pr-3 pl-3",
+                "text-sm font-medium text-ink transition-colors duration-(--motion-fast) hover:border-primary",
+                "has-checked:border-primary has-checked:bg-primary-soft has-checked:text-primary-soft-ink",
+                "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary",
+                "has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:text-ink-muted"
+              ]}
+            >
+              <input
+                type="radio"
+                id={"catalog-#{key}"}
+                name="key"
+                value={key}
+                checked={@catalog_form[:key].value == key}
+                disabled={key in @goal_keys}
+                class="sr-only"
+              />
+              <.icon name="hero-check-mini" class="hidden size-4 group-has-checked:block" />
+              {name}
+              <.tag :if={key in @goal_keys}>in your goal</.tag>
+            </label>
+          </div>
+        </fieldset>
+        <p
+          :if={@catalog_results == [] && @query != ""}
+          id="no-catalog-match"
+          role="status"
+          class="mb-4 text-sm text-ink-muted"
+        >
+          No skill matches “{@query}”. Add it as your own skill below.
+        </p>
+        <.field label="Target level" class="mb-4">
+          <.level_picker
+            id="catalog-level"
+            name="level"
+            value={@catalog_form[:level].value}
+            label="Target level for the catalog skill"
+            min={1}
+            size="sm"
+          />
+        </.field>
+        <.button
+          type="submit"
+          id="add-catalog-button"
+          variant="primary"
+          disabled={is_nil(@catalog_form[:key].value)}
+          class="w-full sm:w-auto"
+        >
+          Add to goal
+        </.button>
+      </.form>
+
+      <div class="my-6 flex items-center gap-3 text-sm text-ink-faint" aria-hidden="true">
+        <span class="h-px flex-1 bg-line" /> or <span class="h-px flex-1 bg-line" />
+      </div>
+
+      <.form
+        for={@custom_form}
+        id="custom-skill-form"
+        phx-change="custom_change"
+        phx-submit="add_custom"
+      >
+        <h3 class="mb-3 font-display text-base font-semibold text-ink">Your own skill</h3>
+        <.input
+          field={@custom_form[:name]}
+          id="custom-name"
+          label="Name"
+          placeholder="Ash Framework"
+          autocomplete="off"
+        />
+        <.input
+          field={@custom_form[:builds_on]}
+          id="custom-builds-on"
+          type="select"
+          label="Builds on"
+          hint="Optional. uform plans it first, up to working level."
+          prompt="Nothing in particular"
+          options={skill_options(@names)}
+        />
+        <.field label="Target level" class="mb-4">
+          <.level_picker
+            id="custom-level"
+            name={@custom_form[:level].name}
+            value={@custom_form[:level].value || 2}
+            label="Target level for your skill"
+            min={1}
+            size="sm"
+          />
+        </.field>
+        <.button type="submit" id="add-custom-button" variant="primary" class="w-full sm:w-auto">
+          Create and add
+        </.button>
+      </.form>
+    </.sheet>
+    """
+  end
+end

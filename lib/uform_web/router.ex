@@ -62,7 +62,7 @@ defmodule UformWeb.Router do
       on_mount: [{UformWeb.UserAuth, :require_authenticated}, UformWeb.LocalDate] do
       live "/today", ShellLive, :today
       live "/path", ShellLive, :path
-      live "/gaps", ShellLive, :gaps
+      live "/gaps", GapsLive, :index
       live "/progress", ShellLive, :progress
       live "/profile", ProfileLive, :edit
       live "/users/settings", UserLive.Settings, :edit
