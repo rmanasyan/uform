@@ -25,6 +25,8 @@ defmodule Uform.IsolationTest do
     assert {:error, :not_found} = Paths.log_session(b, pending.id, 20, @today)
     assert {:error, :no_profile} = Paths.progress(b, @today)
     assert {:error, :no_path} = Paths.log_missed(b, @today)
+    assert {:error, :not_found} = Paths.skip_step(b, pending.id)
+    assert Paths.list_versions(b) == []
 
     # Even with a profile of their own, B still sees nothing of A's.
     {:ok, _} =
@@ -35,6 +37,7 @@ defmodule Uform.IsolationTest do
       })
 
     assert {:error, :not_found} = Paths.complete_step(b, pending.id)
+    assert {:error, :not_found} = Paths.skip_step(b, pending.id)
     assert {:error, :no_path} = Paths.progress(b, @today)
 
     assert Repo.all(PathStep) |> Enum.sort_by(& &1.id) == steps_before

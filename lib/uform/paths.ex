@@ -4,10 +4,11 @@ defmodule Uform.Paths do
 
   `generate/2` plans from the profile (`Uform.Profiles.planning_input/2`) and
   stores the result as the profile's active `LearningPath`. When one exists,
-  its done steps are carried into the new version (keeping `done_at`), the
-  old version is marked `:superseded`, and the diff between the old and new
-  pending steps is stored on the new path. Done steps are immutable: the new
-  plan is built from levels that already include them.
+  its settled steps (done, or skipped by the learner) are carried into the
+  new version (done ones keep `done_at`), the old version is marked
+  `:superseded`, and the diff between the old and new pending steps is
+  stored on the new path. Settled steps are immutable: the new plan is built
+  from levels that already include them.
 
   Study time is logged with `log_session/4` and `log_missed/2`. Schedules are
   never stored: `progress/2` recomputes them on every read from the remaining
@@ -18,8 +19,8 @@ defmodule Uform.Paths do
   A pending step's remaining minutes are `max(est_minutes - logged, 0)`.
   `logged` is the sum of the profile's `:done` sessions, across every path
   version, for the step's `skill_key`, counting only sessions whose recorded
-  `to_level` is above the highest level a done step of that skill already
-  reached. Partial progress therefore follows the skill through replans, while
+  `to_level` is above the highest level a settled (done or skipped) step of
+  that skill already reached. Partial progress therefore follows the skill through replans, while
   time spent on a finished step (Elixir 0 to 3) is not charged against the step
   that raises it further (Elixir 3 to 4).
 
@@ -68,15 +69,30 @@ defmodule Uform.Paths do
     )
   end
 
+  @doc """
+  The user's path versions, newest first, without their steps: each has its
+  `version`, `status`, `diff` (nil for version 1) and `inserted_at`, for a
+  version history.
+  """
+  @spec list_versions(Scope.t()) :: [LearningPath.t()]
+  def list_versions(%Scope{user: user}) do
+    Repo.all(
+      from p in LearningPath,
+        join: pr in assoc(p, :profile),
+        where: pr.user_id == ^user.id,
+        order_by: [desc: p.version]
+    )
+  end
+
   ## Generating
 
   @doc """
   Plans the user's active goal from `today` and stores it as the active path.
 
   The first call creates version 1. Later calls supersede the active version:
-  its done steps are kept (with `done_at`), the plan is built from levels
-  raised to those steps' targets, coach notes follow their step (same skill,
-  `from_level` and `to_level`, done or pending), and the new path stores a
+  its settled steps are kept (done ones with `done_at`), the plan is built
+  from levels raised to those steps' targets, coach notes follow their step
+  (same skill, `from_level` and `to_level`), and the new path stores a
   JSON-safe `diff`:
   `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
   "delta_minutes" => n, "delta_finish_days" => n | nil}`. `finish_on` and
@@ -96,12 +112,12 @@ defmodule Uform.Paths do
           | {:error, :no_profile | :no_goal | {:cycle, [String.t()]} | Ecto.Changeset.t()}
   def generate(%Scope{} = scope, %Date{} = today) do
     old = active_path(scope)
-    done_steps = done_steps(old)
+    settled = settled_steps(old)
 
     with {:ok, input} <- Profiles.planning_input(scope, today),
-         input = %{input | levels: raise_levels(input.levels, done_steps)},
+         input = %{input | levels: raise_levels(input.levels, settled)},
          {:ok, outcome} <- Planning.build(input) do
-      plan = Replanner.rebase(done_steps, outcome.plan)
+      plan = Replanner.rebase(settled, outcome.plan)
       profile = Profiles.get_profile(scope)
       steps = step_changesets(old, plan, outcome.plan.skipped)
       budget = LearningPath.budget_snapshot(input.availability)
@@ -122,15 +138,15 @@ defmodule Uform.Paths do
     end
   end
 
-  defp done_steps(nil), do: []
+  defp settled_steps(nil), do: []
 
-  defp done_steps(%LearningPath{steps: steps}) do
-    for %PathStep{status: :done} = ps <- steps, do: PathStep.to_step(ps, 0)
+  defp settled_steps(%LearningPath{steps: steps}) do
+    for ps <- steps, PathStep.settled?(ps), do: PathStep.to_step(ps, 0)
   end
 
-  # The new plan starts where the done steps ended.
-  defp raise_levels(levels, done_steps) do
-    Enum.reduce(done_steps, levels, fn %Step{key: key, to: to}, acc ->
+  # The new plan starts where the settled steps ended.
+  defp raise_levels(levels, settled) do
+    Enum.reduce(settled, levels, fn %Step{key: key, to: to}, acc ->
       Map.update(acc, key, to, &max(&1, to))
     end)
   end
@@ -143,8 +159,8 @@ defmodule Uform.Paths do
   end
 
   # Both sides are the remaining work, scheduled from the same `today`.
-  # The new plan carries the old version's done steps, so the same logged
-  # minutes (and done-step ceilings) apply to both.
+  # The new plan carries the old version's settled steps, so the same logged
+  # minutes (and settled-step ceilings) apply to both.
   defp encode_diff(old, plan, availability, today) do
     logged = logged_minutes(old)
 
@@ -183,7 +199,8 @@ defmodule Uform.Paths do
   end
 
   # Rows of the new version. A done step keeps its `done_at`, and every step
-  # keeps the coach notes of the old row with the same skill and levels.
+  # keeps the coach notes of the old row (pending or settled) with the same
+  # skill and levels.
   defp step_changesets(old, plan, skipped) do
     carried = carried_rows(old)
     now = DateTime.utc_now(:second)
@@ -202,7 +219,7 @@ defmodule Uform.Paths do
   defp carried_rows(nil), do: %{}
 
   defp carried_rows(%LearningPath{steps: steps}) do
-    for %PathStep{status: status} = ps <- steps, status in [:done, :pending], into: %{} do
+    for ps <- steps, ps.status == :pending or PathStep.settled?(ps), into: %{} do
       {{ps.skill_key, ps.from_level, ps.to_level}, ps}
     end
   end
@@ -248,6 +265,27 @@ defmodule Uform.Paths do
       else
         step
         |> Ecto.Changeset.change(status: :done, done_at: DateTime.utc_now(:second))
+        |> Repo.update()
+        |> broadcast(scope, step.path_id)
+      end
+    end
+  end
+
+  @doc """
+  Skips a pending step of the active path, for a step the learner already
+  knows or does not need. The step keeps its position and counts as
+  satisfied: it leaves `next_step`, the remaining minutes and the step count
+  of `progress/2`, and like a done step it carries into new versions instead
+  of being planned again (see `generate/2`). Idempotent for skipped steps.
+  """
+  @spec skip_step(Scope.t(), Ecto.UUID.t()) :: {:ok, PathStep.t()} | {:error, :not_found}
+  def skip_step(%Scope{} = scope, step_id) do
+    with {:ok, step} <- fetch_step(scope, step_id, [:pending, :skipped]) do
+      if step.status == :skipped do
+        {:ok, step}
+      else
+        step
+        |> Ecto.Changeset.change(status: :skipped)
         |> Repo.update()
         |> broadcast(scope, step.path_id)
       end
@@ -384,11 +422,11 @@ defmodule Uform.Paths do
     )
     |> Repo.all()
     |> Enum.group_by(&elem(&1, 0), fn {_, to, sum} -> {to || 0, sum} end)
-    |> then(&{&1, done_ceilings(path)})
+    |> then(&{&1, settled_ceilings(path)})
   end
 
-  defp done_ceilings(path) do
-    for %PathStep{status: :done} = s <- path.steps, reduce: %{} do
+  defp settled_ceilings(path) do
+    for s <- path.steps, PathStep.settled?(s), reduce: %{} do
       acc -> Map.update(acc, s.skill_key, s.to_level, &max(&1, s.to_level))
     end
   end

@@ -362,6 +362,82 @@ defmodule Uform.PathsTest do
     end
   end
 
+  describe "versions and skipping" do
+    test "list_versions/1 lists the user's versions newest first, without steps" do
+      {scope, v1} = planned_scope()
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert [%LearningPath{} = newest, %LearningPath{} = oldest] = Paths.list_versions(scope)
+      assert {newest.id, newest.version, newest.status} == {v2.id, 2, :active}
+      assert {oldest.id, oldest.version, oldest.status} == {v1.id, 1, :superseded}
+      assert newest.diff == v2.diff
+      assert oldest.diff == nil
+      assert %DateTime{} = newest.inserted_at
+      refute Ecto.assoc_loaded?(newest.steps)
+
+      assert Paths.list_versions(user_scope_fixture()) == []
+    end
+
+    test "skip_step/2 moves next_step and progress past a pending step" do
+      {scope, v1} = planned_scope()
+      [first, second | _] = pending(v1)
+      {:ok, before} = Paths.progress(scope, @today)
+      Paths.subscribe(scope)
+
+      assert {:ok, %PathStep{status: :skipped} = skipped} = Paths.skip_step(scope, first.id)
+      assert skipped.position == first.position
+      path_id = v1.id
+      assert_receive {:path_changed, ^path_id}
+      assert {:ok, %PathStep{status: :skipped}} = Paths.skip_step(scope, first.id)
+
+      {:ok, progress} = Paths.progress(scope, @today)
+      assert progress.next_step.id == second.id
+      assert progress.remaining_minutes == before.remaining_minutes - first.est_minutes
+      assert progress.step_count == before.step_count - 1
+
+      # a skipped step takes no more work, and only pending steps can be skipped
+      assert {:error, :not_found} = Paths.complete_step(scope, first.id)
+      assert {:error, :not_found} = Paths.log_session(scope, first.id, 10, @today)
+      {:ok, _} = Paths.complete_step(scope, second.id)
+      assert {:error, :not_found} = Paths.skip_step(scope, second.id)
+      assert {:error, :not_found} = Paths.skip_step(scope, "nope")
+    end
+
+    test "a skipped step stays skipped through a replan" do
+      {scope, v1} = planned_scope()
+      first = hd(pending(v1))
+      {:ok, _} = Paths.skip_step(scope, first.id)
+
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert v2.version == 2
+      assert %PathStep{status: :skipped, position: position} = step_like(v2, first)
+      assert is_integer(position)
+      refute Enum.any?(pending(v2), &(&1.skill_key == first.skill_key))
+      refute %{"key" => first.skill_key, "to" => first.to_level} in v2.diff["added"]
+      assert v2.total_minutes == Enum.sum_by(pending(v2), & &1.est_minutes)
+    end
+  end
+
+  test "time logged before skipping a step is not charged to the step that raises it" do
+    scope = goal_scope()
+    {:ok, v1} = Paths.generate(scope, @today)
+    raisable = Enum.find(pending(v1), &(&1.to_level < 4 and &1.importance == :core))
+
+    {:ok, _} = Paths.log_session(scope, raisable.id, 10, @today)
+    {:ok, _} = Paths.skip_step(scope, raisable.id)
+    {:ok, _} = Profiles.add_goal_skill(scope, raisable.skill_key, raisable.to_level + 1)
+    {:ok, v2} = Paths.generate(scope, @today)
+
+    higher = Enum.find(pending(v2), &(&1.skill_key == raisable.skill_key))
+    assert {higher.from_level, higher.to_level} == {raisable.to_level, raisable.to_level + 1}
+
+    {:ok, progress} = Paths.progress(scope, @today)
+    assert progress.remaining_minutes == v2.total_minutes
+  end
+
   test "broadcasts path changes" do
     scope = goal_scope()
     Paths.subscribe(scope)

@@ -2,7 +2,10 @@ defmodule Uform.Paths.PathStep do
   @moduledoc """
   A stored step of a path version: raise `skill_key` from `from_level` to
   `to_level`. Mirrors `Uform.Planning.Step`, plus status and `done_at`.
-  Skipped steps (too small to schedule) are stored with a nil `position`.
+
+  Steps the planner skipped (too small to schedule) are stored with a nil
+  `position`. Steps the learner skipped (`Uform.Paths.skip_step/2`) keep
+  theirs; like done steps they are `settled?/1` and carry into new versions.
   """
 
   use Ecto.Schema
@@ -110,6 +113,15 @@ defmodule Uform.Paths.PathStep do
   """
   @spec plan_fields(t()) :: map()
   def plan_fields(%__MODULE__{} = ps), do: Map.take(ps, @plan_fields)
+
+  @doc """
+  Whether the learner settled this step: it is done, or the learner skipped
+  it. Settled steps carry into every new version of the path.
+  """
+  @spec settled?(t()) :: boolean()
+  def settled?(%__MODULE__{status: :done}), do: true
+  def settled?(%__MODULE__{status: :skipped, position: position}), do: not is_nil(position)
+  def settled?(%__MODULE__{}), do: false
 
   @doc """
   The core `Step` for this row. Pure. A pending step's minutes are what is
