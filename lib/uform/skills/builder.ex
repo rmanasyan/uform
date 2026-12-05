@@ -1,11 +1,14 @@
 defmodule Uform.Skills.Builder do
   @moduledoc """
-  Reads the catalog data files and validates them. Used at compile time by
-  `Uform.Skills.Catalog`; this is the only place that does file IO.
+  Reads and validates the catalog data files. It does file IO, so it is only
+  invoked at compile time by `Uform.Skills.Catalog`, never at runtime.
   """
 
   alias Uform.Planning.Target
   alias Uform.Skills.{Affinity, GoalTemplate, Prerequisite, Skill}
+
+  @kinds [:role, :project, :stack]
+  @importances [:core, :recommended]
 
   @special_slugs %{
     "C#" => "csharp",
@@ -33,11 +36,17 @@ defmodule Uform.Skills.Builder do
   @doc """
   Builds the catalog fields from the data files in `dir`.
 
-  Raises `ArgumentError` if any key reference is unknown.
+  Raises `ArgumentError` naming the offending value if a file is malformed or
+  any key reference, level, kind, importance, complexity or factor is invalid.
   """
   # Evaluates our own repo-controlled data files at compile time; no user input reaches it.
   # sobelow_skip ["RCE.CodeModule", "Traversal.FileModule"]
-  @spec build(Path.t()) :: map()
+  @spec build(Path.t()) :: %{
+          skills: %{String.t() => Skill.t()},
+          prerequisites: [Prerequisite.t()],
+          affinities: [Affinity.t()],
+          goal_templates: [GoalTemplate.t()]
+        }
   def build(dir) do
     kit = dir |> Path.join("skills.json") |> File.read!() |> Jason.decode!()
     {extensions, _} = dir |> Path.join("extensions.exs") |> Code.eval_file()
@@ -46,8 +55,10 @@ defmodule Uform.Skills.Builder do
     {affinities, _} = dir |> Path.join("affinities.exs") |> Code.eval_file()
     {goals, _} = dir |> Path.join("goals.exs") |> Code.eval_file()
 
+    skills = build_skills(kit, extensions, complexity)
+
     data = %{
-      skills: build_skills(kit, extensions, complexity),
+      skills: skills,
       prerequisites: Enum.map(prerequisites, &prerequisite/1),
       affinities: Enum.map(affinities, &affinity/1),
       goal_templates: Enum.map(goals, &goal_template/1)
@@ -57,8 +68,15 @@ defmodule Uform.Skills.Builder do
     data
   end
 
+  @extension_fields [:key, :name, :category, :complexity]
+
   defp build_skills(kit, extensions, complexity) do
     names = Map.new(kit, &{&1["id"], &1["name"]})
+    kit_keys = Map.new(kit, &{slug(&1["name"]), true})
+
+    for key <- Map.keys(complexity), not is_map_key(kit_keys, key) do
+      raise ArgumentError, "unknown skill key #{inspect(key)} in complexity.exs"
+    end
 
     kit_skills =
       for %{"id" => id, "name" => name} = entry <- kit do
@@ -68,19 +86,24 @@ defmodule Uform.Skills.Builder do
           key: key,
           name: name,
           category: entry["parent_id"] && slug(Map.fetch!(names, entry["parent_id"])),
-          complexity: Map.get(complexity, key, 1.0) * 1.0,
+          complexity: check_complexity!(Map.get(complexity, key, 1.0), key),
           origin: :kit,
           kit_id: id
         }
       end
 
     added =
-      for %{key: key, name: name} = ext <- extensions do
+      for ext <- extensions do
+        for field <- @extension_fields, not is_map_key(ext, field) do
+          raise ArgumentError,
+                "extension #{inspect(ext)} is missing required field #{inspect(field)}"
+        end
+
         %Skill{
-          key: key,
-          name: name,
+          key: ext.key,
+          name: ext.name,
           category: ext.category,
-          complexity: ext.complexity * 1.0,
+          complexity: check_complexity!(ext.complexity, ext.key),
           origin: :added
         }
       end
@@ -95,6 +118,16 @@ defmodule Uform.Skills.Builder do
 
     skills
   end
+
+  defp check_complexity!(value, _key) when is_float(value) and value >= 0.3 and value <= 1.6,
+    do: value
+
+  defp check_complexity!(value, key),
+    do:
+      raise(
+        ArgumentError,
+        "complexity #{inspect(value)} for #{inspect(key)} must be a float in 0.3..1.6"
+      )
 
   defp prerequisite({skill, requires, min_level}),
     do: %Prerequisite{skill: skill, requires: requires, min_level: min_level}
@@ -114,33 +147,58 @@ defmodule Uform.Skills.Builder do
     }
   end
 
-  defp validate!(data) do
-    keys = data.skills
-
-    check = fn key, where ->
-      unless is_map_key(keys, key),
-        do: raise(ArgumentError, "unknown skill key #{inspect(key)} in #{where}")
+  defp validate!(%{skills: skills} = data) do
+    for {_, %Skill{category: category} = s} <- skills, category != nil do
+      check_key!(skills, category, "category of #{inspect(s.key)}")
     end
 
-    for {_, s} <- data.skills, s.category != nil do
-      check.(s.category, "category of #{s.key}")
-    end
+    Enum.each(data.prerequisites, &validate_prerequisite!(&1, skills))
+    Enum.each(data.affinities, &validate_affinity!(&1, skills))
+    Enum.each(data.goal_templates, &validate_goal!(&1, skills))
+  end
 
-    for p <- data.prerequisites do
-      check.(p.skill, "prerequisites")
-      check.(p.requires, "prerequisites")
-    end
+  defp validate_prerequisite!(p, skills) do
+    where = "prerequisite #{inspect(p.skill)} -> #{inspect(p.requires)}"
+    check_key!(skills, p.skill, where)
+    check_key!(skills, p.requires, where)
+    check_level!(p.min_level, where)
 
-    for a <- data.affinities do
-      check.(a.from, "affinities")
-      check.(a.to, "affinities")
+    if p.skill == p.requires,
+      do: raise(ArgumentError, "#{where}: a skill cannot require itself")
+  end
 
-      if a.factor <= 0 or a.factor > 0.6,
-        do: raise(ArgumentError, "affinity factor out of (0, 0.6]: #{inspect(a)}")
-    end
+  defp validate_affinity!(a, skills) do
+    where = "affinity #{inspect(a.from)} -> #{inspect(a.to)}"
+    check_key!(skills, a.from, where)
+    check_key!(skills, a.to, where)
 
-    for g <- data.goal_templates, t <- g.targets, do: check.(t.key, "goal #{g.key}")
+    if not (is_float(a.factor) and a.factor > 0 and a.factor <= 0.6),
+      do: raise(ArgumentError, "#{where}: factor #{inspect(a.factor)} is not in (0, 0.6]")
+  end
 
-    :ok
+  defp validate_goal!(g, skills) do
+    if g.kind not in @kinds,
+      do: raise(ArgumentError, "goal #{inspect(g.key)}: kind #{inspect(g.kind)} is invalid")
+
+    Enum.each(g.targets, &validate_target!(&1, g.key, skills))
+  end
+
+  defp validate_target!(t, goal_key, skills) do
+    where = "goal #{inspect(goal_key)} target #{inspect(t.key)}"
+    check_key!(skills, t.key, where)
+    check_level!(t.level, where)
+
+    if t.importance not in @importances,
+      do: raise(ArgumentError, "#{where}: importance #{inspect(t.importance)} is invalid")
+  end
+
+  defp check_key!(skills, key, where) do
+    if not is_map_key(skills, key),
+      do: raise(ArgumentError, "unknown skill key #{inspect(key)} in #{where}")
+  end
+
+  defp check_level!(level, where) do
+    if level not in 1..4,
+      do: raise(ArgumentError, "#{where}: level #{inspect(level)} is not in 1..4")
   end
 end

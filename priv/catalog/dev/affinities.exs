@@ -62,8 +62,6 @@
   {"golang", "otp", 0.2,
    "Lightweight concurrency and message passing between workers carry over conceptually."},
   {"golang", "tokio", 0.25, "Concurrent tasks, channels and async I/O thinking carry over."},
-  {"javascript", "tokio", 0.15,
-   "Async and await, futures and event-driven I/O are familiar, though ownership is new."},
   {"cpp", "rust", 0.35,
    "Systems concepts such as memory layout, references and RAII carry over."},
   {"python", "machine-learning", 0.2,

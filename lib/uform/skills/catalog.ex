@@ -45,10 +45,20 @@ defmodule Uform.Skills.Catalog do
     end
   end
 
-  # The struct is not defined yet while the module body runs, so tag the map by hand.
-  @dev Map.put(Builder.build(@dir), :__struct__, __MODULE__)
+  @data Builder.build(@dir)
+  @skills @data.skills
+  @prerequisites @data.prerequisites
+  @affinities @data.affinities
+  @goal_templates @data.goal_templates
 
   @doc "The development catalog, precomputed at compile time."
   @spec dev() :: t()
-  def dev, do: @dev
+  def dev do
+    %__MODULE__{
+      skills: @skills,
+      prerequisites: @prerequisites,
+      affinities: @affinities,
+      goal_templates: @goal_templates
+    }
+  end
 end
