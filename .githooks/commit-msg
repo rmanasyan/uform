@@ -6,7 +6,8 @@
 msg_file="$1"
 worklog=".worklog/README.md"
 
-body=$(grep -v '^#' "$msg_file")
+# Drop everything below a `git commit -v` scissors line, then comment lines.
+body=$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$msg_file" | grep -v '^#')
 
 malformed=$(printf '%s\n' "$body" | grep -iE '^decisions?:' | grep -vE '^Decision: D[0-9]+$')
 if [ -n "$malformed" ]; then
@@ -17,7 +18,8 @@ fi
 decisions=$(printf '%s\n' "$body" | grep -E '^Decision: D[0-9]+$' | sed 's/^Decision: //')
 
 if [ -n "$decisions" ]; then
-  staged_log=$(git show ":$worklog" 2>/dev/null || cat "$worklog" 2>/dev/null)
+  # Fail closed: only the staged (index) work log counts, never an untracked file.
+  staged_log=$(git show ":$worklog" 2>/dev/null)
   for id in $decisions; do
     if ! printf '%s\n' "$staged_log" | grep -qE "^### $id\. "; then
       echo "commit-msg: $id is not logged in $worklog (staged version). Add '### $id. ...' first." >&2
@@ -38,7 +40,8 @@ if [ -n "$decisions" ]; then
     echo "commit-msg: 'Decision: Dn' trailers must be the last lines of the message (put them after Co-Authored-By)." >&2
     exit 1
   fi
-elif git diff --cached --name-only | grep -qE '^(lib|test|config|priv|assets)/'; then
+elif [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ] &&
+  git diff --cached --name-only | grep -qE '^(lib|test|config|priv|assets)/'; then
   echo "commit-msg: note: code changed without a 'Decision: Dn' trailer. Does this commit carry out one of these?" >&2
   grep -E '^### D[0-9]+\. ' "$worklog" 2>/dev/null | sed 's/^### /  /' >&2
 fi

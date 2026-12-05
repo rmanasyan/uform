@@ -4,7 +4,6 @@
     "allow": [
       "Bash(mix:*)",
       "Bash(elixir:*)",
-      "Bash(iex:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",

@@ -3,11 +3,12 @@
 #   scripts/decisions.sh           print "Dn: <hashes>" (or NONE) per decision
 #   scripts/decisions.sh --write   also fill each decision's "Commits:" line
 set -eu
+cd "$(git rev-parse --show-toplevel)"
 worklog=".worklog/README.md"
 write=false
 [ "${1:-}" = "--write" ] && write=true
 
-ids=$(grep -oE '^### D[0-9]+\.' "$worklog" | sed -E 's/^### (D[0-9]+)\./\1/')
+ids=$(grep -oE '^### D[0-9]+\. ' "$worklog" | sed -E 's/^### (D[0-9]+)\. /\1/')
 missing=0
 
 for id in $ids; do

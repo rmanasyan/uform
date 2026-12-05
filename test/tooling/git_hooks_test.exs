@@ -9,6 +9,14 @@ defmodule Uform.Tooling.GitHooksTest do
   @project_root File.cwd!()
   # Built at runtime so this file never contains a key-shaped literal.
   @fake_key "sk-" <> "ant-" <> "api03-" <> String.duplicate("x", 24)
+  # Isolate the throwaway repos from the developer's global git config and env.
+  @git_env [
+    {"GIT_CONFIG_GLOBAL", "/dev/null"},
+    {"GIT_CONFIG_NOSYSTEM", "1"},
+    {"GIT_DIR", nil},
+    {"GIT_INDEX_FILE", nil},
+    {"GIT_WORK_TREE", nil}
+  ]
 
   setup do
     dir = Path.join(System.tmp_dir!(), "uform-hooks-#{System.unique_integer([:positive])}")
@@ -51,6 +59,21 @@ defmodule Uform.Tooling.GitHooksTest do
     test "accepts a commit without trailers", %{dir: dir} do
       assert {_out, 0} = commit_msg(dir, "Fix typo in README\n")
     end
+
+    test "accepts trailers in a verbose commit message with a scissors diff", %{dir: dir} do
+      msg = """
+      Add thing
+
+      Decision: D1
+      # Please enter the commit message for your changes.
+      # ------------------------ >8 ------------------------
+      # Do not modify or remove the line above.
+      diff --git a/notes.txt b/notes.txt
+      +hello
+      """
+
+      assert {_out, 0} = commit_msg(dir, msg)
+    end
   end
 
   describe "pre-commit" do
@@ -81,16 +104,22 @@ defmodule Uform.Tooling.GitHooksTest do
       git!(dir, ["add", "notes.txt"])
       assert {_out, 0} = run_hook(dir, "pre-commit")
     end
+
+    test "pre-commit format-checks staged Elixir files with spaces in their names", %{dir: dir} do
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.write!(Path.join(dir, "lib/my file.ex"), "defmodule MyFile do\nend\n")
+      git!(dir, ["add", "lib/my file.ex"])
+      assert {_out, 0} = run_hook(dir, "pre-commit")
+    end
   end
 
   describe "scripts/decisions.sh" do
     test "lists tagged commits and fills the Commits line", %{dir: dir} do
-      git!(dir, ["commit", "-q", "-m", "First\n\nDecision: D1"])
-      {sha, 0} = System.cmd("git", ["rev-parse", "--short", "HEAD"], cd: dir)
+      git!(dir, ["commit", "-q", "--no-verify", "-m", "First\n\nDecision: D1"])
+      {sha, 0} = cmd(dir, "git", ["rev-parse", "--short", "HEAD"])
       sha = String.trim(sha)
 
-      {out, 0} =
-        System.cmd("sh", ["scripts/decisions.sh", "--write"], cd: dir, stderr_to_stdout: true)
+      {out, 0} = cmd(dir, "sh", ["scripts/decisions.sh", "--write"])
 
       assert out =~ "D1: #{sha}"
       assert out =~ "D2: NONE"
@@ -105,7 +134,7 @@ defmodule Uform.Tooling.GitHooksTest do
   end
 
   defp run_hook(dir, hook, args \\ []) do
-    System.cmd("sh", [Path.join(".githooks", hook) | args], cd: dir, stderr_to_stdout: true)
+    cmd(dir, "sh", [Path.join(".githooks", hook) | args])
   end
 
   defp write_worklog(dir, ids) do
@@ -119,7 +148,11 @@ defmodule Uform.Tooling.GitHooksTest do
   end
 
   defp git!(dir, args) do
-    {_out, 0} = System.cmd("git", args, cd: dir, stderr_to_stdout: true)
+    {_out, 0} = cmd(dir, "git", args)
     :ok
+  end
+
+  defp cmd(dir, executable, args) do
+    System.cmd(executable, args, cd: dir, env: @git_env, stderr_to_stdout: true)
   end
 end

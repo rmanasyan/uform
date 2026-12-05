@@ -23,7 +23,7 @@ Prerequisites:
 
 ```bash
 git clone <this repo> uform && cd uform
-mix setup            # deps, database, migrations, seeds, assets
+mix setup            # git hooks, deps, database, migrations, seeds, assets
 mix phx.server       # then open http://localhost:4000
 ```
 
