@@ -12,9 +12,12 @@ defmodule UformWeb.PathComponents do
   @doc """
   One stored step of the path: name, level change, estimate bar (with the
   time already studied when `remaining` is given), transfer saving and
-  note, and why it's in the plan. `names` maps skill keys to names (see
+  note, and why it's in the plan. A skipped step says why it was skipped
+  (`UformWeb.PlanText.skipped_reason/2`: you skipped it, or it's under the
+  planner's threshold). `names` maps skill keys to names (see
   `UformWeb.PlanText.names/1`); `position` overrides the stored one, for a
-  list numbered without skipped steps.
+  list numbered without skipped steps. `frame={false}` draws it as a row
+  inside a surface that already frames it (see `step_card/1`).
   """
   attr :id, :string, required: true
   attr :step, PathStep, required: true
@@ -23,6 +26,7 @@ defmodule UformWeb.PathComponents do
   attr :remaining, :integer, default: nil, doc: "minutes left on a pending step"
   attr :position, :integer, default: nil
   attr :origin, :atom, default: :kit, doc: "where the skill comes from (`:kit`, `:added`, ...)"
+  attr :frame, :boolean, default: true
   attr :class, :any, default: nil
   slot :actions
 
@@ -34,7 +38,8 @@ defmodule UformWeb.PathComponents do
         progress: progress(step, assigns.remaining),
         transfer_from:
           step.transfer_from && PlanText.skill_name(assigns.names, step.transfer_from),
-        reasons: PlanText.reasons(step.reasons, assigns.names, step.importance)
+        reasons: PlanText.reasons(step.reasons, assigns.names, step.importance),
+        skip_reason: assigns.state == :skipped && PlanText.skipped_reason(step, assigns.names)
       )
 
     ~H"""
@@ -55,6 +60,8 @@ defmodule UformWeb.PathComponents do
       importance={@step.importance}
       origin={@origin}
       state={@state}
+      skip_reason={@skip_reason || nil}
+      frame={@frame}
       class={@class}
     >
       <:actions :if={@actions != []}>{render_slot(@actions)}</:actions>

@@ -46,9 +46,10 @@ const liveSocket = new LiveSocket("/live", Socket, {
   hooks: {...colocatedHooks},
 })
 
-// Show progress bar on live navigation and form submits, in the brand colour
+// Show progress bar on live navigation and form submits, in the person's amber
+// (--color-primary; the fallback is the same token's value, #a15c00).
 const brand = getComputedStyle(document.documentElement).getPropertyValue("--color-primary").trim()
-topbar.config({barColors: {0: brand || "#1d5c4b"}, shadowColor: "rgba(0, 0, 0, .15)"})
+topbar.config({barColors: {0: brand || "#a15c00"}, shadowColor: "rgba(0, 0, 0, .15)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 

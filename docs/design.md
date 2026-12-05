@@ -73,13 +73,15 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 
 **Type:**
 - `font-sans` and `font-display` are both Host Grotesk; `font-mono` is Atkinson Hyperlegible Mono. All three are self-hosted, latin subset, SIL OFL; the licences sit beside them in `priv/static/fonts/`.
-- `tracking-display` (−0.03em) is for heads.
+- `tracking-display` (−0.03em) is for heads; `tracking-wordmark` (−0.02em) is the wordmark's only.
 - The scale runs at a ratio of 1.2: `text-xs` 12, `sm` 14, `base` 16, `lg` 19, `xl` 23, `2xl` 28, `3xl` 33.
 - App screens stop at `3xl`. `text-4xl` (section, fluid to 56) and `text-5xl` (display, fluid to 84) are the landing page's only.
 
 **Radius, one per nesting level:** `rounded-chip` 4 (new: tags and chips), `rounded-control` 6 (buttons, inputs), `rounded-card` 10 (panels), `rounded-sheet` 12 (floating sheets). No `rounded-full` on a status label.
 
-**Elevation:** `shadow-raise` is a 1px hairline ring, for a selected thumb on a track. `shadow-float` is a hairline ring plus a soft drop in `shade`, for sheets, menus and toasts only.
+**Elevation:** `shadow-raise` is a 1px hairline ring, for a selected thumb on a track. `shadow-selected` is a second, inner pixel of `primary` on a chosen option's edge (pace, level, day). `shadow-float` is a hairline ring plus a soft drop in `shade`, for sheets, menus and toasts only.
+
+**Breakpoint:** `shell:` (60rem, `--breakpoint-shell`) is where the bottom tab bar gives way to the top bar's section tabs.
 
 **Motion:** `--motion-fast` 120ms, `--motion-base` 220ms, `--motion-slow` 320ms; `ease-out-soft` cubic-bezier(0.16, 1, 0.3, 1); `ease-in-soft` for exits.
 
@@ -94,7 +96,7 @@ The name is a sentence, "u form": you form. The wordmark says it with colour alo
 
 **The wordmark** is `UformWeb.Layouts.wordmark/1`:
 - **Type:** Host Grotesk 500 at `text-xl` (23px) in the top bar, `leading-none`.
-- **Tracking:** −0.02em. That's tighter than running text and one step looser than a head's `tracking-display` (−0.03em), which closes the f's crossbar onto the o at 23px.
+- **Tracking:** −0.02em, the `tracking-wordmark` token (`--tracking-wordmark` in `app.css`). That's tighter than running text and one step looser than a head's `tracking-display` (−0.03em), which closes the f's crossbar onto the o at 23px.
 - **Colour:** the u is amber #a15c00 (`primary`) and "form" is ink #17130f (`ink`).
 - **Spacing:** the font's own. There is no manual kern at the u→f seam: at 150px, on a light ground and a dark one, the colour change doesn't open it, and the word still reads as one. The face's one kern in the word, f→o −22 units, stays on.
 - **No final mark:**
@@ -102,7 +104,8 @@ The name is a sentence, "u form": you form. The wordmark says it with colour alo
   - An amber full stop would be a second amber mark beside the u, which splits the one signal.
 - **Nothing else sets the u apart:** no tile, box, gap, second weight or `sr-only` copy.
 - **Accessible name:** the two spans sit inline with no whitespace between them, so a link around the wordmark is named "uform". A flex row, like the old wordmark, reads as "u form".
-- **Size:** pass a size utility through `class` (`<.wordmark class="text-3xl" />`).
+- **Size:** `class` is the size. It defaults to `text-xl` (the top bar), and a caller's size replaces the default rather than competing with it (`<.wordmark class="text-3xl" />`).
+- **The home link** around it carries `px-1.5 py-1` with a matching negative margin, so the focus ring clears the glyphs without moving the word.
 
 **Usage:**
 - **Live or outlined:** use the live wordmark in the app. Use the outlined `priv/static/images/logo.svg` where the face can't load (the README, a social card, slides). Never set the name by hand in a template: call `<.wordmark />`.
@@ -142,18 +145,27 @@ The name is a sentence, "u form": you form. The wordmark says it with colour alo
 
 ## Components
 
-Every public component keeps its name, attrs, slots and values. Task 4 restyles their markup onto this system.
+Every public component keeps its name, attrs, slots and values; new attrs default to the old behaviour. Task 4 restyled their markup onto this system.
 
 **Controls**, with all eight states: default, hover, `:focus-visible`, active, disabled, loading (the `phx-*-loading` variants), error and success.
 
+- **States, the shared recipe:**
+  - Hover darkens a fill or an edge; never a lift or a scale.
+  - Active: `.press` (in `app.css`) sinks a control 1px while it's held, never while disabled. Labels that wrap a native input use `active:translate-y-px`.
+  - Focus: the one global ring (2px `primary`, offset 2px), instant. Full-height nav links, menu rows and inputs draw it inset (`-outline-offset-*`). Never `transition-colors` on a focusable element, because it animates the ring's colour: list the properties.
+  - Disabled: the native attribute, `opacity-55` and `cursor-not-allowed`, all three.
+  - Loading: `phx-click-loading:` / `phx-submit-loading:` dim to 70% with a progress cursor.
+  - Error: a field's edge turns `danger`, it gets `aria-invalid`, and `error/1` says what to fix. Success is the toast or flash that repeats the verb.
 - **Buttons:**
-  - Primary: `bg-primary text-primary-ink`, 500, `rounded-control`, 36 to 40px tall in app screens, with a 44px hit target on phones.
+  - Primary: `bg-primary text-primary-ink`, 500, `rounded-control`. `sm` 32px, `md` 40px, `lg` 48px (the landing page's); `sm` and `md` grow to 44px below `sm`.
   - Secondary: a 1px `border-line-strong` on `bg-surface`, with the same radius and height.
-  - Ghost: text only. Danger: `bg-danger text-danger-ink`.
+  - Ghost: text only, on a transparent 1px edge. Danger: `bg-danger text-danger-ink`.
+  - Every variant keeps a 1px border, so all four are the same size.
   - One primary per screen.
-- **Inputs:** `bg-sunk` inside a 1px `border-line-strong` at `rounded-control`, with the placeholder in `ink-faint`.
-- **Chips and tags:** the label face, a step smaller, sentence case, inside a 1px line at `rounded-chip`, tinted by meaning (`primary-soft`, `cool-soft`, `ok-soft`, `danger-soft`, `warn-soft`). A chip carries state only.
-- **Links:** `text-primary`, underlined in `line-strong`.
+- **Inputs:** `bg-sunk` inside a 1px `border-line-strong` at `rounded-control`, 40px beside a 40px button (44px and 16px text on phones), with the placeholder in `ink-faint`. The edge never changes width: hover darkens it to `ink-faint`, focus draws the ring inset and lifts the well to `bg-surface`.
+- **Chosen options** (pace, level, day): a `line-strong` edge at rest; chosen takes `border-primary`, `bg-sun-soft text-sun-soft-ink` and `shadow-selected`, so the choice reads by its edge as well as its colour. A chosen day also shows a check.
+- **Chips and tags:** the label face, a step smaller, sentence case, inside a 1px line (the tone's own ink at 20%) at `rounded-chip`, tinted by meaning (`primary-soft`, `cool-soft`, `ok-soft`, `danger-soft`, `warn-soft`). A chip carries state only.
+- **Links:** `.link` (in `app.css`): `text-primary`, underlined in `line-strong`; the line turns amber on hover.
 
 From `core_components.ex`:
 - `flash`;
@@ -168,13 +180,13 @@ From `uform_components.ex` and `path_components.ex`:
 | Component | Use it for |
 |---|---|
 | `panel` | A block of content. `tone="today"` marks the one thing to do now (amber); `tone="sunk"` for secondary content. |
-| `tag` | Small status labels: `neutral`, `primary`, `sun`, `warn`, `danger`, `ai`. |
+| `tag` | Small status labels: `neutral`, `primary`, `sun`, `warn`, `danger`, `ai`, and (new) `ok` (done, fits) and `cool` (a reading). |
 | `stat` | A figure (in the mono) and its label (remaining hours, finish date). |
 | `field` | A fieldset around a custom control (level picker, day picker). |
 | `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). |
 | `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "added" (to the kit graph). |
 | `estimate_bar` | Any explained duration: the signature (see Direction). |
-| `step_card`, `path_step` | A path step: `:current`, `:pending`, `:done`, `:skipped`, with an `actions` slot. |
+| `step_card`, `path_step` | A path step: `:current` (amber edge, bright-amber marker), `:pending`, `:done` (ok check), `:skipped` (no level change or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason/2`), with an `actions` slot. `frame={false}` draws it as a row inside a surface that already frames it. |
 | `progress_bar`, `budget_meter` | Steps done; the finish date against the deadline (fits / over by N days). |
 | `segmented` | The pace switcher (Sprint / Steady / Gentle with finish dates). |
 | `timeline` | Versions or steps in order: a trail on one 1px spine. |
@@ -182,7 +194,7 @@ From `uform_components.ex` and `path_components.ex`:
 | `ai_badge` | Where coach text came from: `:ai`, `:cached`, `:fallback` (with reason), `:loading` (M4). |
 | `sheet`, `show_sheet/2`, `hide_sheet/2` | Modal dialogs: a bottom sheet on phones. Render with `:if` plus `show`, and close with `on_cancel`. |
 | `toast` | An in-page confirmation (flash uses the same look). |
-| `skeleton`, `empty_state` | Async loading; nothing yet (with the one action that fixes it). |
+| `skeleton`, `empty_state` | Async loading; nothing yet (an unfilled frame, the icon beside the title, with the one action that fixes it). |
 
 `UformWeb.Format` formats durations (`7.5 h`, `45 min`), signed deltas, dates (`Tue 8 Dec`, with the year only when it differs), level names and paces. It's aliased as `Format` in every template.
 
@@ -193,7 +205,9 @@ From `uform_components.ex` and `path_components.ex`:
   - `active` highlights the tab.
   - `width` is `narrow` for forms, `default` for most pages and `wide` for the path.
 - **App screens** (everything but `/`):
-  - The shell is the top bar, which collapses to the bottom tab bar under 60rem. There is no sidebar: five destinations.
+  - The shell is the top bar, which collapses to the bottom tab bar under 60rem (`shell:`). There is no sidebar: five destinations.
+  - The current tab is marked by more than colour: a 2px `primary` indicator (under the top-bar tab, over the bottom tab) and, in the tab bar, the solid icon.
+  - The account menu is a disclosure (a button with `aria-expanded`, no `aria-haspopup`); Escape closes it and returns focus to the button. A guest's log out ends the demo for good, so it asks first in the `log-out-sheet`.
   - Tables and rows come before cards.
   - Controls are 32 to 40px with a 44px hit target.
   - The accent marks only the primary action, the current selection and state.

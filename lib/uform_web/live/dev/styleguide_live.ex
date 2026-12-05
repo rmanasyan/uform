@@ -1,27 +1,34 @@
 defmodule UformWeb.Dev.StyleguideLive do
   @moduledoc """
   The living style guide (dev only, `/dev/styleguide`): every token and
-  component in every state, with sample data from persona Alex. Used to
-  iterate on the design and for qa-verifier screenshots.
+  component in every state it can show at rest, with sample data from
+  persona Alex. Hover, focus and press show under the pointer and the Tab
+  key. Used to iterate on the design and for ui-reviewer screenshots.
   """
   use UformWeb, :live_view
 
+  # {role, [{token, class}]}, in the order docs/design.md lists them.
   @tokens [
-    {"canvas", "bg-canvas"},
-    {"surface", "bg-surface"},
-    {"sunk", "bg-sunk"},
-    {"line", "bg-line"},
-    {"line-strong", "bg-line-strong"},
-    {"ink", "bg-ink"},
-    {"ink-muted", "bg-ink-muted"},
-    {"primary", "bg-primary"},
-    {"primary-soft", "bg-primary-soft"},
-    {"sun", "bg-sun"},
-    {"sun-soft", "bg-sun-soft"},
-    {"danger", "bg-danger"},
-    {"danger-soft", "bg-danger-soft"},
-    {"warn-soft", "bg-warn-soft"},
-    {"ai-soft", "bg-ai-soft"}
+    {"Surfaces", [{"canvas", "bg-canvas"}, {"surface", "bg-surface"}, {"sunk", "bg-sunk"}]},
+    {"Lines", [{"line", "bg-line"}, {"line-strong", "bg-line-strong"}]},
+    {"Ink", [{"ink", "bg-ink"}, {"ink-muted", "bg-ink-muted"}, {"ink-faint", "bg-ink-faint"}]},
+    {"Primary, the person",
+     [
+       {"primary", "bg-primary"},
+       {"primary-hover", "bg-primary-hover"},
+       {"primary-soft", "bg-primary-soft"}
+     ]},
+    {"Now", [{"sun", "bg-sun"}, {"sun-soft", "bg-sun-soft"}]},
+    {"Cool, the instrument", [{"cool", "bg-cool"}, {"cool-soft", "bg-cool-soft"}]},
+    {"Status",
+     [
+       {"ok", "bg-ok"},
+       {"ok-soft", "bg-ok-soft"},
+       {"danger", "bg-danger"},
+       {"danger-soft", "bg-danger-soft"},
+       {"warn-soft", "bg-warn-soft"},
+       {"ai-soft", "bg-ai-soft"}
+     ]}
   ]
 
   @sample_diff %{
@@ -39,9 +46,16 @@ defmodule UformWeb.Dev.StyleguideLive do
     "ecto" => "Ecto"
   }
 
+  @sessions [
+    %{id: 1, day: "Mon 30 Nov", step: "SQL", minutes: "40 min"},
+    %{id: 2, day: "Tue 1 Dec", step: "SQL", minutes: "20 min"},
+    %{id: 3, day: "Thu 3 Dec", step: "Elixir", minutes: "1.0 h"}
+  ]
+
   @impl true
   def mount(_params, _session, socket) do
-    form = to_form(%{"level" => "2", "study_days" => ["1", "2", "3", "4", "5"]}, as: :sample)
+    form =
+      to_form(%{"level" => "2", "study_days" => ["1", "2", "3", "4", "5"]}, as: :sample)
 
     {:ok,
      assign(socket,
@@ -52,7 +66,8 @@ defmodule UformWeb.Dev.StyleguideLive do
        form: form,
        sheet_open?: false,
        diff: @sample_diff,
-       names: @names
+       names: @names,
+       sessions: @sessions
      )}
   end
 
@@ -76,100 +91,176 @@ defmodule UformWeb.Dev.StyleguideLive do
       <.header>
         Style guide
         <:subtitle>
-          Tokens and components in every state. The app is light only.
+          Every token and component in the states it can show at rest. Hover, press and Tab
+          through to see the rest. The app is light only.
         </:subtitle>
       </.header>
 
-      <div class="space-y-12">
-        <.guide_section title="Colour tokens">
-          <div class="grid grid-cols-3 gap-3 sm:grid-cols-5">
-            <div :for={{name, class} <- @tokens} class="text-xs">
-              <div class={["h-14 rounded-control border border-line", class]} />
-              <p class="mt-1 font-medium text-ink">{name}</p>
+      <div class="space-y-16">
+        <.guide_section id="sg-colour" title="Colour">
+          <div class="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div :for={{role, swatches} <- @tokens}>
+              <h3 class="mb-2 text-sm font-medium text-ink">{role}</h3>
+              <ul class="space-y-1.5">
+                <li :for={{name, class} <- swatches} class="flex items-center gap-3 text-sm">
+                  <span class={["size-8 shrink-0 rounded-control border border-line", class]} />
+                  <span class="text-ink-muted">{name}</span>
+                </li>
+              </ul>
             </div>
           </div>
         </.guide_section>
 
-        <.guide_section title="Type">
-          <div class="space-y-2">
-            <p class="font-display text-5xl font-bold tracking-tight">153.7 h</p>
-            <p class="font-display text-3xl font-bold tracking-tight">
+        <.guide_section id="sg-type" title="Type">
+          <div class="space-y-3">
+            <p class="font-display text-3xl tracking-display text-ink">
               Learn the stack you're moving to
             </p>
-            <p class="font-display text-xl font-semibold">Phoenix LiveView</p>
+            <p class="font-display text-2xl tracking-display text-ink">Your path to Elixir</p>
+            <p class="font-display text-xl tracking-display text-ink">Today's session</p>
+            <p class="font-display text-lg tracking-display text-ink">Phoenix LiveView</p>
             <p class="max-w-prose text-base text-ink">
-              Body text in the system sans. uform skips what carries over from the skills you have and plans the rest into short sessions.
+              Running text in Host Grotesk at 400. uform skips what carries over from the skills
+              you have and plans the rest into short sessions.
             </p>
-            <p class="text-sm text-ink-muted">Secondary text, for reasons and details.</p>
+            <p class="max-w-prose text-sm text-ink-muted">
+              Secondary text, for reasons and details.
+            </p>
             <p class="text-xs text-ink-faint">Hints and captions.</p>
+            <p class="flex flex-wrap items-baseline gap-x-3 text-sm text-ink-muted">
+              <span>What the planner measured is in the mono:</span>
+              <span class="font-mono text-ink tabular-nums">6.4 h</span>
+              <span class="font-mono tabular-nums">−35%</span>
+              <span class="font-mono tabular-nums">Thu 20 May 2027</span>
+              <span class="font-mono tabular-nums">version 3</span>
+            </p>
+            <p class="max-w-prose text-base text-ink">
+              A link reads like <.link href="#sg-colour" id="sg-link" class="link">this one</.link>:
+              amber, underlined in line-strong.
+            </p>
           </div>
         </.guide_section>
 
-        <.guide_section title="Buttons">
-          <div class="flex flex-wrap items-center gap-3">
-            <.button variant="primary">Done</.button>
-            <.button>Log 20 min</.button>
-            <.button variant="ghost">Skip</.button>
-            <.button variant="danger">Remove</.button>
-            <.button variant="primary" size="sm">Small</.button>
+        <.guide_section id="sg-buttons" title="Buttons">
+          <.guide_row title="Variants">
+            <.button id="sg-btn-primary" variant="primary">Mark done</.button>
+            <.button id="sg-btn-secondary">Log 20 min</.button>
+            <.button id="sg-btn-ghost" variant="ghost">Skip, I know it</.button>
+            <.button id="sg-btn-danger" variant="danger">Remove skill</.button>
+          </.guide_row>
+          <.guide_row title="Disabled">
+            <.button variant="primary" disabled>Mark done</.button>
+            <.button disabled>Log 20 min</.button>
+            <.button variant="ghost" disabled>Skip, I know it</.button>
+            <.button variant="danger" disabled>Remove skill</.button>
+          </.guide_row>
+          <.guide_row title="Loading, while LiveView waits">
+            <.button variant="primary" class="phx-click-loading">Mark done</.button>
+            <.button class="phx-click-loading">Log 20 min</.button>
+          </.guide_row>
+          <.guide_row title="Sizes: sm 32, md 40, lg 48 (44 on phones)">
+            <.button variant="primary" size="sm">Add</.button>
+            <.button variant="primary">Save your week</.button>
             <.button variant="primary" size="lg">Try the demo</.button>
-            <.button variant="primary" disabled>Disabled</.button>
-          </div>
+            <.button size="sm" href="#sg-buttons">A link as a button</.button>
+          </.guide_row>
         </.guide_section>
 
-        <.guide_section title="Tags and badges">
-          <div class="flex flex-wrap gap-2">
+        <.guide_section id="sg-forms" title="Form controls">
+          <.form
+            for={@form}
+            id="sample-form"
+            phx-change="change"
+            class="grid gap-x-10 md:grid-cols-2"
+          >
+            <div>
+              <.input field={@form[:name]} label="Display name" placeholder="Alex" />
+              <.input
+                field={@form[:weekly]}
+                type="number"
+                label="Minutes per week"
+                hint="Across all your study days"
+                placeholder="300"
+              />
+              <.input
+                name="err"
+                value="0"
+                label="With an error"
+                errors={["must be greater than 0"]}
+              />
+              <.input id="sg-off" name="off" value="alex@example.com" label="Disabled" disabled />
+              <.input
+                id="sg-ro"
+                name="ro"
+                value="Elixir backend developer"
+                label="Read only"
+                readonly
+              />
+            </div>
+            <div>
+              <.input
+                field={@form[:pace]}
+                type="select"
+                label="Pace"
+                options={[Sprint: "sprint", Steady: "steady", Gentle: "gentle"]}
+              />
+              <.input
+                field={@form[:note]}
+                type="textarea"
+                label="A note for the coach"
+                placeholder="I learn best from small projects."
+              />
+              <.input field={@form[:remember]} type="checkbox" label="Remind me before standup" />
+              <.input id="sg-never" name="never" type="checkbox" label="A disabled choice" disabled />
+              <div class="mt-2 flex items-center gap-2">
+                <.button id="sg-submit" variant="primary">Save</.button>
+                <span class="text-sm text-ink-muted">Inputs and buttons share 40 px.</span>
+              </div>
+            </div>
+            <div class="md:col-span-2">
+              <.field label="Level" hint="How well you know it today">
+                <.level_picker id="sample-level" field={@form[:level]} label="Level" />
+              </.field>
+              <div class="grid gap-x-10 md:grid-cols-2">
+                <.field label="Target level, small">
+                  <.level_picker id="sample-target" name="target" value={3} min={1} size="sm" />
+                </.field>
+                <.field label="Disabled">
+                  <.level_picker id="sample-off" name="off-level" value={1} min={1} disabled />
+                </.field>
+              </div>
+              <.field label="Study days">
+                <.day_picker id="sample-days" field={@form[:study_days]} />
+              </.field>
+              <.field label="Pace" class="mb-0">
+                <.segmented id="sg-pace" label="Pace" event="pace" selected={@pace} class="max-w-md">
+                  <:option value="sprint" detail="28 Apr">Sprint</:option>
+                  <:option value="steady" detail="8 Jul">Steady</:option>
+                  <:option value="gentle" detail="30 Nov">Gentle</:option>
+                </.segmented>
+              </.field>
+            </div>
+          </.form>
+        </.guide_section>
+
+        <.guide_section id="sg-tags" title="Tags and badges">
+          <.guide_row title="Tag tones">
             <.tag>neutral</.tag>
-            <.tag tone="primary" icon="hero-check-mini">on track</.tag>
-            <.tag tone="sun" icon="hero-bolt-mini">−35% from React.js</.tag>
+            <.tag tone="primary">yours</.tag>
+            <.tag tone="sun" icon="hero-sun-mini">today</.tag>
+            <.tag tone="cool">estimate</.tag>
+            <.tag tone="ok" icon="hero-check-mini">fits, 63 days to spare</.tag>
             <.tag tone="warn" icon="hero-exclamation-triangle-mini">over by 8 days</.tag>
             <.tag tone="danger">removed</.tag>
-            <.tag tone="ai">AI</.tag>
-          </div>
-          <div class="mt-4 flex flex-wrap gap-2">
+            <.tag tone="ai">coach</.tag>
+          </.guide_row>
+          <.guide_row title="Where coach text came from">
             <.ai_badge status={:ai} />
             <.ai_badge status={:cached} />
             <.ai_badge status={:fallback} reason="timed out" />
             <.ai_badge status={:loading} />
-          </div>
-        </.guide_section>
-
-        <.guide_section title="Form controls">
-          <.form for={@form} id="sample-form" phx-change="change" class="max-w-md">
-            <.input field={@form[:name]} label="Display name" placeholder="Alex" />
-            <.input
-              field={@form[:weekly]}
-              type="number"
-              label="Minutes per week"
-              hint="Across all your study days"
-            />
-            <.input
-              name="err"
-              value=""
-              label="With an error"
-              errors={["must be greater than 0"]}
-            />
-            <.input
-              field={@form[:pace]}
-              type="select"
-              label="Pace"
-              options={[Sprint: "sprint", Steady: "steady", Gentle: "gentle"]}
-            />
-            <.field label="Level" hint="How well you know it today">
-              <.level_picker id="sample-level" field={@form[:level]} label="Level" />
-            </.field>
-            <.field label="Target level">
-              <.level_picker id="sample-target" name="target" value={3} min={1} size="sm" />
-            </.field>
-            <.field label="Study days">
-              <.day_picker id="sample-days" field={@form[:study_days]} />
-            </.field>
-            <.input field={@form[:remember]} type="checkbox" label="Remind me before standup" />
-          </.form>
-        </.guide_section>
-
-        <.guide_section title="Skill chips">
-          <div class="flex flex-wrap gap-2">
+          </.guide_row>
+          <.guide_row title="Skill chips">
             <.skill_chip name="React.js" level={4} tone="known" />
             <.skill_chip name="TypeScript" level={4} tone="known">
               <:action><.remove_button label="Remove TypeScript" /></:action>
@@ -179,13 +270,12 @@ defmodule UformWeb.Dev.StyleguideLive do
             <.skill_chip name="Docker" tone="excluded" />
             <.skill_chip name="Ash Framework" origin={:user} />
             <.skill_chip name="Nx" origin={:ai} />
-          </div>
+          </.guide_row>
         </.guide_section>
 
-        <.guide_section title="Estimate bar">
-          <div class="max-w-md space-y-6">
+        <.guide_section id="sg-reading" title="The transfer reading">
+          <div class="grid max-w-3xl gap-x-10 gap-y-8 md:grid-cols-2">
             <.estimate_bar minutes={384} base_minutes={656} discount={0.35} transfer_from="React.js" />
-            <.estimate_bar minutes={1782} base_minutes={1980} />
             <.estimate_bar
               minutes={1254}
               base_minutes={1786}
@@ -193,10 +283,16 @@ defmodule UformWeb.Dev.StyleguideLive do
               transfer_from="Next.js"
               progress={600}
             />
+            <.estimate_bar minutes={1782} base_minutes={1980} experience_factor={0.9} />
+            <.estimate_bar minutes={720} base_minutes={600} experience_factor={1.2} />
           </div>
+          <p class="mt-4 max-w-prose text-sm text-ink-muted">
+            Cool is what the planner measured, hatched where a known skill saves time; amber is
+            yours: the time you've studied and the skill the saving came from.
+          </p>
         </.guide_section>
 
-        <.guide_section title="Step cards">
+        <.guide_section id="sg-steps" title="Path steps">
           <div class="space-y-3">
             <.step_card
               id="sg-step-current"
@@ -207,14 +303,15 @@ defmodule UformWeb.Dev.StyleguideLive do
               minutes={1782}
               base_minutes={1980}
               progress={60}
+              experience_factor={0.9}
               origin={:added}
-              reasons={["Goal requires it", "Prerequisite of Phoenix, Ecto, OTP"]}
+              reasons={["Goal requires it", "Needed for Phoenix, Ecto and OTP"]}
               state={:current}
             >
               <:actions>
-                <.button variant="primary" size="sm">Done</.button>
-                <.button size="sm">Log 20 min</.button>
-                <.button variant="ghost" size="sm">Skip, I know it</.button>
+                <.button variant="primary">Mark done</.button>
+                <.button>Log 20 min</.button>
+                <.button variant="ghost">Skip, I know it</.button>
               </:actions>
             </.step_card>
             <.step_card
@@ -232,8 +329,13 @@ defmodule UformWeb.Dev.StyleguideLive do
               origin={:added}
               reasons={["Goal requires it"]}
             />
+          </div>
+          <h3 class="mt-8 mb-3 text-sm font-medium text-ink">
+            As rows in one surface (<code class="font-mono text-xs">frame=false</code>)
+          </h3>
+          <.panel class="divide-y divide-line px-4 sm:px-5">
             <.step_card
-              id="sg-step-done"
+              id="sg-row-done"
               position={1}
               name="SQL"
               from={1}
@@ -241,21 +343,54 @@ defmodule UformWeb.Dev.StyleguideLive do
               minutes={432}
               base_minutes={480}
               state={:done}
+              frame={false}
+              class="py-4"
             />
             <.step_card
-              id="sg-step-skipped"
-              name="Functional Programming"
+              id="sg-row-skipped"
+              name="Functional programming"
               from={0}
               to={1}
-              minutes={54}
+              minutes={24}
+              base_minutes={120}
+              discount={0.8}
+              transfer_from="TypeScript"
+              state={:skipped}
+              skip_reason="−80% from TypeScript leaves under 30 min."
+              frame={false}
+              class="py-4"
+            />
+            <.step_card
+              id="sg-row-user-skipped"
+              position={5}
+              name="Git"
+              from={1}
+              to={2}
+              minutes={120}
               base_minutes={120}
               state={:skipped}
+              skip_reason="You skipped it."
+              frame={false}
+              class="py-4"
             />
-          </div>
+            <.step_card
+              id="sg-row-pending"
+              position={4}
+              name="ExUnit"
+              from={0}
+              to={2}
+              minutes={250}
+              base_minutes={360}
+              discount={0.3}
+              transfer_from="Jest"
+              frame={false}
+              class="py-4"
+            />
+          </.panel>
         </.guide_section>
 
-        <.guide_section title="Budget meter and progress">
-          <div class="max-w-xl space-y-8">
+        <.guide_section id="sg-budget" title="Budget, progress and figures">
+          <div class="grid max-w-4xl gap-x-12 gap-y-8 md:grid-cols-2">
             <.budget_meter
               id="sg-budget-over"
               today={@today}
@@ -276,75 +411,99 @@ defmodule UformWeb.Dev.StyleguideLive do
               finish_on={Date.add(@today, 144)}
               remaining_minutes={7542}
             />
-            <.progress_bar value={2} max={11} label="Steps done" />
-            <div class="grid grid-cols-3 gap-4">
-              <.stat label="to go">151 h</.stat>
-              <.stat label="finish" detail="Steady pace">8 Jul</.stat>
-              <.stat label="steps done">2 of 11</.stat>
+            <div>
+              <p class="mb-2 font-mono text-sm text-ink-muted tabular-nums">2 of 11 steps done</p>
+              <.progress_bar id="sg-progress" value={2} max={11} label="Steps done" />
             </div>
+          </div>
+          <div class="mt-8 grid max-w-xl grid-cols-3 gap-6">
+            <.stat label="to go">151 h</.stat>
+            <.stat label="finish" detail="Steady pace">8 Jul</.stat>
+            <.stat label="steps done">2 of 11</.stat>
           </div>
         </.guide_section>
 
-        <.guide_section title="Pace switcher">
-          <.segmented id="sg-pace" label="Pace" event="pace" selected={@pace} class="max-w-md">
-            <:option value="sprint" detail="28 Apr">Sprint</:option>
-            <:option value="steady" detail="8 Jul">Steady</:option>
-            <:option value="gentle" detail="30 Nov">Gentle</:option>
-          </.segmented>
-        </.guide_section>
-
-        <.guide_section title="Timeline">
-          <.timeline id="sg-timeline" class="max-w-md">
-            <:item id="t1" state={:done}>
-              <p class="font-medium text-ink">SQL</p>
-              <p class="text-sm text-ink-muted">Done on Wed 2 Dec</p>
-            </:item>
-            <:item id="t2" state={:current}>
-              <p class="font-medium text-ink">Elixir</p>
-              <p class="text-sm text-ink-muted">Today, 20 min</p>
-            </:item>
-            <:item id="t3" state={:pending}>
-              <p class="font-medium text-ink">ExUnit</p>
-              <p class="text-sm text-ink-muted">From Mon 4 Jan</p>
-            </:item>
-            <:item id="t4" state={:skipped}>
-              <p class="font-medium text-ink-muted">Functional Programming</p>
-              <p class="text-sm text-ink-faint">You know it</p>
-            </:item>
-          </.timeline>
-        </.guide_section>
-
-        <.guide_section title="Replan diff">
-          <.panel class="max-w-md p-5">
+        <.guide_section id="sg-history" title="Timeline and replan diff">
+          <div class="grid max-w-4xl gap-x-12 gap-y-8 md:grid-cols-2">
+            <.timeline id="sg-timeline">
+              <:item id="t1" state={:done}>
+                <p class="font-medium text-ink">SQL</p>
+                <p class="text-sm text-ink-muted">Done on Wed 2 Dec</p>
+              </:item>
+              <:item id="t2" state={:current}>
+                <p class="font-medium text-ink">Elixir</p>
+                <p class="text-sm text-ink-muted">Today, 20 min</p>
+              </:item>
+              <:item id="t3" state={:pending}>
+                <p class="font-medium text-ink">ExUnit</p>
+                <p class="text-sm text-ink-muted">From Mon 4 Jan</p>
+              </:item>
+              <:item id="t4" state={:skipped}>
+                <p class="font-medium text-ink-muted">Functional programming</p>
+                <p class="text-sm text-ink-muted">Under 30 min, so uform skips it</p>
+              </:item>
+            </.timeline>
             <.diff_list diff={@diff} names={@names} />
-          </.panel>
+          </div>
         </.guide_section>
 
-        <.guide_section title="Panels, toasts, empty and loading states">
-          <div class="grid gap-4 md:grid-cols-2">
+        <.guide_section id="sg-surfaces" title="Panels">
+          <div class="grid gap-4 md:grid-cols-3">
+            <.panel class="p-5">
+              <h3 class="font-display text-lg text-ink">Plain</h3>
+              <p class="mt-1 text-sm text-ink-muted">A block of content on the surface.</p>
+            </.panel>
             <.panel tone="today" class="p-5">
-              <p class="font-display text-lg font-semibold">Today's session</p>
-              <p class="text-sm text-ink-muted">A panel with the sunrise edge.</p>
+              <h3 class="font-display text-lg text-ink">Today</h3>
+              <p class="mt-1 text-sm text-ink-muted">The one thing to do now: the amber edge.</p>
             </.panel>
             <.panel tone="sunk" class="p-5">
-              <p class="font-display text-lg font-semibold">Sunk panel</p>
-              <p class="text-sm text-ink-muted">For secondary content.</p>
+              <h3 class="font-display text-lg text-ink">Sunk</h3>
+              <p class="mt-1 text-sm text-ink-muted">Secondary content, in the well.</p>
             </.panel>
-            <.toast kind={:success} title="Step done">Next up: ExUnit, 20 minutes.</.toast>
+          </div>
+        </.guide_section>
+
+        <.guide_section id="sg-feedback" title="Toasts, flash, empty and loading">
+          <div class="grid gap-4 md:grid-cols-2">
+            <.toast kind={:success} title="Marked SQL done">Next up: Elixir, 20 minutes.</.toast>
             <.toast kind={:warn} title="Over budget">
               Steady pace finishes 8 days after the deadline.
             </.toast>
             <.toast kind={:info}>Path updated to version 3.</.toast>
             <.toast kind={:error} title="Couldn't save">Pick at least one study day.</.toast>
-            <.empty_state title="No path yet" icon="hero-map">
-              Set a goal and uform plans the steps.
-              <:actions><.button variant="primary">Set a goal</.button></:actions>
+            <.flash id="sg-flash-info" kind={:info} title="Saved">Your week is up to date.</.flash>
+            <.flash id="sg-flash-error" kind={:error} title="Couldn't plan">
+              Some skills build on each other in a loop.
+            </.flash>
+            <.empty_state id="sg-empty" title="No path yet" icon="hero-map">
+              Pick a goal and uform plans the steps.
+              <:actions><.button variant="primary">Pick a goal</.button></:actions>
             </.empty_state>
-            <.panel class="p-5"><.skeleton lines={4} /></.panel>
+            <.panel class="p-5"><.skeleton lines={4} label="Loading the path" /></.panel>
           </div>
         </.guide_section>
 
-        <.guide_section title="Sheet">
+        <.guide_section id="sg-data" title="Table and data list">
+          <div class="grid max-w-4xl gap-x-12 gap-y-8 md:grid-cols-2">
+            <.table id="sg-table" rows={@sessions}>
+              <:col :let={s} label="Day"><span class="font-mono tabular-nums">{s.day}</span></:col>
+              <:col :let={s} label="Step">{s.step}</:col>
+              <:col :let={s} label="Studied">
+                <span class="font-mono tabular-nums">{s.minutes}</span>
+              </:col>
+            </.table>
+            <.list>
+              <:item title="Goal">Elixir backend developer</:item>
+              <:item title="Week"><span class="font-mono tabular-nums">5 h</span> on 5 days</:item>
+              <:item title="Deadline">
+                <span class="font-mono tabular-nums">Wed 30 Jun 2027</span>
+              </:item>
+            </.list>
+          </div>
+        </.guide_section>
+
+        <.guide_section id="sg-sheet-section" title="Sheet">
           <.button phx-click="open_sheet" id="open-sheet">Open the sheet</.button>
           <.sheet
             :if={@sheet_open?}
@@ -365,17 +524,33 @@ defmodule UformWeb.Dev.StyleguideLive do
     """
   end
 
+  attr :id, :string, required: true
   attr :title, :string, required: true
   slot :inner_block, required: true
 
   defp guide_section(assigns) do
     ~H"""
-    <section>
-      <h2 class="mb-4 border-b border-line pb-2 font-display text-lg font-semibold text-ink">
+    <section id={@id} aria-labelledby={"#{@id}-title"}>
+      <h2
+        id={"#{@id}-title"}
+        class="mb-6 border-b border-line pb-2 font-display text-xl tracking-display text-ink"
+      >
         {@title}
       </h2>
       {render_slot(@inner_block)}
     </section>
+    """
+  end
+
+  attr :title, :string, required: true
+  slot :inner_block, required: true
+
+  defp guide_row(assigns) do
+    ~H"""
+    <div class="mt-6 first:mt-0">
+      <h3 class="mb-3 text-sm font-medium text-ink">{@title}</h3>
+      <div class="flex flex-wrap items-center gap-3">{render_slot(@inner_block)}</div>
+    </div>
     """
   end
 end

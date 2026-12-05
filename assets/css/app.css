@@ -97,6 +97,13 @@
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   --tracking-display: -0.03em;
+  /* The wordmark: one step looser than a head, so the f's crossbar stays clear
+     of the o at 23px (docs/design.md § Brand). */
+  --tracking-wordmark: -0.02em;
+
+  /* The shell collapses to the bottom tab bar under 60rem (docs/design.md,
+     Page rules): shell:... is the top bar's breakpoint. */
+  --breakpoint-shell: 60rem;
 
   /* App scale at a ratio of 1.2 (12 14 16 19 23 28 33); 4xl and 5xl are the
      landing page's section and display heads only, never an app screen's. */
@@ -128,6 +135,9 @@
   /* No shadow under a panel: panels sit on hairlines. A raised thumb gets a
      hairline ring; only floating things (sheets, menus, toasts) cast a shadow. */
   --shadow-raise: 0 0 0 1px var(--color-line);
+  /* A chosen option (pace, level, day): a second, inner pixel of amber on its
+     1px edge, so the choice reads by its edge as well as its fill. */
+  --shadow-selected: inset 0 0 0 1px var(--color-primary);
   --shadow-float:
     0 0 0 1px var(--color-line),
     0 16px 40px -12px color-mix(in oklab, var(--color-shade) 24%, transparent);
@@ -137,7 +147,6 @@
   --ease-in-soft: cubic-bezier(0.7, 0, 0.84, 0);
 
   --animate-skeleton: skeleton 1.4s ease-in-out infinite;
-  --animate-pop: pop 320ms var(--ease-out-soft);
   --animate-rise: rise 320ms var(--ease-out-soft);
 
   @keyframes skeleton {
@@ -147,20 +156,6 @@
     }
     50% {
       opacity: 0.45;
-    }
-  }
-
-  @keyframes pop {
-    0% {
-      transform: scale(0.6);
-      opacity: 0;
-    }
-    60% {
-      transform: scale(1.08);
-      opacity: 1;
-    }
-    100% {
-      transform: scale(1);
     }
   }
 
@@ -255,6 +250,37 @@
   input::placeholder,
   textarea::placeholder {
     color: var(--color-ink-faint);
+  }
+}
+
+/* Two shared states the components use as plain classes. */
+@layer components {
+  /* .press: a control sinks a pixel while it is pressed, never while
+     disabled. Buttons, menu rows and chips' buttons take it; the duration
+     comes from the control's own transition, which reduced motion zeroes. */
+  .press:active:not(:disabled, [aria-disabled="true"]) {
+    transform: translateY(1px);
+  }
+
+  /* .link: a text link, amber, underlined in line-strong; the line turns
+     amber under the pointer, and the text darkens while pressed. */
+  .link {
+    color: var(--color-primary);
+    text-decoration-line: underline;
+    text-decoration-color: var(--color-line-strong);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    transition-property: color, text-decoration-color;
+    transition-duration: var(--motion-fast);
+    transition-timing-function: var(--ease-out-soft);
+  }
+
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .link:active {
+    color: var(--color-primary-hover);
   }
 }
 

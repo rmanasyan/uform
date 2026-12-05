@@ -4,9 +4,14 @@ defmodule UformWeb.UformComponents do
   (direction and rules: `docs/design.md`). Every component is shown in every
   state on the dev-only style guide, `/dev/styleguide`.
 
-  The signature piece is `estimate_bar/1`: a step's baseline time as a track,
-  the real estimate as a solid fill, and the time that known skills save as
-  sunrise hatching, so "skip what you know" is visible at a glance.
+  The signature piece is `estimate_bar/1`, the transfer reading: a step's
+  real estimate as a cool fill, the time that known skills save hatched in
+  cool beside it, and, in the measured face, the estimate next to its struck
+  baseline with the skill the saving came from named in amber.
+
+  Two meanings, never swapped: amber is the person (the primary action, the
+  current step, today, a choice), cool is the instrument (what the planner
+  measured). Ok and danger mark status and diffs only.
   """
   use Phoenix.Component
   use Gettext, backend: UformWeb.Gettext
@@ -20,8 +25,12 @@ defmodule UformWeb.UformComponents do
   ## Layout primitives
 
   @doc """
-  A surface for one block of content. `tone="today"` marks the one thing to
-  do now with a sunrise edge; `tone="sunk"` recesses secondary content.
+  A surface for one block of content: `bg-surface` inside a 1px line at
+  `rounded-card`. `tone="today"` marks the one thing to do now with an amber
+  edge; `tone="sunk"` recesses secondary content into the well.
+
+  Panels that sit together are one surface divided by lines: never put a
+  panel, or a framed `step_card`, inside a panel.
   """
   attr :id, :string, default: nil
   attr :tone, :string, default: "plain", values: ~w(plain today sunk)
@@ -36,8 +45,7 @@ defmodule UformWeb.UformComponents do
       class={[
         "rounded-card",
         @tone == "plain" && "border border-line bg-surface",
-        @tone == "today" &&
-          "border border-line bg-surface shadow-raise border-l-[6px] border-l-sun",
+        @tone == "today" && "border border-primary bg-surface",
         @tone == "sunk" && "bg-sunk",
         @class
       ]}
@@ -49,10 +57,17 @@ defmodule UformWeb.UformComponents do
   end
 
   @doc """
-  A small inline label. Tones: `neutral`, `primary` (done, on track),
-  `sun` (saved time, today), `warn` (over budget), `danger`, `ai`.
+  A small status label: the label face a step smaller, sentence case, inside
+  a 1px line at `rounded-chip`, tinted by meaning. A tag carries state only.
+
+  Tones: `neutral`, `primary` (the person's: amber), `sun` (today, now),
+  `warn` (over budget, an amber deviation), `danger`, `ai` (coach output),
+  `ok` (done, fits) and `cool` (a reading from the planner).
   """
-  attr :tone, :string, default: "neutral", values: ~w(neutral primary sun warn danger ai)
+  attr :tone, :string,
+    default: "neutral",
+    values: ~w(neutral primary sun warn danger ai ok cool)
+
   attr :icon, :string, default: nil
   attr :class, :any, default: nil
   attr :rest, :global
@@ -62,7 +77,7 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <span
       class={[
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+        "inline-flex items-center gap-1 rounded-chip border px-1.5 py-0.5 text-xs font-medium whitespace-nowrap",
         tag_tone(@tone),
         @class
       ]}
@@ -74,15 +89,18 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  defp tag_tone("neutral"), do: "bg-sunk text-ink-muted"
-  defp tag_tone("primary"), do: "bg-primary-soft text-primary-soft-ink"
-  defp tag_tone("sun"), do: "bg-sun-soft text-sun-soft-ink"
-  defp tag_tone("warn"), do: "bg-warn-soft text-warn-soft-ink"
-  defp tag_tone("danger"), do: "bg-danger-soft text-danger-soft-ink"
-  defp tag_tone("ai"), do: "bg-ai-soft text-ai-soft-ink"
+  defp tag_tone("neutral"), do: "border-line bg-sunk text-ink-muted"
+  defp tag_tone("primary"), do: "border-current/20 bg-primary-soft text-primary-soft-ink"
+  defp tag_tone("sun"), do: "border-current/20 bg-sun-soft text-sun-soft-ink"
+  defp tag_tone("warn"), do: "border-current/20 bg-warn-soft text-warn-soft-ink"
+  defp tag_tone("danger"), do: "border-current/20 bg-danger-soft text-danger-soft-ink"
+  defp tag_tone("ai"), do: "border-current/20 bg-ai-soft text-ai-soft-ink"
+  defp tag_tone("ok"), do: "border-current/20 bg-ok-soft text-ok-soft-ink"
+  defp tag_tone("cool"), do: "border-current/20 bg-cool-soft text-cool-soft-ink"
 
   @doc """
-  A figure with its label: rounded numerals, label underneath.
+  A figure with its label: the figure in the measured face (mono, tabular),
+  the label under it in the body face.
   """
   attr :id, :string, default: nil
   attr :label, :string, required: true
@@ -93,10 +111,10 @@ defmodule UformWeb.UformComponents do
   def stat(assigns) do
     ~H"""
     <div id={@id} class={["min-w-0", @class]}>
-      <p class="font-display text-2xl font-bold tabular-nums tracking-tight text-ink">
+      <p class="font-mono text-2xl leading-tight tabular-nums text-ink">
         {render_slot(@inner_block)}
       </p>
-      <p class="text-sm text-ink-muted">{@label}</p>
+      <p class="mt-1 text-sm text-ink-muted">{@label}</p>
       <p :if={@detail} class="mt-0.5 text-xs text-ink-faint">{@detail}</p>
     </div>
     """
@@ -123,6 +141,15 @@ defmodule UformWeb.UformComponents do
     </fieldset>
     """
   end
+
+  # A chosen option (a level, a day, a pace): a line-strong edge at rest; the
+  # choice takes the amber edge, doubled inward (shadow-selected), on the
+  # bright-amber tint, so it reads by its edge as well as its colour.
+  @option_classes [
+    "border-line-strong bg-surface text-ink-muted",
+    "transition-[background-color,border-color,color,box-shadow,translate]",
+    "duration-(--motion-fast) ease-out-soft"
+  ]
 
   ## Skill levels
 
@@ -155,7 +182,7 @@ defmodule UformWeb.UformComponents do
           assigns
       end
 
-    assigns = assign(assigns, :current, to_level(assigns.value))
+    assigns = assign(assigns, current: to_level(assigns.value), option_classes: @option_classes)
 
     ~H"""
     <div
@@ -168,14 +195,14 @@ defmodule UformWeb.UformComponents do
       <label
         :for={level <- @min..4}
         class={[
-          "group relative flex cursor-pointer flex-col items-center gap-1 rounded-control border",
-          "border-line bg-surface text-ink-muted transition-colors duration-(--motion-fast)",
-          "hover:border-line-strong hover:text-ink",
-          "has-checked:border-primary has-checked:bg-primary-soft has-checked:text-primary-soft-ink",
+          "relative flex cursor-pointer flex-col items-center justify-center gap-1 rounded-control border",
+          @option_classes,
+          "hover:bg-sunk hover:text-ink active:translate-y-px",
+          "has-checked:border-primary has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-selected",
           "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary",
-          "has-disabled:cursor-not-allowed has-disabled:opacity-60",
-          @size == "md" && "px-1 py-2",
-          @size == "sm" && "px-1 py-1.5"
+          "has-disabled:cursor-not-allowed has-disabled:opacity-55 has-disabled:active:translate-none",
+          @size == "md" && "min-h-14 px-1 py-2",
+          @size == "sm" && "min-h-11 px-1 py-1.5"
         ]}
         title={Format.level_hint(level)}
       >
@@ -188,9 +215,7 @@ defmodule UformWeb.UformComponents do
           class="sr-only"
         />
         <.level_bars level={level} />
-        <span class={["font-medium", @size == "md" && "text-xs", @size == "sm" && "text-[0.6875rem]"]}>
-          {Format.level_name(level)}
-        </span>
+        <span class="text-xs font-medium">{Format.level_name(level)}</span>
       </label>
     </div>
     """
@@ -216,14 +241,10 @@ defmodule UformWeb.UformComponents do
 
   def level_bars(assigns) do
     ~H"""
-    <span class={["inline-flex h-3.5 items-end gap-[2px]", @class]} aria-hidden="true">
+    <span class={["inline-flex h-3.5 items-end gap-0.5", @class]} aria-hidden="true">
       <span
         :for={n <- 1..4}
-        class={[
-          "w-[3px] rounded-full",
-          n <= @level && "bg-current",
-          n > @level && "bg-current opacity-25"
-        ]}
+        class={["w-[3px] bg-current", n > @level && "opacity-25"]}
         style={"height: #{n * 25}%"}
       />
     </span>
@@ -231,7 +252,8 @@ defmodule UformWeb.UformComponents do
   end
 
   @doc """
-  A level change, "aware → proficient", with bars for quick scanning.
+  A level change, "aware → proficient", with bars for quick scanning. A
+  screen reader hears "aware to proficient".
   """
   attr :from, :integer, required: true
   attr :to, :integer, required: true
@@ -242,6 +264,7 @@ defmodule UformWeb.UformComponents do
     <span class={["inline-flex items-center gap-1.5 text-sm text-ink-muted", @class]}>
       <.level_bars level={@from} />
       <span>{Format.level_name(@from)}</span>
+      <span class="sr-only">{gettext("to")}</span>
       <.icon name="hero-arrow-long-right-mini" class="size-4 text-ink-faint" />
       <.level_bars level={@to} class="text-primary" />
       <span class="font-medium text-ink">{Format.level_name(@to)}</span>
@@ -252,12 +275,12 @@ defmodule UformWeb.UformComponents do
   ## Skills
 
   @doc """
-  A skill as a pill: its name, optional level, where it comes from
+  A skill as a chip: its name, optional level, where it comes from
   (`origin` `:added` is "added to the kit graph", `:user` a custom skill,
   `:ai` added by the coach) and an optional action such as remove.
 
-  Tones: `default`, `known` (you have it), `gap` (to learn), `excluded`
-  (removed from the plan, struck through).
+  Tones: `default`, `known` (you have it: amber, the person's), `gap` (to
+  learn) and `excluded` (removed from the plan, dashed and struck through).
   """
   attr :id, :string, default: nil
   attr :name, :string, required: true
@@ -273,18 +296,18 @@ defmodule UformWeb.UformComponents do
     <span
       id={@id}
       class={[
-        "inline-flex max-w-full items-center gap-2 rounded-full border py-1 pr-1 pl-3 text-sm",
-        @action == [] && "pr-3",
+        "inline-flex max-w-full items-center gap-2 rounded-chip border py-1 pr-1 pl-2.5 text-sm",
+        @action == [] && "pr-2.5",
         @tone == "default" && "border-line bg-surface text-ink",
-        @tone == "known" && "border-primary/30 bg-primary-soft text-primary-soft-ink",
-        @tone == "gap" && "border-line-strong/60 bg-surface text-ink",
-        @tone == "excluded" && "border-dashed border-line-strong/60 bg-transparent text-ink-faint",
+        @tone == "known" && "border-current/20 bg-primary-soft text-primary-soft-ink",
+        @tone == "gap" && "border-line-strong bg-surface text-ink",
+        @tone == "excluded" && "border-dashed border-line-strong text-ink-faint",
         @class
       ]}
       {@rest}
     >
       <span class={["truncate font-medium", @tone == "excluded" && "line-through"]}>{@name}</span>
-      <span :if={@level} class="inline-flex items-center gap-1 text-xs opacity-80">
+      <span :if={@level} class="inline-flex items-center gap-1 text-xs">
         <.level_bars level={@level} />
         <span class="sr-only">{gettext("level")} {@level}</span>
         <span aria-hidden="true">{Format.level_name(@level)}</span>
@@ -304,10 +327,10 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <span
       class={[
-        "rounded-full px-1.5 text-[0.6875rem] font-medium leading-4 whitespace-nowrap",
-        @origin == :added && "bg-sun-soft text-sun-soft-ink",
-        @origin == :user && "bg-sunk text-ink-muted",
-        @origin == :ai && "bg-ai-soft text-ai-soft-ink"
+        "rounded-chip border px-1 text-xs leading-4 font-medium whitespace-nowrap",
+        @origin == :added && "border-current/20 bg-sun-soft text-sun-soft-ink",
+        @origin == :user && "border-line bg-sunk text-ink-muted",
+        @origin == :ai && "border-current/20 bg-ai-soft text-ai-soft-ink"
       ]}
       title={origin_title(@origin)}
     >
@@ -327,15 +350,19 @@ defmodule UformWeb.UformComponents do
   ## Estimates and steps
 
   @doc """
-  The signature estimate bar. The track is the baseline time
-  (`base_minutes`); the solid fill is the real estimate (`minutes`); the
-  hatched part is the time known skills and experience save. `progress`
-  (minutes already studied) darkens the start of the fill.
+  The signature: the transfer reading.
 
-  The text beside it carries the same information, so the bar itself is
-  decorative for screen readers: once study has started it says what is
-  left ("11.4 h left of 11.8 h"), and an `experience_factor` other than 1.0
-  shows as a tag ("−10% for experience").
+  The bar is the baseline time (`base_minutes`). The cool fill is the real
+  estimate (`minutes`), the instrument's reading; the hatched cool tail is
+  the time known skills and experience save. `progress` (minutes already
+  studied, the person's) runs in amber from the start of the fill.
+
+  The line under it says the same in the measured face: the estimate beside
+  its struck baseline, the saving ("−35%") in cool and the skill it came
+  from in amber ("from React.js"). The bar itself is decorative for screen
+  readers. Once study has started the estimate reads "11.4 h left of
+  11.8 h", and an `experience_factor` other than 1.0 shows as "−10% for
+  experience".
   """
   attr :id, :string, default: nil
   attr :minutes, :integer, required: true
@@ -357,14 +384,15 @@ defmodule UformWeb.UformComponents do
         saved_pct: pct(saved, track),
         progress_pct: pct(min(assigns.progress, assigns.minutes), track),
         saved: saved,
-        estimate: estimate_label(assigns.minutes, assigns.progress),
-        experience: experience_label(assigns.experience_factor)
+        estimate: estimate_parts(assigns.minutes, assigns.progress),
+        transfer: transfer_parts(assigns.discount, assigns.transfer_from),
+        experience: experience_parts(assigns.experience_factor)
       )
 
     ~H"""
     <div id={@id} class={["min-w-0", @class]}>
-      <div class="relative flex h-2.5 w-full overflow-hidden rounded-full bg-sunk" aria-hidden="true">
-        <span class="relative h-full bg-primary/75" style={"width: #{@est_pct}%"}>
+      <div class="relative flex h-2 w-full overflow-hidden rounded-chip bg-sunk" aria-hidden="true">
+        <span class="relative h-full bg-cool" style={"width: #{@est_pct}%"}>
           <span
             :if={@progress_pct > 0}
             class="absolute inset-y-0 left-0 bg-primary"
@@ -377,51 +405,82 @@ defmodule UformWeb.UformComponents do
           style={"width: #{@saved_pct}%"}
         />
       </div>
-      <p :if={@show_label} class="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-        <span class="font-display font-semibold tabular-nums text-ink">{@estimate}</span>
-        <span :if={@saved > 0} class="text-ink-muted">
+      <p :if={@show_label} class="mt-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-sm">
+        <.reading parts={@estimate} class="text-ink" />
+        <span :if={@saved > 0} class="text-ink-faint">
           <span class="sr-only">{gettext("instead of")}</span>
-          <span class="tabular-nums line-through decoration-ink-faint/60">
+          <span class="font-mono tabular-nums line-through decoration-ink-faint">
             {Format.duration(@base_minutes)}
           </span>
         </span>
-        <.tag :if={Format.discount(@discount)} tone="sun" icon="hero-bolt-mini">
-          {Format.discount(@discount)}{if @transfer_from,
-            do: " " <> gettext("from %{skill}", skill: @transfer_from)}
-        </.tag>
-        <.tag
+        <.reading :if={@transfer} parts={@transfer} class="text-primary" />
+        <.reading
           :if={@experience}
-          tone="neutral"
+          parts={@experience}
+          class="text-ink-muted"
           title={gettext("Estimates scale with your years as a developer")}
-        >
-          {@experience}
-        </.tag>
+        />
       </p>
     </div>
     """
   end
 
-  defp estimate_label(minutes, progress) when progress > 0 do
-    gettext("%{left} left of %{total}",
-      left: Format.duration(max(minutes - progress, 0)),
-      total: Format.duration(minutes)
-    )
+  # A run of text whose figures are in the measured face. Each part is
+  # {text, face}; the spaces live inside the texts, so the run reads as one
+  # phrase ("11.4 h left of 11.8 h") to a screen reader and to tests.
+  attr :parts, :list, required: true
+  attr :class, :any, default: nil
+  attr :rest, :global
+
+  defp reading(assigns) do
+    ~H"""
+    <span class={@class} {@rest}><span :for={{text, face} <- @parts} class={face_class(face)}>{text}</span></span>
+    """
   end
 
-  defp estimate_label(minutes, _progress), do: Format.duration(minutes)
+  defp face_class(:figure), do: "font-mono tabular-nums"
+  defp face_class(:saving), do: "font-mono tabular-nums text-cool"
+  defp face_class(:text), do: nil
 
-  # "−10% for experience", "+20% while you're new to the field", or nil.
-  defp experience_label(factor) when is_number(factor) do
-    percent = round(abs(factor - 1.0) * 100)
+  defp estimate_parts(minutes, progress) when progress > 0 do
+    [
+      {Format.duration(max(minutes - progress, 0)), :figure},
+      {" " <> gettext("left of") <> " ", :text},
+      {Format.duration(minutes), :figure}
+    ]
+  end
 
-    cond do
-      percent == 0 -> nil
-      factor < 1.0 -> gettext("−%{percent}% for experience", percent: percent)
-      true -> gettext("+%{percent}% while you're new to the field", percent: percent)
+  defp estimate_parts(minutes, _progress), do: [{Format.duration(minutes), :figure}]
+
+  # "−35% from React.js": the saving in cool, the skill it came from in amber.
+  defp transfer_parts(discount, from) do
+    case Format.discount(discount) do
+      nil ->
+        nil
+
+      saving ->
+        from_part = if from, do: [{" " <> gettext("from %{skill}", skill: from), :text}], else: []
+        [{saving, :saving} | from_part]
     end
   end
 
-  defp experience_label(_factor), do: nil
+  # "−10% for experience", "+20% while you're new to the field", or nil.
+  defp experience_parts(factor) when is_number(factor) do
+    percent = round(abs(factor - 1.0) * 100)
+
+    cond do
+      percent == 0 ->
+        nil
+
+      factor < 1.0 ->
+        [{"−#{percent}%", :figure}, {" " <> gettext("for experience"), :text}]
+
+      true ->
+        [{"+#{percent}%", :figure}, {" " <> gettext("while you're new to the field"), :text}]
+    end
+  end
+
+  defp experience_parts(_factor), do: nil
 
   defp pct(_part, 0), do: 0
   defp pct(part, whole), do: Float.round(part / whole * 100, 2)
@@ -430,8 +489,15 @@ defmodule UformWeb.UformComponents do
   One step of a learning path: its place in the order, the skill and level
   change, the estimate bar, why it's needed, and actions.
 
-  `state` is `:current` (today's step, sunrise edge), `:pending`, `:done`
-  (struck count, check mark) or `:skipped` ("you know it").
+  `state` is `:current` (today's step: the amber edge and the bright-amber
+  marker), `:pending`, `:done` (an ok check) or `:skipped`. A skipped step
+  takes no study time, so it shows no level change or bar: it says why it
+  was skipped instead (`skip_reason`, e.g. from
+  `UformWeb.PlanText.skipped_reason/2`), or "Not scheduled" without one.
+
+  `frame` (default `true`) draws the step as its own card. Pass
+  `frame={false}` for a row inside a surface that already frames it (a
+  panel, or a list divided by lines); the caller then sets the padding.
   """
   attr :id, :string, required: true
   attr :position, :integer, default: nil
@@ -449,6 +515,8 @@ defmodule UformWeb.UformComponents do
   attr :importance, :atom, default: :core
   attr :origin, :atom, default: :kit
   attr :state, :atom, default: :pending, values: [:current, :pending, :done, :skipped]
+  attr :skip_reason, :string, default: nil, doc: "why a skipped step is skipped"
+  attr :frame, :boolean, default: true, doc: "draw the step as its own card"
   attr :class, :any, default: nil
   slot :actions
   slot :inner_block
@@ -458,20 +526,19 @@ defmodule UformWeb.UformComponents do
     <article
       id={@id}
       class={[
-        "rounded-card border bg-surface p-4 transition-colors sm:p-5",
-        @state == :current && "border-line border-l-[6px] border-l-sun shadow-raise",
-        @state == :pending && "border-line",
-        @state in [:done, :skipped] && "border-line/70 bg-surface/60",
+        @frame && "rounded-card border bg-surface p-4 sm:p-5",
+        @frame && @state == :current && "border-primary",
+        @frame && @state != :current && "border-line",
         @class
       ]}
       aria-current={@state == :current && "step"}
     >
       <div class="flex items-start gap-3">
         <span class={[
-          "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold tabular-nums",
+          "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-chip font-mono text-sm tabular-nums",
           @state == :current && "bg-sun text-sun-ink",
-          @state == :pending && "bg-sunk text-ink-muted",
-          @state == :done && "bg-primary text-primary-ink",
+          @state == :pending && "border border-line-strong text-ink-muted",
+          @state == :done && "bg-ok-soft text-ok-soft-ink",
           @state == :skipped && "border border-dashed border-line-strong text-ink-faint"
         ]}>
           <%= cond do %>
@@ -488,16 +555,18 @@ defmodule UformWeb.UformComponents do
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 class={[
-              "font-display text-lg font-semibold tracking-tight text-ink",
+              "font-display text-lg text-ink",
               @state in [:done, :skipped] && "text-ink-muted"
             ]}>
               {@name}
             </h3>
             <.origin_tag origin={@origin} />
             <.tag :if={@importance == :recommended} tone="neutral">{gettext("optional")}</.tag>
-            <.tag :if={@state == :skipped} tone="primary">{gettext("you know it")}</.tag>
           </div>
-          <.level_change from={@from} to={@to} class="mt-1" />
+          <p :if={@state == :skipped} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
+            {@skip_reason || gettext("Not scheduled")}
+          </p>
+          <.level_change :if={@state != :skipped} from={@from} to={@to} class="mt-1" />
           <.estimate_bar
             :if={@state != :skipped}
             minutes={@minutes}
@@ -508,12 +577,15 @@ defmodule UformWeb.UformComponents do
             experience_factor={@experience_factor}
             class="mt-3"
           />
-          <p :if={@transfer_note && @state != :done} class="mt-2 text-sm text-ink-muted text-pretty">
+          <p
+            :if={@transfer_note && @state not in [:done, :skipped]}
+            class="mt-2 max-w-prose text-sm text-ink-muted text-pretty"
+          >
             {@transfer_note}
           </p>
           <ul
-            :if={@reasons != [] && @state not in [:done]}
-            class="mt-2 space-y-0.5 text-sm text-ink-muted"
+            :if={@reasons != [] && @state not in [:done, :skipped]}
+            class="mt-2 max-w-prose space-y-0.5 text-sm text-ink-muted"
           >
             <li :for={reason <- @reasons} class="flex items-start gap-1.5">
               <.icon name="hero-link-mini" class="mt-0.5 size-3.5 shrink-0 text-ink-faint" />
@@ -533,7 +605,9 @@ defmodule UformWeb.UformComponents do
   ## Budget and progress
 
   @doc """
-  A linear progress bar with an accessible value.
+  A linear progress bar with an accessible value: steps done, in ok. The
+  fill scales from the left (a transform), so a change animates without
+  animating a width.
   """
   attr :id, :string, default: nil
   attr :value, :integer, required: true
@@ -542,7 +616,8 @@ defmodule UformWeb.UformComponents do
   attr :class, :any, default: nil
 
   def progress_bar(assigns) do
-    assigns = assign(assigns, :pct, pct(min(assigns.value, assigns.max), max(assigns.max, 1)))
+    assigns =
+      assign(assigns, :scale, min(assigns.value, assigns.max) / max(assigns.max, 1))
 
     ~H"""
     <div
@@ -552,11 +627,11 @@ defmodule UformWeb.UformComponents do
       aria-valuemin="0"
       aria-valuemax={@max}
       aria-valuenow={@value}
-      class={["h-2 w-full overflow-hidden rounded-full bg-sunk", @class]}
+      class={["h-2 w-full overflow-hidden rounded-chip bg-sunk", @class]}
     >
       <div
-        class="h-full rounded-full bg-primary transition-[width] duration-(--motion-slow) ease-out-soft"
-        style={"width: #{@pct}%"}
+        class="h-full w-full origin-left bg-ok transition-transform duration-(--motion-slow) ease-out-soft"
+        style={"transform: scaleX(#{Float.round(@scale, 4)})"}
       />
     </div>
     """
@@ -564,9 +639,9 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   Shows whether the path fits the time budget: a line from `today` to the
-  `deadline` with the finish date marked on it. Past the deadline the
-  overflow turns amber and says by how much. Without a deadline it shows
-  the finish date alone.
+  `deadline`, the planned time in cool and the finish date marked on it.
+  Past the deadline the overflow turns to the warn amber (a deviation) and
+  says by how much. Without a deadline it shows the finish date alone.
   """
   attr :id, :string, default: nil
   attr :today, Date, required: true
@@ -582,11 +657,11 @@ defmodule UformWeb.UformComponents do
     <div id={@id} class={["min-w-0", @class]}>
       <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p class="text-sm text-ink-muted">
-          <span class="font-display text-lg font-semibold tabular-nums text-ink">
+          <span class="font-mono text-lg tabular-nums text-ink">
             {Format.duration(@remaining_minutes)}
           </span>
           {gettext("to go, finishing")}
-          <span class="font-semibold text-ink">{Format.date(@finish_on, @today)}</span>
+          <span class="font-mono tabular-nums text-ink">{Format.date(@finish_on, @today)}</span>
         </p>
         <%= cond do %>
           <% is_nil(@deadline) -> %>
@@ -596,31 +671,31 @@ defmodule UformWeb.UformComponents do
               {gettext("over by %{days}", days: Format.days(@over_days))}
             </.tag>
           <% true -> %>
-            <.tag tone="primary" icon="hero-check-mini">
+            <.tag tone="ok" icon="hero-check-mini">
               {gettext("fits, %{days} to spare", days: Format.days(@spare_days))}
             </.tag>
         <% end %>
       </div>
       <div :if={@deadline} class="relative mt-3" aria-hidden="true">
-        <div class="flex h-2 w-full overflow-hidden rounded-full bg-sunk">
-          <span
-            class={["h-full", @over_days > 0 && "bg-primary/75", @over_days == 0 && "bg-primary"]}
-            style={"width: #{@fill_pct}%"}
-          />
+        <div class="flex h-2 w-full overflow-hidden rounded-chip bg-sunk">
+          <span class="h-full bg-cool" style={"width: #{@fill_pct}%"} />
           <span
             :if={@over_days > 0}
-            class="h-full bg-warn-soft-ink/70"
+            class="h-full border-l-2 border-surface bg-warn-soft-ink"
             style={"width: #{@over_pct}%"}
           />
         </div>
         <span
-          class="absolute -top-1 h-4 w-0.5 rounded-full bg-ink"
+          class="absolute -top-1 h-4 w-0.5 bg-ink"
           style={"left: calc(#{@deadline_pct}% - 1px)"}
         />
       </div>
-      <div :if={@deadline} class="mt-1.5 flex justify-between text-xs text-ink-faint">
+      <div :if={@deadline} class="mt-1.5 flex justify-between gap-4 text-xs text-ink-faint">
         <span>{gettext("Today")}</span>
-        <span>{gettext("Deadline %{date}", date: Format.date(@deadline, @today))}</span>
+        <span>
+          {gettext("Deadline")}
+          <span class="font-mono tabular-nums">{Format.date(@deadline, @today)}</span>
+        </span>
       </div>
     </div>
     """
@@ -664,11 +739,11 @@ defmodule UformWeb.UformComponents do
     <span
       id={@id}
       class={[
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
-        @status == :ai && "bg-ai-soft text-ai-soft-ink",
-        @status == :cached && "bg-sunk text-ink-muted",
-        @status == :fallback && "bg-warn-soft text-warn-soft-ink",
-        @status == :loading && "bg-sunk text-ink-muted"
+        "inline-flex items-center gap-1 rounded-chip border px-1.5 py-0.5 text-xs font-medium",
+        @status == :ai && "border-current/20 bg-ai-soft text-ai-soft-ink",
+        @status == :cached && "border-line bg-sunk text-ink-muted",
+        @status == :fallback && "border-current/20 bg-warn-soft text-warn-soft-ink",
+        @status == :loading && "border-line bg-sunk text-ink-muted"
       ]}
       title={@reason}
       role="status"
@@ -683,7 +758,7 @@ defmodule UformWeb.UformComponents do
         <% :fallback -> %>
           <.icon name="hero-shield-check-mini" class="size-3.5" />
           {@label || gettext("Standard notes")}
-          <span :if={@reason} class="font-normal opacity-80">({@reason})</span>
+          <span :if={@reason} class="font-normal">({@reason})</span>
         <% :loading -> %>
           <.icon name="hero-arrow-path-mini" class="size-3.5 motion-safe:animate-spin" />
           {@label || gettext("Thinking")}
@@ -697,10 +772,11 @@ defmodule UformWeb.UformComponents do
   @doc """
   What a replan changed, from a stored path `diff`
   (`%{"added", "removed", "moved", "delta_minutes", "delta_finish_days",
-  "budget_changed"}`): three groups of steps, the change in hours and finish
-  date, and a note when the version was planned with a changed week. Diffs
-  stored before `"budget_changed"` existed lack the key and render without
-  the note. `names` maps skill keys to display names.
+  "budget_changed"}`): the change in hours and finish date, then three
+  groups of steps, added rows tinted ok and removed rows tinted danger, and
+  a note when the version was planned with a changed week. Diffs stored
+  before `"budget_changed"` existed lack the key and render without the
+  note. `names` maps skill keys to display names.
   """
   attr :id, :string, default: nil
   attr :diff, :map, required: true
@@ -709,13 +785,14 @@ defmodule UformWeb.UformComponents do
 
   def diff_list(assigns) do
     groups =
-      for {key, title, icon, tone} <- [
-            {"added", gettext("Added"), "hero-plus-mini", "text-primary"},
-            {"removed", gettext("Removed"), "hero-minus-mini", "text-danger"},
+      for {key, title, icon, row} <- [
+            {"added", gettext("Added"), "hero-plus-mini", "bg-ok-soft text-ok-soft-ink"},
+            {"removed", gettext("Removed"), "hero-minus-mini",
+             "bg-danger-soft text-danger-soft-ink"},
             {"moved", gettext("Moved"), "hero-arrows-up-down-mini", "text-ink-muted"}
           ],
           (items = Map.get(assigns.diff, key, [])) != [],
-          do: %{key: key, title: title, icon: icon, tone: tone, items: items}
+          do: %{key: key, title: title, icon: icon, row: row, items: items}
 
     assigns = assign(assigns, :groups, groups)
 
@@ -737,10 +814,10 @@ defmodule UformWeb.UformComponents do
       </p>
       <div :for={group <- @groups} class="text-sm">
         <p class="mb-1 font-medium text-ink">{group.title}</p>
-        <ul class="space-y-1">
-          <li :for={item <- group.items} class="flex items-center gap-2 text-ink-muted">
-            <.icon name={group.icon} class={["size-4 shrink-0", group.tone]} />
-            <span class="text-ink">{Map.get(@names, item["key"], item["key"])}</span>
+        <ul>
+          <li :for={item <- group.items} class={["flex items-center gap-2 px-2 py-1", group.row]}>
+            <.icon name={group.icon} class="size-4 shrink-0" />
+            <span class="font-medium">{Map.get(@names, item["key"], item["key"])}</span>
             <span>{gettext("to")} {Format.level_name(item["to"])}</span>
           </li>
         </ul>
@@ -749,15 +826,18 @@ defmodule UformWeb.UformComponents do
     """
   end
 
+  # More time is a deviation (warn); less time is a good change (ok).
   defp delta_tone(n) when is_integer(n) and n > 0, do: "warn"
-  defp delta_tone(n) when is_integer(n) and n < 0, do: "primary"
+  defp delta_tone(n) when is_integer(n) and n < 0, do: "ok"
   defp delta_tone(_), do: "neutral"
 
   ## Timeline
 
   @doc """
-  A vertical timeline. Each `:item` has a `state` (`:done`, `:current`,
-  `:pending` or `:skipped`) that colours its node and the line after it.
+  A vertical timeline: a trail on one 1px spine. Each `:item` has a `state`
+  (`:done`, `:current`, `:pending` or `:skipped`) that marks its node:
+  done an ok check, current the bright amber, pending an open square,
+  skipped a dashed one. The spine after a done item turns ok.
   """
   attr :id, :string, required: true
   attr :class, :any, default: nil
@@ -773,24 +853,23 @@ defmodule UformWeb.UformComponents do
       <li :for={item <- @item} id={item[:id]} class="group relative flex gap-4 pb-6 last:pb-0">
         <span
           class={[
-            "absolute top-7 bottom-0 left-[0.6875rem] w-0.5 group-last:hidden",
-            item[:state] == :done && "bg-primary",
-            item[:state] != :done && "bg-line"
+            "absolute top-7 bottom-0 left-3 w-px -translate-x-1/2 group-last:hidden",
+            item[:state] == :done && "bg-ok",
+            item[:state] != :done && "bg-line-strong"
           ]}
           aria-hidden="true"
         />
         <span
           class={[
-            "relative z-[1] mt-1.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2",
-            item[:state] == :done && "border-primary bg-primary text-primary-ink",
-            item[:state] == :current && "border-sun bg-sun text-sun-ink",
+            "relative z-[1] mt-1 flex size-6 shrink-0 items-center justify-center rounded-chip border",
+            item[:state] == :done && "border-ok bg-ok-soft text-ok-soft-ink",
+            item[:state] == :current && "border-primary bg-sun",
             item[:state] in [:pending, nil] && "border-line-strong bg-surface",
             item[:state] == :skipped && "border-dashed border-line-strong bg-canvas"
           ]}
           aria-hidden="true"
         >
           <.icon :if={item[:state] == :done} name="hero-check-micro" class="size-3.5" />
-          <span :if={item[:state] == :current} class="size-2 rounded-full bg-sun-ink" />
         </span>
         <div class="min-w-0 flex-1">{render_slot(item)}</div>
       </li>
@@ -804,7 +883,9 @@ defmodule UformWeb.UformComponents do
   A segmented choice, for example the pace switcher. Each option is a
   button with `aria-pressed` and the id `"<id>-<value>"`; clicking sends
   `event` with the option's value as `"option"` (a button's own `value`
-  would win over `phx-value-value`, so that name is avoided).
+  would win over `phx-value-value`, so that name is avoided). The chosen
+  option takes the amber edge and tint; the `detail` (a finish date) is in
+  the measured face.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true
@@ -818,12 +899,14 @@ defmodule UformWeb.UformComponents do
   end
 
   def segmented(assigns) do
+    assigns = assign(assigns, :option_classes, @option_classes)
+
     ~H"""
     <div
       id={@id}
       role="group"
       aria-label={@label}
-      class={["grid auto-cols-fr grid-flow-col gap-1 rounded-card bg-sunk p-1", @class]}
+      class={["grid auto-cols-fr grid-flow-col gap-1", @class]}
     >
       <button
         :for={opt <- @option}
@@ -833,14 +916,15 @@ defmodule UformWeb.UformComponents do
         phx-value-option={opt.value}
         aria-pressed={to_string(to_string(opt.value) == to_string(@selected))}
         class={[
-          "flex min-w-0 flex-col items-center rounded-[calc(var(--radius-card)-0.25rem)] px-2 py-2 text-sm",
-          "transition-[background-color,color,box-shadow] duration-(--motion-fast) ease-out-soft",
-          "aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-raise",
-          "text-ink-muted hover:text-ink"
+          "flex min-h-12 min-w-0 flex-col items-center justify-center rounded-control border px-2 py-1.5 text-sm",
+          @option_classes,
+          "not-aria-pressed:hover:bg-sunk hover:text-ink active:translate-y-px",
+          "aria-pressed:border-primary aria-pressed:bg-sun-soft aria-pressed:text-sun-soft-ink aria-pressed:shadow-selected",
+          "phx-click-loading:cursor-progress phx-click-loading:opacity-70"
         ]}
       >
-        <span class="font-semibold">{render_slot(opt)}</span>
-        <span :if={opt[:detail]} class="truncate text-xs tabular-nums">{opt.detail}</span>
+        <span class="font-medium">{render_slot(opt)}</span>
+        <span :if={opt[:detail]} class="truncate font-mono text-xs tabular-nums">{opt.detail}</span>
       </button>
     </div>
     """
@@ -848,7 +932,8 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   Picks study days (ISO 1 = Monday .. 7 = Sunday) as toggle chips backed by
-  checkboxes, posting `name[]` values.
+  checkboxes, posting `name[]` values. A chosen day takes the amber edge,
+  the tint and a check mark.
   """
   attr :id, :string, required: true
   attr :field, Phoenix.HTML.FormField, required: true
@@ -856,6 +941,7 @@ defmodule UformWeb.UformComponents do
   def day_picker(assigns) do
     assigns =
       assign(assigns,
+        option_classes: @option_classes,
         selected: Enum.map(assigns.field.value || [], &to_level/1),
         errors:
           if(Phoenix.Component.used_input?(assigns.field),
@@ -871,10 +957,10 @@ defmodule UformWeb.UformComponents do
         <label
           :for={day <- 1..7}
           class={[
-            "flex h-11 min-w-12 cursor-pointer items-center justify-center rounded-control border px-2 text-sm font-medium",
-            "border-line bg-surface text-ink-muted transition-colors duration-(--motion-fast)",
-            "hover:border-line-strong hover:text-ink",
-            "has-checked:border-primary has-checked:bg-primary has-checked:text-primary-ink",
+            "group flex h-10 min-w-14 cursor-pointer items-center justify-center gap-1 rounded-control border px-2 text-sm font-medium max-sm:h-11",
+            @option_classes,
+            "hover:bg-sunk hover:text-ink active:translate-y-px",
+            "has-checked:border-primary has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-selected",
             "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary"
           ]}
         >
@@ -885,6 +971,7 @@ defmodule UformWeb.UformComponents do
             checked={day in @selected}
             class="sr-only"
           />
+          <.icon name="hero-check-micro" class="hidden size-3.5 group-has-checked:inline-block" />
           {Format.weekday(day)}
         </label>
       </div>
@@ -920,11 +1007,7 @@ defmodule UformWeb.UformComponents do
       data-cancel={JS.exec(@on_cancel, "phx-remove")}
       class="relative z-50 hidden"
     >
-      <div
-        id={"#{@id}-bg"}
-        class="fixed inset-0 bg-ink/40 backdrop-blur-[2px] transition-opacity"
-        aria-hidden="true"
-      />
+      <div id={"#{@id}-bg"} class="fixed inset-0 bg-ink/40" aria-hidden="true" />
       <div
         class="fixed inset-0 overflow-y-auto"
         aria-labelledby={"#{@id}-title"}
@@ -940,18 +1023,21 @@ defmodule UformWeb.UformComponents do
             phx-click-away={JS.exec("data-cancel", to: "##{@id}")}
             class={[
               "relative w-full max-w-lg rounded-t-sheet bg-surface p-5 shadow-float sm:rounded-sheet sm:p-6",
-              "max-h-[92dvh] overflow-y-auto"
+              "max-h-[92dvh] overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]"
             ]}
           >
-            <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-line sm:hidden" aria-hidden="true" />
             <div class="mb-4 flex items-start justify-between gap-4">
-              <h2 id={"#{@id}-title"} class="font-display text-xl font-bold tracking-tight text-ink">
+              <h2 id={"#{@id}-title"} class="pt-1 font-display text-xl text-ink">
                 {render_slot(@title)}
               </h2>
               <button
                 type="button"
                 phx-click={JS.exec("data-cancel", to: "##{@id}")}
-                class="-m-1.5 rounded-control p-1.5 text-ink-faint hover:bg-sunk hover:text-ink"
+                class={[
+                  "press -mt-1 -mr-2 flex size-9 shrink-0 items-center justify-center rounded-control max-sm:size-11",
+                  "text-ink-muted transition-[background-color,color,transform] duration-(--motion-fast)",
+                  "hover:bg-sunk hover:text-ink active:bg-sunk"
+                ]}
                 aria-label={gettext("Close")}
               >
                 <.icon name="hero-x-mark" class="size-5" />
@@ -984,7 +1070,7 @@ defmodule UformWeb.UformComponents do
       to: "##{id}-container",
       time: 240,
       transition:
-        {"transition-all ease-out-soft duration-240",
+        {"transition-[opacity,transform] ease-out-soft duration-240",
          "opacity-0 translate-y-6 sm:translate-y-2 sm:scale-[0.98]",
          "opacity-100 translate-y-0 sm:scale-100"}
     )
@@ -1004,7 +1090,7 @@ defmodule UformWeb.UformComponents do
       to: "##{id}-container",
       time: 160,
       transition:
-        {"transition-all ease-in-soft duration-150", "opacity-100 translate-y-0",
+        {"transition-[opacity,transform] ease-in-soft duration-150", "opacity-100 translate-y-0",
          "opacity-0 translate-y-4"}
     )
     |> JS.hide(to: "##{id}", transition: {"block", "block", "hidden"})
@@ -1014,7 +1100,8 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   An in-page confirmation that something happened, for example "Step
-  done". Flash messages use the same look through `flash/1`.
+  done". Flash messages use the same look through `flash/1`; an in-page
+  toast doesn't float, so it casts no shadow.
   """
   attr :id, :string, default: nil
   attr :kind, :atom, default: :info, values: [:info, :success, :warn, :error]
@@ -1030,15 +1117,15 @@ defmodule UformWeb.UformComponents do
       class={[
         "flex items-start gap-3 rounded-card border px-4 py-3 text-sm motion-safe:animate-rise",
         @kind == :info && "border-line bg-surface text-ink",
-        @kind == :success && "border-primary/30 bg-primary-soft text-primary-soft-ink",
-        @kind == :warn && "border-warn-soft-ink/20 bg-warn-soft text-warn-soft-ink",
-        @kind == :error && "border-danger/30 bg-danger-soft text-danger-soft-ink",
+        @kind == :success && "border-ok-soft bg-ok-soft text-ok-soft-ink",
+        @kind == :warn && "border-warn-soft bg-warn-soft text-warn-soft-ink",
+        @kind == :error && "border-danger-soft bg-danger-soft text-danger-soft-ink",
         @class
       ]}
     >
       <.icon name={toast_icon(@kind)} class="mt-0.5 size-5 shrink-0" />
       <div class="min-w-0">
-        <p :if={@title} class="font-semibold">{@title}</p>
+        <p :if={@title} class="font-medium">{@title}</p>
         <div class="text-pretty">{render_slot(@inner_block)}</div>
       </div>
     </div>
@@ -1060,7 +1147,7 @@ defmodule UformWeb.UformComponents do
 
   def skeleton(assigns) do
     ~H"""
-    <div class={["space-y-2", @class]} role="status" aria-label={@label} aria-busy="true">
+    <div class={["space-y-2.5", @class]} role="status" aria-label={@label} aria-busy="true">
       <div
         :for={n <- 1..@lines}
         class="skeleton h-3.5"
@@ -1071,7 +1158,8 @@ defmodule UformWeb.UformComponents do
   end
 
   @doc """
-  What to show when there is nothing yet, with the one action that fixes it.
+  What to show when there is nothing yet, with the one action that fixes
+  it: a quiet, unfilled frame with the icon beside the title, left-aligned.
   """
   attr :id, :string, default: nil
   attr :icon, :string, default: "hero-sparkles"
@@ -1084,20 +1172,19 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <div
       id={@id}
-      class={[
-        "flex flex-col items-center rounded-card border border-dashed border-line-strong/50 px-6 py-10 text-center",
-        @class
-      ]}
+      class={["rounded-card border border-line px-5 py-6 sm:px-6", @class]}
     >
-      <span class="mb-3 flex size-11 items-center justify-center rounded-full bg-sun-soft text-sun-soft-ink">
-        <.icon name={@icon} class="size-6" />
-      </span>
-      <h2 class="font-display text-lg font-semibold text-ink">{@title}</h2>
-      <div :if={@inner_block != []} class="mt-1 max-w-sm text-sm text-ink-muted text-pretty">
-        {render_slot(@inner_block)}
-      </div>
-      <div :if={@actions != []} class="mt-5 flex flex-wrap justify-center gap-2">
-        {render_slot(@actions)}
+      <div class="flex items-start gap-3">
+        <.icon name={@icon} class="mt-0.5 size-5 shrink-0 text-ink-faint" />
+        <div class="min-w-0">
+          <h2 class="font-display text-lg text-ink">{@title}</h2>
+          <div :if={@inner_block != []} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
+            {render_slot(@inner_block)}
+          </div>
+          <div :if={@actions != []} class="mt-4 flex flex-wrap gap-2">
+            {render_slot(@actions)}
+          </div>
+        </div>
       </div>
     </div>
     """
@@ -1175,7 +1262,12 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <button
       type="button"
-      class="relative flex size-6 items-center justify-center rounded-full text-current opacity-60 transition-opacity after:absolute after:-inset-2.5 hover:bg-ink/10 hover:opacity-100"
+      class={[
+        "press relative flex size-6 shrink-0 items-center justify-center rounded-chip after:absolute after:-inset-2.5",
+        "text-current/70 transition-[background-color,color,transform] duration-(--motion-fast)",
+        "hover:bg-ink/10 hover:text-current active:bg-ink/15",
+        "disabled:cursor-not-allowed disabled:opacity-55"
+      ]}
       aria-label={@label}
       {@rest}
     >
