@@ -48,6 +48,7 @@ uform is a Phoenix 1.8 LiveView app (Elixir 1.20 / OTP 29, Ecto + PostgreSQL) bu
 
 PRD → superpowers:writing-plans for each milestone → superpowers:subagent-driven-development → `elixir-reviewer` → `/gate Mx` → next milestone.
 
+- Run `/ui-review` (the `ui-reviewer` agent) after any task that adds or reshapes a screen, or that changes shared components or tokens, and at every UI gate. Skip it for copy-only and test-only changes.
 - Gates are non-blocking human reviews: post the summary, then carry on.
 - Pre-approved: commits and pushes to `main` on the public repo.
 - Ask first: deploy changes and the final submission.

@@ -234,10 +234,12 @@ lib/uform_web/
   - `.claude/agents/`:
     - `elixir-reviewer`: reviews for idiomatic Elixir/OTP and context boundaries.
     - `qa-verifier`: drives the app in the browser against the C1–C5 criteria and takes screenshots.
+    - `ui-reviewer`: reviews screens like a product designer (hierarchy, layout, states, copy, accessibility, dark mode, generated tells) from screenshots at desktop and 375 px.
     - `worklog-scribe`: drafts terse Dn entries and checks trailer coverage.
   - `.claude/commands/`:
     - `/decision`: adds the next Dn block.
-    - `/gate <M>`: runs precommit, the reviewer and qa-verifier, syncs worklog commits, and summarizes for you.
+    - `/gate <M>`: runs precommit, the reviewer, qa-verifier and (for UI milestones) ui-reviewer, syncs worklog commits, and summarizes for you.
+    - `/ui-review <routes | changed>`: runs ui-reviewer after a significant UI change, fixes what it finds, and reviews once more.
     - `/export-logs`.
   - `.mcp.json` pointing at **Tidewave** (`/tidewave/mcp`, dev only), so agents can eval code, run SQL, read docs and logs in the running app.
   - `.githooks/` (enabled with `git config core.hooksPath .githooks`).
