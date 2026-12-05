@@ -67,6 +67,10 @@ defmodule Uform.PathsTest do
 
       assert %LearningPath{id: id} = Paths.active_path(scope)
       assert id == path.id
+
+      # the budget snapshot reads back as the availability it was planned with
+      assert LearningPath.availability(Repo.get!(LearningPath, path.id)) ==
+               %{Personas.alex().availability | pace: :steady}
     end
 
     test "stores skipped steps without a position" do
@@ -98,13 +102,45 @@ defmodule Uform.PathsTest do
                ~w(added delta_finish_days delta_minutes moved removed)
 
       assert %{"key" => _, "to" => _} = hd(diff["added"])
-      assert is_integer(diff["delta_minutes"])
+
+      # remaining minutes, new minus old (no time was logged here)
+      old_pending = Enum.reject(pending(v1), &(&1.id == first.id))
+
+      assert diff["delta_minutes"] ==
+               Enum.sum_by(pending(v2), & &1.est_minutes) -
+                 Enum.sum_by(old_pending, & &1.est_minutes)
+
+      assert diff["delta_finish_days"] > 0
       assert {:ok, _} = Jason.encode(diff)
       # round trips through the database as plain JSON
       assert Repo.get!(LearningPath, v2.id).diff == diff
 
       # only one active version
       assert Repo.aggregate(from(p in LearningPath, where: p.status == :active), :count) == 1
+    end
+
+    test "the diff compares both versions from the same day, net of logged time" do
+      {scope, v1} = planned_scope()
+      {:ok, _} = Paths.log_session(scope, hd(pending(v1)).id, 30, @today)
+
+      # two weeks later, a change that leaves the plan alone: only the deadline moves
+      {:ok, _} = Profiles.save_profile(scope, Map.put(alex_attrs(), "deadline", "2027-12-31"))
+      {:ok, v2} = Paths.generate(scope, Date.add(@today, 14))
+
+      assert v2.version == 2
+      assert %{"added" => [], "removed" => [], "moved" => []} = v2.diff
+      assert v2.diff["delta_minutes"] == 0
+      assert v2.diff["delta_finish_days"] == 0
+    end
+
+    test "the diff schedules the old version at its own pace" do
+      {scope, _v1} = planned_scope()
+
+      {:ok, _} = Profiles.save_profile(scope, Map.put(alex_attrs(), "pace", "sprint"))
+      {:ok, v2} = Paths.generate(scope, Date.add(@today, 14))
+
+      assert v2.diff["delta_minutes"] == 0
+      assert v2.diff["delta_finish_days"] < 0
     end
 
     test "raising a goal level keeps the done step and adds the higher-level step" do

@@ -79,6 +79,12 @@ defmodule Uform.Paths do
   `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
   "delta_minutes" => n, "delta_finish_days" => n | nil}`. `finish_on` and
   `total_minutes` come from the schedule at the profile's pace.
+
+  The deltas compare what is left to study in each version (logged time
+  applied to both, see the module doc), both scheduled from `today`: the old
+  steps with the old version's `budget_snapshot`, the new steps with the
+  current availability. Time passing between the two versions therefore does
+  not show up as a change; only the replan itself does.
   """
   @spec generate(Scope.t(), Date.t()) ::
           {:ok, LearningPath.t()}
@@ -98,8 +104,8 @@ defmodule Uform.Paths do
         version: if(old, do: old.version + 1, else: 1),
         total_minutes: plan.total_minutes,
         finish_on: finish_on,
-        budget_snapshot: budget_snapshot(input.availability),
-        diff: old && encode_diff(old, plan, finish_on)
+        budget_snapshot: LearningPath.budget_snapshot(input.availability),
+        diff: old && encode_diff(old, plan, input.availability, today)
       }
 
       persist(scope, old, profile, attrs, plan, outcome.plan.skipped)
@@ -126,20 +132,27 @@ defmodule Uform.Paths do
     end
   end
 
-  defp budget_snapshot(availability) do
-    %{
-      "weekly_minutes" => availability.weekly_minutes,
-      "session_minutes" => availability.session_minutes,
-      "study_days" => availability.study_days,
-      "pace" => Atom.to_string(availability.pace),
-      "deadline" => availability.deadline && Date.to_iso8601(availability.deadline)
-    }
-  end
+  # Both sides are the remaining work, scheduled from the same `today`.
+  # The new plan carries the old version's done steps, so the same logged
+  # minutes (and done-step ceilings) apply to both.
+  defp encode_diff(old, plan, availability, today) do
+    logged = logged_minutes(old)
 
-  defp encode_diff(old, plan, new_finish) do
-    old_pending = for %PathStep{status: :pending} = ps <- old.steps, do: PathStep.to_step(ps, 0)
-    new_pending = Enum.filter(plan.steps, &(&1.status == :pending))
-    diff = Replanner.diff(old_pending, new_pending, old.finish_on, new_finish)
+    old_pending =
+      for %PathStep{status: :pending} = ps <- old.steps,
+          do: PathStep.to_step(ps, logged_for(logged, ps.skill_key))
+
+    new_pending =
+      for %Step{status: :pending} = step <- plan.steps,
+          do: %{step | minutes: max(step.minutes - logged_for(logged, step.key), 0)}
+
+    diff =
+      Replanner.diff(
+        old_pending,
+        new_pending,
+        finish_from(old_pending, LearningPath.availability(old), today),
+        finish_from(new_pending, availability, today)
+      )
 
     %{
       "added" => encode_ids(diff.added),
@@ -151,6 +164,13 @@ defmodule Uform.Paths do
   end
 
   defp encode_ids(ids), do: Enum.map(ids, fn {key, to} -> %{"key" => key, "to" => to} end)
+
+  defp finish_from(steps, availability, today) do
+    case Scheduler.schedule(steps, availability, today) do
+      {:ok, schedule} -> schedule.finish_on
+      {:error, :no_study_time} -> nil
+    end
+  end
 
   defp persist(scope, old, profile, attrs, plan, skipped) do
     done_at = old_done_at(old)
@@ -308,7 +328,7 @@ defmodule Uform.Paths do
 
       scheduled =
         for %PathStep{status: :pending} = ps <- path.steps,
-            do: PathStep.to_step(ps, logged_for(logged, ps))
+            do: PathStep.to_step(ps, logged_for(logged, ps.skill_key))
 
       availability = %Planning.Availability{
         weekly_minutes: profile.weekly_minutes,
@@ -353,7 +373,7 @@ defmodule Uform.Paths do
     end
   end
 
-  defp logged_for({by_key, ceilings}, %PathStep{skill_key: key}) do
+  defp logged_for({by_key, ceilings}, key) do
     ceiling = Map.get(ceilings, key, 0)
 
     by_key
