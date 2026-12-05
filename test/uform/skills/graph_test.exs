@@ -61,4 +61,18 @@ defmodule Uform.Skills.GraphTest do
 
     refute skills |> Graph.from_parts(prereqs, []) |> Graph.acyclic?()
   end
+
+  test "requires/2 keeps input order" do
+    prereqs = [
+      %Prerequisite{skill: "a", requires: "z", min_level: 2},
+      %Prerequisite{skill: "a", requires: "b", min_level: 1}
+    ]
+
+    graph = Graph.from_parts([], prereqs, [])
+    assert Graph.requires(graph, "a") == [{"z", 2}, {"b", 1}]
+  end
+
+  test "requires/2 keeps the dev catalog order", %{graph: graph} do
+    assert Graph.requires(graph, "ecto") == [{"elixir", 2}, {"sql", 2}]
+  end
 end

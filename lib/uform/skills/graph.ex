@@ -27,9 +27,7 @@ defmodule Uform.Skills.Graph do
   def from_parts(skills, prerequisites, affinities) do
     %__MODULE__{
       skills: Map.new(skills, &{&1.key, &1}),
-      requires:
-        Enum.group_by(prerequisites, & &1.skill, &{&1.requires, &1.min_level})
-        |> Map.new(fn {key, edges} -> {key, Enum.reverse(edges)} end),
+      requires: Enum.group_by(prerequisites, & &1.skill, &{&1.requires, &1.min_level}),
       affinities: Enum.group_by(affinities, & &1.to)
     }
   end
