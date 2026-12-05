@@ -7,6 +7,19 @@
 # General application configuration
 import Config
 
+config :uform, :scopes,
+  user: [
+    default: true,
+    module: Uform.Accounts.Scope,
+    assign_key: :current_scope,
+    access_path: [:user, :id],
+    schema_key: :user_id,
+    schema_type: :binary_id,
+    schema_table: :users,
+    test_data_fixture: Uform.AccountsFixtures,
+    test_setup_helper: :register_and_log_in_user
+  ]
+
 config :uform,
   ecto_repos: [Uform.Repo],
   generators: [timestamp_type: :utc_datetime, binary_id: true]
@@ -35,6 +48,9 @@ config :phoenix_live_view,
 # For production it's recommended to configure a different adapter
 # at the `config/runtime.exs`.
 config :uform, Uform.Mailer, adapter: Swoosh.Adapters.Local
+
+# Purges expired guest users once a day (disabled in test).
+config :uform, Uform.Accounts.GuestReaper, enabled: true, interval: :timer.hours(24)
 
 # Configure esbuild (the version is required)
 config :esbuild,

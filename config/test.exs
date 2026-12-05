@@ -1,5 +1,8 @@
 import Config
 
+# Only in tests, remove the complexity from the password hashing algorithm
+config :pbkdf2_elixir, :rounds, 1
+
 # Configure your database
 #
 # The MIX_TEST_PARTITION environment variable can be used
@@ -24,6 +27,8 @@ config :uform, UformWeb.Endpoint,
 
 # In test we don't send emails
 config :uform, Uform.Mailer, adapter: Swoosh.Adapters.Test
+
+config :uform, Uform.Accounts.GuestReaper, enabled: false
 
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false

@@ -5,23 +5,33 @@ defmodule Uform.Application do
 
   use Application
 
+  alias Uform.Accounts.GuestReaper
+
   @impl true
   def start(_type, _args) do
-    children = [
-      UformWeb.Telemetry,
-      Uform.Repo,
-      {DNSCluster, query: Application.get_env(:uform, :dns_cluster_query) || :ignore},
-      {Phoenix.PubSub, name: Uform.PubSub},
-      # Start a worker by calling: Uform.Worker.start_link(arg)
-      # {Uform.Worker, arg},
-      # Start to serve requests, typically the last entry
-      UformWeb.Endpoint
-    ]
+    children =
+      [
+        UformWeb.Telemetry,
+        Uform.Repo,
+        {DNSCluster, query: Application.get_env(:uform, :dns_cluster_query) || :ignore},
+        {Phoenix.PubSub, name: Uform.PubSub},
+        # Start to serve requests, typically the last entry
+        UformWeb.Endpoint
+      ]
+      |> add_guest_reaper()
 
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Uform.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  defp add_guest_reaper(children) do
+    if GuestReaper.enabled?() do
+      List.insert_at(children, -2, GuestReaper)
+    else
+      children
+    end
   end
 
   # Tell Phoenix to update the endpoint configuration

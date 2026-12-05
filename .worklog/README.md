@@ -102,6 +102,18 @@ git log --oneline -- .worklog/README.md
 - **Commits:** `7b85b60`, `c2845e9`, `01366e1`, `d087389`, `d787069`, `3da0abf`, `488a32f`, `190ba4a`, `d6e02bd`, `423ee60`, `65dacc3`, `d2ff573`
 - **Looking back:** filled in on day 5
 
+### D7. Use phx.gen.auth accounts with a one-click guest demo
+
+- **When:** day 2
+- **Area:** security and accounts
+- **Context:** the deployed app is public. Without accounts anyone could change another person's profile and progress, and judges must be able to try it without signing up.
+- **Options considered:** guest-only accounts with a private link; an owner passcode with a read-only public demo; phx.gen.auth email accounts plus a guest demo.
+- **Choice:** Phoenix 1.8 phx.gen.auth (magic link, scopes, pbkdf2), with a nullable email for guests. "Try the demo" creates a guest seeded with persona Alex, which expires after 7 days. Production mail goes through iCloud SMTP.
+- **Why:** the generator is the idiomatic Phoenix answer, and its Scope pattern isolates every query by user. Guests remove signup friction. Trade-off: an email provider in production, plus a purge job.
+- **Agent's role:** the agent first proposed guest-only accounts. I asked whether my iCloud SMTP would work with phx.gen.auth, which turned it into real accounts plus a guest demo.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.
