@@ -122,6 +122,13 @@ defmodule Uform.Accounts do
   def sudo_mode?(_user, _minutes), do: false
 
   @doc """
+  Like `sudo_mode?/2`, but guests always pass: they have no credentials to
+  re-enter, so the re-authentication gate does not apply to them.
+  """
+  @spec sudo_or_guest?(User.t(), integer()) :: boolean()
+  def sudo_or_guest?(user, minutes \\ -20), do: User.guest?(user) or sudo_mode?(user, minutes)
+
+  @doc """
   Returns an `%Ecto.Changeset{}` for changing the user email.
 
   See `Uform.Accounts.User.email_changeset/3` for a list of supported options.
@@ -147,7 +154,7 @@ defmodule Uform.Accounts do
     Repo.transact(fn ->
       with {:ok, query} <- UserToken.verify_change_email_token_query(token, context),
            %UserToken{sent_to: email} <- Repo.one(query),
-           {:ok, user} <- Repo.update(User.email_changeset(user, %{email: email})),
+           {:ok, user} <- Repo.update(email_change_changeset(user, email)),
            {_count, _result} <-
              Repo.delete_all(from(UserToken, where: [user_id: ^user.id, context: ^context])) do
         {:ok, user}
@@ -155,6 +162,18 @@ defmodule Uform.Accounts do
         _ -> {:error, :transaction_aborted}
       end
     end)
+  end
+
+  # A guest who confirms an email becomes a real account: it must never be
+  # purged by the guest reaper.
+  defp email_change_changeset(user, email) do
+    changeset = User.email_changeset(user, %{email: email})
+
+    if User.guest?(user) do
+      Ecto.Changeset.change(changeset, guest: false, guest_expires_at: nil)
+    else
+      changeset
+    end
   end
 
   @doc """

@@ -238,7 +238,10 @@ defmodule UformWeb.UserAuth do
   def on_mount(:require_sudo_mode, _params, session, socket) do
     socket = mount_current_scope(socket, session)
 
-    if Accounts.sudo_mode?(socket.assigns.current_scope.user, -10) do
+    user = socket.assigns.current_scope.user
+
+    # Guests have no credentials to re-enter, so sudo mode does not apply.
+    if Accounts.sudo_or_guest?(user, -10) do
       {:cont, socket}
     else
       socket =

@@ -37,6 +37,17 @@ defmodule UformWeb.UserLive.SettingsTest do
     end
   end
 
+  describe "settings as a guest" do
+    test "opens with an old authenticated_at, unlike an email user", %{conn: conn} do
+      {:ok, guest} = Uform.Accounts.create_guest()
+      old = DateTime.add(DateTime.utc_now(:second), -11, :minute)
+
+      conn = log_in_user(conn, guest, token_authenticated_at: old)
+      assert {:ok, _lv, html} = live(conn, ~p"/users/settings")
+      assert html =~ "Account Settings"
+    end
+  end
+
   describe "update email form" do
     setup %{conn: conn} do
       user = user_fixture()

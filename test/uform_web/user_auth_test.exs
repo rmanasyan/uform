@@ -325,6 +325,24 @@ defmodule UformWeb.UserAuthTest do
     end
   end
 
+  describe "on_mount :require_sudo_mode for guests" do
+    test "lets a guest with old authentication through" do
+      {:ok, guest} = Accounts.create_guest()
+      old = DateTime.utc_now(:second) |> DateTime.add(-2, :hour)
+      user_token = Accounts.generate_user_session_token(guest)
+      override_token_authenticated_at(user_token, old)
+
+      session = %{"user_token" => user_token}
+
+      socket = %LiveView.Socket{
+        endpoint: UformWeb.Endpoint,
+        assigns: %{__changed__: %{}, flash: %{}}
+      }
+
+      assert {:cont, _} = UserAuth.on_mount(:require_sudo_mode, %{}, session, socket)
+    end
+  end
+
   describe "require_authenticated_user/2" do
     setup %{conn: conn} do
       %{conn: UserAuth.fetch_current_scope_for_user(conn, [])}

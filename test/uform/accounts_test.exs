@@ -180,6 +180,33 @@ defmodule Uform.AccountsTest do
     end
   end
 
+  describe "update_user_email/2 for guests" do
+    test "upgrades the guest so the reaper never deletes the account" do
+      {:ok, guest} = Accounts.create_guest()
+      email = unique_user_email()
+
+      token =
+        extract_user_token(fn url ->
+          Accounts.deliver_user_update_email_instructions(
+            %{guest | email: email},
+            guest.email,
+            url
+          )
+        end)
+
+      assert {:ok, %{email: ^email, guest: false, guest_expires_at: nil}} =
+               Accounts.update_user_email(guest, token)
+
+      reloaded = Repo.get!(User, guest.id)
+      refute reloaded.guest
+      assert reloaded.guest_expires_at == nil
+
+      far_future = DateTime.utc_now() |> DateTime.add(30, :day)
+      assert Accounts.purge_expired_guests(far_future) == 0
+      assert Repo.get(User, guest.id)
+    end
+  end
+
   describe "change_user_password/3" do
     test "returns a user changeset" do
       assert %Ecto.Changeset{} = changeset = Accounts.change_user_password(%User{})
