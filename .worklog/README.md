@@ -52,6 +52,20 @@ git log --oneline -- .worklog/README.md
 - **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5
 
+### D3. Test the pure core first, and gate every push on the same checks
+
+- **When:** day 2
+- **Area:** testing and tooling
+- **Context:** users trust the planner's ordering and budget maths. Judges read the code for idiom. LLM calls must never run in CI.
+- **Options considered:** example tests only; StreamData properties for planner invariants plus behaviour mocks; browser end-to-end tests as the main safety net.
+- **Choice:**
+  - ExUnit with doctests, StreamData properties, Mox for `Uform.LLM`, `Req.Test` for HTTP, and LiveViewTest.
+  - `mix precommit` (warnings as errors, format, Credo strict, Sobelow, tests), run locally and in GitHub Actions.
+- **Why:** invariants catch ordering bugs that examples miss, and mocks keep tests fast and free. Trade-off: browser checks stay manual (qa-verifier at the gates).
+- **Agent's role:** the agent proposed the strategy and wired the tooling. When Sobelow flagged the missing CSP, it added a nonce-based CSP plug, test-first, instead of silencing the check.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.

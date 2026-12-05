@@ -1,4 +1,20 @@
 import Config
+import Dotenvy
+
+# Secrets come from environment variables. In dev and test a gitignored
+# `.env` file may provide them too (a missing file is fine); real
+# environment variables always win. Production reads the environment only.
+if config_env() in [:dev, :test] do
+  source!([Path.expand(".env"), System.get_env()])
+else
+  source!([System.get_env()])
+end
+
+config :uform, :llm,
+  api_key: env!("ANTHROPIC_API_KEY", :string, nil),
+  model: env!("UFORM_LLM_MODEL", :string, "claude-opus-5-5"),
+  daily_token_budget: env!("UFORM_LLM_DAILY_TOKENS", :integer, 200_000),
+  chaos_enabled: env!("UFORM_CHAOS", :string, "0") in ["1", "true"]
 
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the

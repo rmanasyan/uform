@@ -89,7 +89,9 @@ defmodule Uform.Tooling.GitHooksTest do
       {sha, 0} = System.cmd("git", ["rev-parse", "--short", "HEAD"], cd: dir)
       sha = String.trim(sha)
 
-      {out, 0} = System.cmd("sh", ["scripts/decisions.sh", "--write"], cd: dir)
+      {out, 0} =
+        System.cmd("sh", ["scripts/decisions.sh", "--write"], cd: dir, stderr_to_stdout: true)
+
       assert out =~ "D1: #{sha}"
       assert out =~ "D2: NONE"
       assert File.read!(Path.join(dir, ".worklog/README.md")) =~ "- **Commits:** `#{sha}`"

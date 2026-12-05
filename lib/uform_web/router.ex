@@ -1,6 +1,8 @@
 defmodule UformWeb.Router do
   use UformWeb, :router
 
+  # CSP is set per request, with a script nonce, by UformWeb.Plugs.ContentSecurityPolicy.
+  # sobelow_skip ["Config.CSP"]
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -8,6 +10,7 @@ defmodule UformWeb.Router do
     plug :put_root_layout, html: {UformWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+    plug UformWeb.Plugs.ContentSecurityPolicy
   end
 
   pipeline :api do
@@ -37,7 +40,7 @@ defmodule UformWeb.Router do
     scope "/dev" do
       pipe_through :browser
 
-      live_dashboard "/dashboard", metrics: UformWeb.Telemetry
+      live_dashboard "/dashboard", metrics: UformWeb.Telemetry, csp_nonce_assign_key: :csp_nonce
       forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
   end
