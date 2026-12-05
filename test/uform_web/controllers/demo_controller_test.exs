@@ -17,12 +17,31 @@ defmodule UformWeb.DemoControllerTest do
     assert %{steps: [_ | _]} = Paths.active_path(Scope.for_user(user))
   end
 
+  test "POST /demo remembers the guest, so closing the browser keeps the demo", %{conn: conn} do
+    conn = post(conn, ~p"/demo")
+    assert %{max_age: max_age} = conn.resp_cookies["_uform_web_user_remember_me"]
+    assert max_age > 0
+  end
+
   test "POST /demo with a logged-in real user creates nothing", %{conn: conn} do
     user = user_fixture()
     before = Repo.aggregate(User, :count)
     conn = conn |> log_in_user(user) |> post(~p"/demo")
     assert redirected_to(conn) == ~p"/"
     assert Repo.aggregate(User, :count) == before
+  end
+
+  test "POST /demo with a logged-in guest keeps that guest", %{conn: conn} do
+    {:ok, guest} = Accounts.create_guest()
+    conn = log_in_user(conn, guest)
+    token = get_session(conn, :user_token)
+    before = Repo.aggregate(User, :count)
+
+    conn = post(conn, ~p"/demo")
+
+    assert redirected_to(conn) == ~p"/"
+    assert Repo.aggregate(User, :count) == before
+    assert get_session(conn, :user_token) == token
   end
 
   test "home page has a Try the demo button", %{conn: conn} do
