@@ -27,19 +27,11 @@ defmodule UformWeb.BrandTest do
       assert count(doc, ~s(link[rel="icon"][href="/favicon.svg"][type="image/svg+xml"])) == 1
       assert count(doc, ~s(link[rel="icon"][href="/favicon.ico"])) == 1
       assert count(doc, ~s(link[rel="apple-touch-icon"][href="/apple-touch-icon.png"])) == 1
-      # The browser chrome takes the page's canvas in each theme.
-      [light, dark] = canvas_tokens()
-      assert count(doc, ~s(meta[name="theme-color"])) == 2
+      # Light only: one theme-color, the canvas, for every system theme.
+      assert count(doc, ~s(meta[name="theme-color"])) == 1
 
-      assert count(
-               doc,
-               ~s{meta[name="theme-color"][media="(prefers-color-scheme: light)"][content="#{light}"]}
-             ) == 1
-
-      assert count(
-               doc,
-               ~s{meta[name="theme-color"][media="(prefers-color-scheme: dark)"][content="#{dark}"]}
-             ) == 1
+      assert count(doc, ~s{meta[name="theme-color"][content="#{canvas_token()}"]:not([media])}) ==
+               1
     end
   end
 
@@ -82,15 +74,12 @@ defmodule UformWeb.BrandTest do
     end
   end
 
-  # The light canvas (in @theme) and the dark one (in [data-theme="dark"]).
-  defp canvas_tokens do
+  # The canvas token, as the @theme block in app.css sets it.
+  defp canvas_token do
     css = File.read!(Path.expand("../../assets/css/app.css", __DIR__))
-    [_, dark_block] = String.split(css, ~s([data-theme="dark"] {), parts: 2)
-
-    canvas =
-      &(Regex.run(~r/--color-canvas:\s*(#[0-9a-f]{6})/i, &1, capture: :all_but_first) |> hd())
-
-    [canvas.(css), canvas.(dark_block)]
+    [_, theme] = String.split(css, "@theme {", parts: 2)
+    [hex] = Regex.run(~r/--color-canvas:\s*(#[0-9a-f]{6})/i, theme, capture: :all_but_first)
+    hex
   end
 
   defp count(doc, selector), do: doc |> LazyHTML.query(selector) |> Enum.count()

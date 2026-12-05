@@ -96,8 +96,8 @@ The name is a sentence, "u form": you form. The wordmark says it with colour alo
 **The wordmark** is `UformWeb.Layouts.wordmark/1`:
 - **Type:** Host Grotesk 500 at `text-xl` (23px) in the top bar, `leading-none`.
 - **Tracking:** −0.02em. That's tighter than running text and one step looser than a head's `tracking-display` (−0.03em), which closes the f's crossbar onto the o at 23px.
-- **Colour:** the u is amber and "form" is ink, in both themes (light #a15c00 and #17130f, dark #f7b83d and #eceff2).
-- **Spacing:** the font's own. There is no manual kern at the u→f seam: at 150px in both themes, the colour change doesn't open it, and the word still reads as one. The face's one kern in the word, f→o −22 units, stays on.
+- **Colour:** the u is amber #a15c00 (`primary`) and "form" is ink #17130f (`ink`).
+- **Spacing:** the font's own. There is no manual kern at the u→f seam: at 150px, on a light ground and a dark one, the colour change doesn't open it, and the word still reads as one. The face's one kern in the word, f→o −22 units, stays on.
 - **No final mark:**
   - A full stop turns the name into a slogan.
   - An amber full stop would be a second amber mark beside the u, which splits the one signal.
@@ -115,12 +115,12 @@ The name is a sentence, "u form": you form. The wordmark says it with colour alo
 
 **The favicon** is the u alone, outlined, on an ink tile:
 - **The files:** `priv/static/favicon.svg`, `favicon.ico` and `apple-touch-icon.png`.
-- **Colours:** the u is bright amber #f7b83d (dark `primary`, and `sun`). The tile is ink #17130f (light `ink`), 32 units square, radius 6.
+- **Colours:** the u is bright amber #f7b83d (`sun`), because `primary` is too dim on near-black. The tile is ink #17130f (`ink`), 32 units square, radius 6. The tile carries its own ground, so the icon reads on a light browser tab strip and a dark one.
 - **Size:** the u's x-height is 20 of 32, so it reads at 16px.
 - **Position:** centred across. Its x-height top sits at y 5.5, half a unit above the geometric centre, because a u's open top reads lighter than its bowl.
 - **`favicon.ico`:** the SVG at 32px as PNG data, with transparent corners.
 - **`apple-touch-icon.png`:** 180px, full bleed. iOS rounds the corners itself, and it would turn a transparent corner black.
-- **`theme-color`:** the two canvases, #faf8f4 in light and #0d1013 in dark. They follow the system theme, not the in-app toggle.
+- **`theme-color`:** one meta, the canvas #faf8f4. The app is light only.
 
 **The outline recipe.** Rerun it when the face, the weight, the tracking or a colour changes:
 1. **Instance the face:** fontTools 4.60 with brotli reads the woff2 directly. Run `instantiateVariableFont(TTFont("priv/static/fonts/host-grotesk-latin-wght.woff2"), {"wght": 500})`, so the outlines match the live text.
@@ -132,7 +132,8 @@ The name is a sentence, "u form": you form. The wordmark says it with colour alo
 3. **Draw `logo.svg`:**
    - Draw each glyph with `SVGPathPen` through a `TransformPen` of `(1, 0, 0, -1, x − x0, −y0)`, which flips y and shifts the word to its ink box.
    - Crop the `viewBox` to the ink (2531.85 × 732) and give it a nominal size of the word set at 64px.
-   - Make two paths: `.u` filled #a15c00 and `.form` filled #17130f. A `prefers-color-scheme: dark` style swaps them to #f7b83d and #eceff2.
+   - Make two paths: `.u` filled #a15c00 and `.form` filled #17130f.
+   - For dark viewers outside the app (a README in a dark GitHub), a `prefers-color-scheme: dark` style swaps them to #f7b83d and #eceff2, so the ink "form" doesn't vanish. The app itself is light only.
    - Add `role="img"` and a `<title>uform</title>`.
 4. **Draw `favicon.svg`:** scale the u by 20/496 (its x-height), centre its ink across, and put its x-height top at y 5.5. Behind it goes a `rect` of 32 × 32 with `rx` 6.
 5. **Check:** `grep -E "<text|font"` finds nothing in either SVG.
