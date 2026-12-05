@@ -46,6 +46,21 @@ defmodule UformWeb.UserLive.SettingsTest do
       assert {:ok, _lv, html} = live(conn, ~p"/users/settings")
       assert html =~ "Account Settings"
     end
+
+    test "hides the password form until the guest adds an email", %{conn: conn} do
+      {:ok, guest} = Accounts.create_guest()
+      {:ok, lv, html} = conn |> log_in_user(guest) |> live(~p"/users/settings")
+
+      assert has_element?(lv, "#email_form")
+      refute has_element?(lv, "#password_form")
+      assert has_element?(lv, "#guest_password_note", "Add your email first")
+      refute html =~ "Save Password"
+
+      password = valid_user_password()
+      params = %{"user" => %{"password" => password, "password_confirmation" => password}}
+      assert render_hook(lv, "update_password", params) =~ "Add your email first"
+      refute Uform.Repo.get!(Accounts.User, guest.id).hashed_password
+    end
   end
 
   describe "update email form" do
@@ -114,7 +129,6 @@ defmodule UformWeb.UserLive.SettingsTest do
       form =
         form(lv, "#password_form", %{
           "user" => %{
-            "email" => user.email,
             "password" => new_password,
             "password_confirmation" => new_password
           }

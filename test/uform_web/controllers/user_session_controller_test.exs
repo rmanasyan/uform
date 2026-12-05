@@ -2,7 +2,8 @@ defmodule UformWeb.UserSessionControllerTest do
   use UformWeb.ConnCase, async: true
 
   import Uform.AccountsFixtures
-  alias Uform.Accounts
+  alias Uform.{Accounts, Demo, Paths, Repo}
+  alias Uform.Accounts.{Scope, User}
 
   setup do
     %{unconfirmed_user: unconfirmed_user_fixture(), user: user_fixture()}
@@ -126,6 +127,70 @@ defmodule UformWeb.UserSessionControllerTest do
                "The link is invalid or it has expired."
 
       assert redirected_to(conn) == ~p"/users/log-in"
+    end
+  end
+
+  describe "POST /users/update-password" do
+    defp password_params do
+      password = valid_user_password()
+      %{"user" => %{"password" => password, "password_confirmation" => password}}
+    end
+
+    test "logs an email user back in with a fresh session", %{conn: conn, user: user} do
+      conn = log_in_user(conn, user)
+      old_token = get_session(conn, :user_token)
+
+      conn = post(conn, ~p"/users/update-password", password_params())
+
+      assert redirected_to(conn) == ~p"/users/settings"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Password updated successfully"
+      new_token = get_session(conn, :user_token)
+      assert new_token != old_token
+      refute Accounts.get_user_by_session_token(old_token)
+      assert {%{id: id}, _} = Accounts.get_user_by_session_token(new_token)
+      assert id == user.id
+      assert Accounts.get_user_by_email_and_password(user.email, valid_user_password())
+    end
+
+    test "a guest cannot set a password and keeps their session and data", %{conn: conn} do
+      {:ok, guest} = Accounts.create_guest()
+      {:ok, _} = Demo.seed(Scope.for_user(guest), Date.utc_today())
+      conn = log_in_user(conn, guest)
+      token = get_session(conn, :user_token)
+
+      conn = post(conn, ~p"/users/update-password", password_params())
+
+      assert redirected_to(conn) == ~p"/users/settings"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Add your email first"
+      assert get_session(conn, :user_token) == token
+      assert {%{id: id}, _} = Accounts.get_user_by_session_token(token)
+      assert id == guest.id
+      refute Repo.get!(User, guest.id).hashed_password
+      assert %{steps: [_ | _]} = Paths.active_path(Scope.for_user(guest))
+    end
+
+    test "rejects an invalid password without a crash", %{conn: conn, user: user} do
+      conn =
+        conn
+        |> log_in_user(user)
+        |> post(~p"/users/update-password", %{"user" => %{"password" => "short"}})
+
+      assert redirected_to(conn) == ~p"/users/settings"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "could not be updated"
+      refute Repo.get!(User, user.id).hashed_password
+    end
+
+    test "requires a recent login", %{conn: conn, user: user} do
+      old = DateTime.add(DateTime.utc_now(:second), -30, :minute)
+
+      conn =
+        conn
+        |> log_in_user(user, token_authenticated_at: old)
+        |> post(~p"/users/update-password", password_params())
+
+      assert redirected_to(conn) == ~p"/users/log-in"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "re-authenticate"
+      refute Repo.get!(User, user.id).hashed_password
     end
   end
 

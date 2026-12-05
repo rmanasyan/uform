@@ -205,6 +205,38 @@ defmodule Uform.AccountsTest do
       assert Accounts.purge_expired_guests(far_future) == 0
       assert Repo.get(User, guest.id)
     end
+
+    test "confirms the address, so magic-link login works once a password is set" do
+      {:ok, guest} = Accounts.create_guest()
+      email = unique_user_email()
+
+      token =
+        extract_user_token(fn url ->
+          Accounts.deliver_user_update_email_instructions(%{guest | email: email}, nil, url)
+        end)
+
+      assert {:ok, %User{confirmed_at: %DateTime{}} = user} =
+               Accounts.update_user_email(guest, token)
+
+      user = set_password(user)
+      {magic_token, _hashed} = generate_user_magic_link_token(user)
+
+      assert {:ok, {%User{id: id}, []}} = Accounts.login_user_by_magic_link(magic_token)
+      assert id == guest.id
+    end
+  end
+
+  describe "update_user_password/2 for guests" do
+    test "refuses: a guest has no email to log back in with" do
+      {:ok, guest} = Accounts.create_guest()
+      token = Accounts.generate_user_session_token(guest)
+
+      assert {:error, :guest} =
+               Accounts.update_user_password(guest, %{password: valid_user_password()})
+
+      refute Repo.get!(User, guest.id).hashed_password
+      assert Accounts.get_user_by_session_token(token)
+    end
   end
 
   describe "change_user_password/3" do

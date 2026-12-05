@@ -164,13 +164,19 @@ defmodule Uform.Accounts do
     end)
   end
 
-  # A guest who confirms an email becomes a real account: it must never be
-  # purged by the guest reaper.
+  # A guest who confirms an email becomes a real, confirmed account: it must
+  # never be purged by the guest reaper, and the email-change token already
+  # proves they own the address (magic-link login refuses unconfirmed users
+  # who have a password).
   defp email_change_changeset(user, email) do
     changeset = User.email_changeset(user, %{email: email})
 
     if User.guest?(user) do
-      Ecto.Changeset.change(changeset, guest: false, guest_expires_at: nil)
+      Ecto.Changeset.change(changeset,
+        guest: false,
+        guest_expires_at: nil,
+        confirmed_at: DateTime.utc_now(:second)
+      )
     else
       changeset
     end
@@ -195,6 +201,9 @@ defmodule Uform.Accounts do
   Updates the user password.
 
   Returns a tuple with the updated user, as well as a list of expired tokens.
+  Guests get `{:error, :guest}`: setting a password expires every session
+  token, and a guest has no email to log back in with, so they would lose
+  their account. They add an email first.
 
   ## Examples
 
@@ -204,7 +213,12 @@ defmodule Uform.Accounts do
       iex> update_user_password(user, %{password: "too short"})
       {:error, %Ecto.Changeset{}}
 
+      iex> update_user_password(guest, %{password: ...})
+      {:error, :guest}
+
   """
+  def update_user_password(%User{guest: true}, _attrs), do: {:error, :guest}
+
   def update_user_password(user, attrs) do
     user
     |> User.password_changeset(attrs)

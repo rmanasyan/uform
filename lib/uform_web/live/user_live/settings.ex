@@ -4,6 +4,9 @@ defmodule UformWeb.UserLive.Settings do
   on_mount {UformWeb.UserAuth, :require_sudo_mode}
 
   alias Uform.Accounts
+  alias Uform.Accounts.User
+
+  @guest_password_note "Add your email first to set a password."
 
   @impl true
   def render(assigns) do
@@ -30,7 +33,12 @@ defmodule UformWeb.UserLive.Settings do
 
       <div class="divider" />
 
+      <p :if={@guest} id="guest_password_note">
+        Add your email first to set a password.
+      </p>
+
       <.form
+        :if={!@guest}
         for={@password_form}
         id="password_form"
         action={~p"/users/update-password"}
@@ -39,13 +47,6 @@ defmodule UformWeb.UserLive.Settings do
         phx-submit="update_password"
         phx-trigger-action={@trigger_submit}
       >
-        <input
-          name={@password_form[:email].name}
-          type="hidden"
-          id="hidden_user_email"
-          spellcheck="false"
-          value={@current_email}
-        />
         <.input
           field={@password_form[:password]}
           type="password"
@@ -90,7 +91,7 @@ defmodule UformWeb.UserLive.Settings do
 
     socket =
       socket
-      |> assign(:current_email, user.email)
+      |> assign(:guest, User.guest?(user))
       |> assign(:email_form, to_form(email_changeset))
       |> assign(:password_form, to_form(password_changeset))
       |> assign(:trigger_submit, false)
@@ -144,10 +145,16 @@ defmodule UformWeb.UserLive.Settings do
     {:noreply, assign(socket, password_form: password_form)}
   end
 
+  # Setting a password expires every session, and a guest has no email to
+  # log back in with: they add an email first.
+  def handle_event("update_password", _params, %{assigns: %{guest: true}} = socket) do
+    {:noreply, put_flash(socket, :error, @guest_password_note)}
+  end
+
   def handle_event("update_password", params, socket) do
     %{"user" => user_params} = params
     user = socket.assigns.current_scope.user
-    true = Accounts.sudo_or_guest?(user)
+    true = Accounts.sudo_mode?(user)
 
     case Accounts.change_user_password(user, user_params) do
       %{valid?: true} = changeset ->

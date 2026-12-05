@@ -46,17 +46,41 @@ defmodule UformWeb.UserSessionController do
     end
   end
 
-  def update_password(conn, %{"user" => user_params} = params) do
+  def update_password(conn, %{"user" => user_params}) do
     user = conn.assigns.current_scope.user
-    true = Accounts.sudo_or_guest?(user)
-    {:ok, {_user, expired_tokens}} = Accounts.update_user_password(user, user_params)
 
+    if Accounts.sudo_or_guest?(user) do
+      user
+      |> Accounts.update_user_password(user_params)
+      |> after_password_update(conn)
+    else
+      conn
+      |> put_flash(:error, "You must re-authenticate to access this page.")
+      |> redirect(to: ~p"/users/log-in")
+    end
+  end
+
+  # Every session token was just expired, so the user gets a fresh one.
+  defp after_password_update({:ok, {user, expired_tokens}}, conn) do
     # disconnect all existing LiveViews with old sessions
     UserAuth.disconnect_sessions(expired_tokens)
 
     conn
     |> put_session(:user_return_to, ~p"/users/settings")
-    |> create(params, "Password updated successfully!")
+    |> put_flash(:info, "Password updated successfully!")
+    |> UserAuth.log_in_user(user)
+  end
+
+  defp after_password_update({:error, :guest}, conn) do
+    conn
+    |> put_flash(:error, "Add your email first to set a password.")
+    |> redirect(to: ~p"/users/settings")
+  end
+
+  defp after_password_update({:error, %Ecto.Changeset{}}, conn) do
+    conn
+    |> put_flash(:error, "Your password could not be updated. Please try again.")
+    |> redirect(to: ~p"/users/settings")
   end
 
   def delete(conn, _params) do
