@@ -20,9 +20,9 @@ defmodule Uform.Paths do
   `logged` is the sum of the profile's `:done` sessions, across every path
   version, for the step's `skill_key`, counting only sessions whose recorded
   `to_level` is above the highest level a settled (done or skipped) step of
-  that skill already reached. Partial progress therefore follows the skill through replans, while
-  time spent on a finished step (Elixir 0 to 3) is not charged against the step
-  that raises it further (Elixir 3 to 4).
+  that skill already reached. Partial progress therefore follows the skill
+  through replans, while time spent on a finished step (Elixir 0 to 3) is not
+  charged against the step that raises it further (Elixir 3 to 4).
 
   Every function takes a `Uform.Accounts.Scope` first and only touches that
   user's rows. Changes broadcast `{:path_changed, path_id}` on
