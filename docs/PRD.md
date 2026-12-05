@@ -201,6 +201,7 @@ lib/uform_web/
   - **Components:** our own HEEx function components in `uform_components.ex`, for example button, field, level_picker, skill_chip, step_card, budget_meter, ai_badge, diff_list, timeline, sheet/modal and toast. Heroicons stay (Phoenix bundles them).
   - **Living style guide:** a dev-only `/dev/styleguide` LiveView shows every component in every state, so design iteration is quick and the qa-verifier can screenshot it.
   - **Direction:** set by the `frontend-design` skill before the first screen: calm and focused, a "personal trainer for skills", distinctive rather than templated. Polish passes use `emil-design-eng` and `web-animation-design` for micro-interactions, with `prefers-reduced-motion` respected.
+  - **Re-direction (M3.5):** the first pass read as generated, so after M3 a full Hallmark redesign (`/hallmark redesign`) re-sets the system, the screens, the wordmark (one face, the "u" in the accent colour) and the favicon, keeping every route, `id` and test. `ui-reviewer` reviews every significant UI change from then on.
   - **Quality bar:** WCAG AA contrast, full keyboard use, visible focus rings, responsive down to 375 px, and skeleton loaders for anything async.
 - **Screens:**
   - **Profiles:** list and create.
@@ -277,7 +278,7 @@ lib/uform_web/
 |---|---|
 | Tonight | Skim the PRD and agent setup (Gate A) |
 | Sun | Create the Anthropic key and paste it into `.env`; review Gates B and C |
-| Mon | Gates D and E; DNS for `uform.mnsn.pro`; Dokploy API key into `.env.deploy` |
+| Mon | Gates D, D.5 (the redesign's before and after) and E; DNS for `uform.mnsn.pro`; Dokploy API key into `.env.deploy` |
 | Mon night / Tue | Paste the Dokploy secrets; Gate F |
 | Tue | Rehearse, record and upload the video; Gate G; press Submit |
 
@@ -332,6 +333,16 @@ Decisions D7 and D8.
 3. Write LiveViewTests.
 
 *Gate C (Sun evening):* click through the wizard and gaps. *Gate D (Mon midday):* C1–C4 are done. Decision D9.
+
+**M3.5 · Hallmark design pass (Mon 7 Dec, day 4, after Gate D)**
+
+1. A full Hallmark redesign (`/hallmark redesign`) of the landing page and every app screen. It keeps every route, field, handler, `id` and test, and edits no test to pass.
+2. A theme dealt by Hallmark, mapped onto our existing token names; self-hosted fonts; the system locked into `docs/design.md`.
+3. A new wordmark (one face and weight, the "u" in the accent colour) and a favicon (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`).
+4. A dev-only `/dev/sign-in` route so Hallmark's linter and `ui-reviewer` can render screens behind sign-in.
+5. The sweep: Hallmark's lint with no Floor failures and nothing dropped, `ui-reviewer` as the finish review, `qa-verifier` on C1–C4.
+
+*Gate D.5:* you compare before and after in `.hallmark/compare.html` and click through the redesigned screens. Decision D9 (revised). Plan: `docs/plans/2026-12-05-m3.5-design.md`.
 
 **M4 · Agent feature C5 (Mon 7 Dec, day 4)**
 
