@@ -1,18 +1,55 @@
-# Uform
+# uform
 
-To start your Phoenix server:
+**You + form.** uform takes your current skills and a goal (a role, a project or a new stack) and gives you a personal learning path. Steps you already cover from another stack are shortened or skipped, and every saving is explained. The path is planned in short sessions that fit your real week, and when you miss a day it reschedules without the guilt.
 
-* Run `mix setup` to install and setup dependencies
-* Start Phoenix endpoint with `mix phx.server` or inside IEx with `iex -S mix phx.server`
+Built for the Proxify hackathon challenge *Go beyond your stack*.
 
-Now you can visit [`localhost:4000`](http://localhost:4000) from your browser.
+| | |
+|---|---|
+| **Stack** | **Elixir 1.20 / OTP 29, Phoenix 1.8 LiveView, Ecto + PostgreSQL** |
+| Interface | Web UI (LiveView) |
+| LLM | Claude Opus 5.5 via the Anthropic Messages API (raw HTTP with `Req`) |
+| Roadmap | [`docs/PRD.md`](docs/PRD.md) |
+| Decision log | [`.worklog/README.md`](.worklog/README.md) |
 
-Ready to run in production? Please [check our deployment guides](https://phoenix.hexdocs.pm/deployment.html).
+> Status: work in progress. The five core capabilities land milestone by milestone (see the PRD).
 
-## Learn more
+## Run it locally
 
-* Official website: https://www.phoenixframework.org/
-* Guides: https://phoenix.hexdocs.pm/overview.html
-* Docs: https://phoenix.hexdocs.pm
-* Forum: https://elixirforum.com/c/phoenix-forum
-* Source: https://github.com/phoenixframework/phoenix
+Prerequisites:
+
+- Elixir 1.20 / Erlang OTP 29, as pinned in `.tool-versions`. Install them with asdf or mise, or with the official installer: `curl -fsSO https://elixir-lang.org/install.sh && sh install.sh elixir@1.20.5 otp@29.1.3`.
+- PostgreSQL 14 or newer on `localhost:5432`, with user `postgres` and password `postgres`. Postgres.app or Docker both work.
+
+```bash
+git clone <this repo> uform && cd uform
+mix setup            # deps, database, migrations, seeds, assets
+mix phx.server       # then open http://localhost:4000
+```
+
+To enable the AI features, create a `.env` file in the project root (it's gitignored):
+
+```bash
+ANTHROPIC_API_KEY=your-key-here
+```
+
+Without a key, uform still works: every AI feature falls back to deterministic output and tells you so.
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | none | Enables the LLM features |
+| `UFORM_LLM_MODEL` | `claude-opus-5-5` | Model used for the agent features |
+| `UFORM_LLM_DAILY_TOKENS` | `200000` | Daily token cap across all LLM calls |
+| `UFORM_CHAOS` | `0` | Set to `1` to show the LLM fault-injection panel |
+
+## Quality checks
+
+```bash
+mix precommit        # compile (warnings as errors), format, credo --strict, sobelow, tests
+```
+
+## How this was built
+
+uform was built with Claude Code, following a PRD and per-milestone plans. Agent configuration lives in `CLAUDE.md`, `AGENTS.md`, `.claude/` and `.githooks/`, and the sanitized session logs are in `agent-logs/`. Every decision in the work log links to its commits through `Decision: Dn` trailers.
