@@ -108,6 +108,14 @@ defmodule Uform.ProfilesTest do
       end
     end
 
+    test "ignores timezone: today comes from the caller, and there is no tz database" do
+      scope = user_scope_fixture()
+      attrs = Map.put(alex_attrs(), "timezone", "Not/A_Zone")
+
+      assert {:ok, %Profile{timezone: "Etc/UTC"}} = Profiles.save_profile(scope, attrs)
+      assert Profiles.get_profile(scope).timezone == "Etc/UTC"
+    end
+
     test "change_profile/3 returns a changeset" do
       scope = user_scope_fixture()
 
@@ -164,6 +172,19 @@ defmodule Uform.ProfilesTest do
       bad = [%Target{key: "no-such-skill", level: 3}]
       assert {:error, %Ecto.Changeset{}} = Profiles.set_goal(scope, attrs, bad)
       assert Profiles.get_profile(scope).active_goal.id == goal.id
+    end
+
+    test "set_goal/3 refuses an empty goal and never drops non-Target entries" do
+      scope = profile_scope()
+      attrs = %{kind: :role, title: "Custom", description: "d", source: :keywords}
+
+      assert {:error, :no_targets} = Profiles.set_goal(scope, attrs, [])
+
+      mixed = [%Target{key: "elixir", level: 3}, %{key: "phoenix", level: 2}]
+      assert_raise FunctionClauseError, fn -> Profiles.set_goal(scope, attrs, mixed) end
+
+      assert Profiles.get_profile(scope).active_goal == nil
+      assert {:error, :no_profile} = Profiles.set_goal(user_scope_fixture(), attrs, [])
     end
 
     test "no profile / no goal errors" do
@@ -258,6 +279,22 @@ defmodule Uform.ProfilesTest do
       {:ok, _} = Profiles.save_profile(scope, alex_attrs())
       {:ok, _} = Profiles.set_goal_from_template(scope, Personas.alex().goal_template)
       assert {:ok, %GoalSkill{}} = Profiles.add_goal_skill(scope, "u-event-sourcing", 2)
+    end
+
+    test "change_custom_skill/2 validates against the user's graph without saving" do
+      scope = user_scope_fixture()
+
+      assert %Ecto.Changeset{valid?: true} =
+               changeset =
+               Profiles.change_custom_skill(scope, %{name: "Event Sourcing", complexity: 1.0})
+
+      assert Ecto.Changeset.get_field(changeset, :key) == "u-event-sourcing"
+      assert Ecto.Changeset.get_field(changeset, :user_id) == scope.user.id
+
+      bad = %{name: "Thing", complexity: 1.0, prerequisites: [%{key: "nope", min_level: 2}]}
+      assert %Ecto.Changeset{valid?: false} = Profiles.change_custom_skill(scope, bad)
+      assert %Ecto.Changeset{valid?: false} = Profiles.change_custom_skill(scope)
+      assert Profiles.list_custom_skills(scope) == []
     end
 
     test "rejects unknown prerequisites and bad input" do

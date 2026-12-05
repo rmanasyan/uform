@@ -116,11 +116,17 @@ defmodule Uform.Profiles do
   Makes a new goal the active one and stores `targets` as its goal skills,
   deactivating the previous goal. `attrs` has `kind`, `title`, `description`
   and `source`. Used by the template flow and by AI or keyword interpretation.
+
+  Returns `{:error, :no_targets}` for an empty list. Every entry must be a
+  `Uform.Planning.Target`; anything else is a caller bug and raises
+  `FunctionClauseError` rather than being dropped.
   """
-  @spec set_goal(Scope.t(), map(), [Target.t()]) :: {:ok, Goal.t()} | {:error, term()}
-  def set_goal(%Scope{} = scope, attrs, targets) do
+  @spec set_goal(Scope.t(), map(), [Target.t()]) ::
+          {:ok, Goal.t()} | {:error, :no_profile | :no_targets | Ecto.Changeset.t()}
+  def set_goal(%Scope{} = scope, attrs, targets) when is_list(targets) do
     case fetch_profile(scope) do
       nil -> {:error, :no_profile}
+      _profile when targets == [] -> {:error, :no_targets}
       profile -> scope |> insert_goal(profile, attrs, targets) |> broadcast(scope)
     end
   end
@@ -129,7 +135,7 @@ defmodule Uform.Profiles do
     graph = graph(scope)
 
     goal_skills =
-      for %Target{} = t <- targets do
+      Enum.map(targets, fn %Target{} = t ->
         GoalSkill.changeset(
           %GoalSkill{},
           %{
@@ -140,7 +146,7 @@ defmodule Uform.Profiles do
           },
           graph
         )
-      end
+      end)
 
     goal =
       %Goal{profile_id: profile.id}
@@ -269,11 +275,21 @@ defmodule Uform.Profiles do
   and prerequisite keys must exist in `graph/1`.
   """
   @spec create_custom_skill(Scope.t(), map()) :: result(CustomSkill.t())
-  def create_custom_skill(%Scope{user: user} = scope, attrs) do
-    %CustomSkill{user_id: user.id}
-    |> CustomSkill.changeset(attrs, graph(scope))
+  def create_custom_skill(%Scope{} = scope, attrs) do
+    scope
+    |> change_custom_skill(attrs)
     |> Repo.insert()
     |> broadcast(scope)
+  end
+
+  @doc """
+  A changeset for a new custom skill of this user with `attrs`, validated
+  like `create_custom_skill/2` (key, category and prerequisites against
+  `graph/1`), for forms. Nothing is saved.
+  """
+  @spec change_custom_skill(Scope.t(), map()) :: Ecto.Changeset.t()
+  def change_custom_skill(%Scope{user: user} = scope, attrs \\ %{}) do
+    CustomSkill.changeset(%CustomSkill{user_id: user.id}, attrs, graph(scope))
   end
 
   @doc "The user's custom skills, by key."

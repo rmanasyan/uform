@@ -2,6 +2,10 @@ defmodule Uform.Profiles.Profile do
   @moduledoc """
   A learner's profile: experience, availability and current skill levels.
   Each user has exactly one.
+
+  `timezone` keeps its column default (`"Etc/UTC"`) and is not cast: there is
+  no time zone database yet, and context functions take `today` from the
+  caller (the LiveView derives it from the browser).
   """
 
   use Ecto.Schema
@@ -43,8 +47,7 @@ defmodule Uform.Profiles.Profile do
       :session_minutes,
       :study_days,
       :pace,
-      :deadline,
-      :timezone
+      :deadline
     ])
     |> validate_required([
       :experience_years,
