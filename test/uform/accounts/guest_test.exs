@@ -3,8 +3,39 @@ defmodule Uform.Accounts.GuestTest do
 
   import Uform.AccountsFixtures
 
-  alias Uform.Accounts
-  alias Uform.Accounts.User
+  alias Uform.{Accounts, Demo, Profiles}
+  alias Uform.Accounts.{Scope, User, UserToken}
+  alias Uform.Paths.{LearningPath, PathStep, StudySession}
+  alias Uform.Profiles.{CustomSkill, Goal, GoalSkill, Profile, ProfileSkill}
+
+  # The ids of every row `user` owns, per schema.
+  defp owned_ids(%User{id: user_id}) do
+    profile_ids = from p in Profile, where: p.user_id == ^user_id, select: p.id
+    goal_ids = from g in Goal, where: g.profile_id in subquery(profile_ids), select: g.id
+    path_ids = from l in LearningPath, where: l.profile_id in subquery(profile_ids), select: l.id
+
+    [
+      {Profile, profile_ids},
+      {ProfileSkill,
+       from(s in ProfileSkill, where: s.profile_id in subquery(profile_ids), select: s.id)},
+      {Goal, goal_ids},
+      {GoalSkill, from(s in GoalSkill, where: s.goal_id in subquery(goal_ids), select: s.id)},
+      {LearningPath, path_ids},
+      {PathStep, from(s in PathStep, where: s.path_id in subquery(path_ids), select: s.id)},
+      {StudySession,
+       from(s in StudySession, where: s.path_id in subquery(path_ids), select: s.id)},
+      {CustomSkill, from(c in CustomSkill, where: c.user_id == ^user_id, select: c.id)},
+      {UserToken, from(t in UserToken, where: t.user_id == ^user_id, select: t.id)}
+    ]
+    |> Map.new(fn {schema, query} -> {schema, Repo.all(query)} end)
+  end
+
+  # How many of those rows still exist, per schema.
+  defp still_there(owned_ids) do
+    Map.new(owned_ids, fn {schema, ids} ->
+      {schema, Repo.aggregate(from(r in schema, where: r.id in ^ids), :count)}
+    end)
+  end
 
   describe "create_guest/0" do
     test "makes an email-less guest expiring in 7 days" do
@@ -25,10 +56,21 @@ defmodule Uform.Accounts.GuestTest do
   end
 
   describe "purge_expired_guests/1" do
-    test "deletes expired guests only" do
+    test "deletes expired guests only, with everything they own" do
       {:ok, fresh} = Accounts.create_guest()
       {:ok, expired} = Accounts.create_guest()
       user = user_fixture()
+
+      for guest <- [expired, fresh] do
+        scope = Scope.for_user(guest)
+        {:ok, _} = Demo.seed(scope, Date.utc_today())
+        {:ok, _} = Profiles.create_custom_skill(scope, %{name: "Event Sourcing", complexity: 1.0})
+        Accounts.generate_user_session_token(guest)
+      end
+
+      expired_ids = owned_ids(expired)
+      fresh_ids = owned_ids(fresh)
+      assert Enum.all?(expired_ids, fn {_schema, ids} -> ids != [] end), inspect(expired_ids)
 
       expired
       |> Ecto.Changeset.change(guest_expires_at: DateTime.add(DateTime.utc_now(:second), -60))
@@ -39,6 +81,9 @@ defmodule Uform.Accounts.GuestTest do
       assert Repo.get(User, fresh.id)
       assert Repo.get(User, user.id)
       refute Repo.get(User, expired.id)
+
+      assert Enum.all?(still_there(expired_ids), fn {_schema, count} -> count == 0 end)
+      assert still_there(fresh_ids) == Map.new(fresh_ids, fn {s, ids} -> {s, length(ids)} end)
     end
 
     test "returns 0 when nothing is expired" do
