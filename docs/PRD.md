@@ -97,9 +97,11 @@ lib/uform/
   accounts/      From phx.gen.auth: User, UserToken, Scope, UserNotifier (Swoosh). Plus
                  create_guest/0 and seed_demo_for/1 (copies persona Alex into a guest).
                  Every other context takes `%Scope{}` first and filters by user_id.
-  skills/        Skills context. Schemas: Pack, Skill, Prerequisite, Affinity, GoalTemplate.
-                 Graph: a pure struct with nodes, prereqs, closure/2, topo/2 and acyclic?/1.
-                 CatalogLoader: priv/catalog/* -> DB (idempotent; seeds + `mix uform.catalog.load`).
+  skills/        Skills context. Catalog: compiled at build time from priv/catalog/* into structs
+                 (Skill, Prerequisite, Affinity, GoalTemplate); no catalog tables, no loader.
+                 Schema: CustomSkill (a user's own or AI-added skills, origin user / ai).
+                 Graph: a pure lookup struct (requires, affinities_to, acyclic?/1);
+                 Graph.put_skills merges custom skills into the catalog graph before planning.
   profiles/      Profiles context. Schemas: Profile, ProfileSkill, Goal, GoalSkill (with user overrides).
   planning/      PURE: GapAnalysis, Estimator, Planner (priority Kahn topo sort),
                  Scheduler (sessions -> finish date, budget fit), Replanner (old vs new -> %Diff{}).
@@ -127,18 +129,14 @@ lib/uform_web/
 
 | Table | Columns |
 |---|---|
-| `packs` | key (`dev`, `x-…`), name, origin: catalog / ai / user |
-| `skills` | pack_id, key, name, category_key, complexity, base_hours, origin |
-| `prerequisites` | skill_id, requires_skill_id, min_level |
-| `affinities` | from_skill_id, to_skill_id, factor 0..0.6, note |
-| `goal_templates` | kind: role / project / stack, title, skills `[{key, target_level, importance}]` |
+| `custom_skills` | user_id, key, name, category_key, complexity, origin: user / ai, prerequisites (jsonb `[{key, min_level}]`). Catalog skills, edges and goal templates are compiled from `priv/catalog/`, not stored. |
 | `users`, `users_tokens` | From phx.gen.auth. `users.email` is nullable, with a `guest` flag and `guest_expires_at`. Expired guests are purged daily. |
 | `profiles` | user_id, display_name, experience_years, weekly_minutes, session_minutes, study_days[], pace, deadline, timezone |
-| `profile_skills` | profile_id, skill_id, level 0..4, years |
+| `profile_skills` | profile_id, skill_key, level 0..4, years |
 | `goals` | profile_id, kind, title, description, source: template / ai / keywords, active |
-| `goal_skills` | goal_id, skill_id, target_level, origin: template / ai / user, excluded |
+| `goal_skills` | goal_id, skill_key, target_level, origin: template / ai / user, excluded |
 | `learning_paths` | profile_id, goal_id, version, status: active / superseded, total_minutes, finish_on, budget_snapshot, diff (jsonb) |
-| `path_steps` | path_id, position, skill_id, from_level, to_level, est_minutes, discount, discount_reason, status: pending / done / skipped, done_at, coach (jsonb) |
+| `path_steps` | path_id, position, skill_key, from_level, to_level, est_minutes, discount, discount_reason, status: pending / done / skipped, done_at, coach (jsonb) |
 | `study_sessions` | path_id, step_id, on_date, minutes, status: planned / done / missed |
 | `llm_calls` | kind, model, input_tokens, output_tokens, latency_ms, outcome, error_reason. Used for observability and the token budget. |
 
@@ -379,7 +377,7 @@ Decisions D7 and D8.
 
 ## Planned decision register (IDs in the order they're made; ≤11 lines each, to stay under 200)
 
-D1 Stack (Elixir/Phoenix LiveView vs Rust/Axum) · D2 Agentic workflow and agent files (PRD → plans → subagents, hooks, Tidewave, trailer hook) · D3 Testing and quality strategy (TDD core, StreamData, Req.Test/Mox, CI) · D4 Skill catalog as packs in the DB, seeded from versioned data files; pure `%Graph{}` · D5 Levels, estimation and transfer model · D6 Planner: our own priority topological sort in a pure core · D7 Accounts: phx.gen.auth with scopes, a guest demo and iCloud SMTP (vs guest-only or a passcode) · D8 Postgres, versioned paths, done steps immutable · D9 LiveView UI with a custom design system (no daisyUI: Tailwind tokens plus our own components and a style guide); server-side SVG graph · D10 LLM via raw HTTP (Req) behind a behaviour, structured outputs with an enum for skill keys, Opus 5.5, per-call token limits · D11 LLM failure strategy (async timeouts, retries, fuse, validation, deterministic fallbacks, visible status, chaos) · D12 Deploy on your VPS with Dokploy, and abuse guards · D13 Any-domain packs via LLM draft, then validation, then your review.
+D1 Stack (Elixir/Phoenix LiveView vs Rust/Axum) · D2 Agentic workflow and agent files (PRD → plans → subagents, hooks, Tidewave, trailer hook) · D3 Testing and quality strategy (TDD core, StreamData, Req.Test/Mox, CI) · D4 Curriculum as versioned data files compiled into a pure graph; DB holds only user data and custom skills · D5 Levels, estimation and transfer model · D6 Planner: our own priority topological sort in a pure core · D7 Accounts: phx.gen.auth with scopes, a guest demo and iCloud SMTP (vs guest-only or a passcode) · D8 Postgres, versioned paths, done steps immutable · D9 LiveView UI with a custom design system (no daisyUI: Tailwind tokens plus our own components and a style guide); server-side SVG graph · D10 LLM via raw HTTP (Req) behind a behaviour, structured outputs with an enum for skill keys, Opus 5.5, per-call token limits · D11 LLM failure strategy (async timeouts, retries, fuse, validation, deterministic fallbacks, visible status, chaos) · D12 Deploy on your VPS with Dokploy, and abuse guards · D13 Any-domain packs via LLM draft, then validation, then your review.
 
 That's 13 entries at about 11 lines each, plus the headers, which comes to roughly 190 lines. Keep every field to one line, and the pre-commit hook fails at 200.
 
