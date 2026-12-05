@@ -182,6 +182,25 @@ defmodule Uform.PathsTest do
       assert progress.remaining_minutes == v2.total_minutes - 30
     end
 
+    test "time logged on a completed step is not charged to the step that raises it" do
+      scope = goal_scope()
+      {:ok, v1} = Paths.generate(scope, @today)
+      raisable = Enum.find(pending(v1), &(&1.to_level < 4 and &1.importance == :core))
+
+      {:ok, _} = Paths.log_session(scope, raisable.id, 10, @today)
+      {:ok, _} = Paths.complete_step(scope, raisable.id)
+      {:ok, _} = Profiles.add_goal_skill(scope, raisable.skill_key, raisable.to_level + 1)
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      higher =
+        Enum.find(v2.steps, &(&1.skill_key == raisable.skill_key and &1.status == :pending))
+
+      {:ok, progress} = Paths.progress(scope, @today)
+      assert progress.remaining_minutes == v2.total_minutes
+      assert Enum.sum_by(pending(v2), & &1.est_minutes) == progress.remaining_minutes
+      assert higher.to_level == raisable.to_level + 1
+    end
+
     test "a missed day moves the finish date later" do
       {scope, _path} = planned_scope()
       {:ok, now} = Paths.progress(scope, @today)
