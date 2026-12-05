@@ -203,25 +203,64 @@ defmodule Uform.Profiles do
           {:ok, GoalSkill.t()} | {:error, :unknown_skill | :no_goal | Ecto.Changeset.t()}
   def exclude_goal_skill(%Scope{} = scope, skill_key) do
     with {:ok, goal} <- fetch_active_goal(scope),
-         :ok <- check_known(scope, skill_key) do
-      case Repo.get_by(GoalSkill, goal_id: goal.id, skill_key: skill_key) do
-        nil ->
-          attrs = %{
-            skill_key: skill_key,
-            target_level: 1,
-            origin: :user,
-            importance: :recommended,
-            excluded: true
-          }
-
-          %GoalSkill{goal_id: goal.id}
-          |> GoalSkill.changeset(attrs, graph(scope))
-          |> Repo.insert()
-
-        goal_skill ->
-          goal_skill |> Ecto.Changeset.change(excluded: true) |> Repo.update()
-      end
+         graph = graph(scope),
+         :ok <- check_known_keys(graph, [skill_key]) do
+      goal
+      |> exclusion_changeset(skill_key, graph)
+      |> Repo.insert_or_update()
       |> broadcast(scope)
+    end
+  end
+
+  @doc """
+  Excludes every key in `skill_keys` as `exclude_goal_skill/2` does, in one
+  transaction: when a key is unknown or a row fails to save, nothing
+  changes. Returns the rows in the order of the (deduplicated) keys and
+  broadcasts once on success.
+  """
+  @spec exclude_goal_skills(Scope.t(), [String.t()]) ::
+          {:ok, [GoalSkill.t()]} | {:error, :no_goal | :unknown_skill | Ecto.Changeset.t()}
+  def exclude_goal_skills(%Scope{} = scope, skill_keys) when is_list(skill_keys) do
+    keys = Enum.uniq(skill_keys)
+
+    with {:ok, goal} <- fetch_active_goal(scope),
+         graph = graph(scope),
+         :ok <- check_known_keys(graph, keys) do
+      keys
+      |> Enum.reduce(Multi.new(), &exclude_in(&2, goal, &1, graph))
+      |> Repo.transaction()
+      |> case do
+        {:ok, rows} -> broadcast({:ok, Enum.map(keys, &Map.fetch!(rows, {:exclude, &1}))}, scope)
+        {:error, _step, changeset, _changes} -> {:error, changeset}
+      end
+    end
+  end
+
+  # One key of `exclude_goal_skills/2`; it runs inside the transaction, so it
+  # sees the rows the earlier keys wrote.
+  defp exclude_in(multi, goal, skill_key, graph) do
+    Multi.run(multi, {:exclude, skill_key}, fn repo, _changes ->
+      goal |> exclusion_changeset(skill_key, graph) |> repo.insert_or_update()
+    end)
+  end
+
+  # Marks the goal's row for `skill_key` excluded or, for a derived
+  # prerequisite without one, builds the row that carries the exclusion.
+  defp exclusion_changeset(%Goal{} = goal, skill_key, graph) do
+    case Repo.get_by(GoalSkill, goal_id: goal.id, skill_key: skill_key) do
+      nil ->
+        attrs = %{
+          skill_key: skill_key,
+          target_level: 1,
+          origin: :user,
+          importance: :recommended,
+          excluded: true
+        }
+
+        GoalSkill.changeset(%GoalSkill{goal_id: goal.id}, attrs, graph)
+
+      goal_skill ->
+        Ecto.Changeset.change(goal_skill, excluded: true)
     end
   end
 
@@ -245,13 +284,12 @@ defmodule Uform.Profiles do
     end
   end
 
-  defp check_known(scope, skill_key) do
-    with true <- is_binary(skill_key),
-         {:ok, _} <- Graph.skill(graph(scope), skill_key) do
-      :ok
-    else
-      _ -> {:error, :unknown_skill}
-    end
+  defp check_known(scope, skill_key), do: check_known_keys(graph(scope), [skill_key])
+
+  defp check_known_keys(graph, keys) do
+    if Enum.all?(keys, &(is_binary(&1) and match?({:ok, _}, Graph.skill(graph, &1)))),
+      do: :ok,
+      else: {:error, :unknown_skill}
   end
 
   defp fetch_profile(%Scope{user: user}), do: Repo.get_by(Profile, user_id: user.id)

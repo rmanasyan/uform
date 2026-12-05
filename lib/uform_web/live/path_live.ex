@@ -126,18 +126,18 @@ defmodule UformWeb.PathLive do
     end
   end
 
-  # Excludes every optional skill still pending (stopping at the first
-  # failure), then replans once, because the plan's inputs changed.
+  # Excludes every optional skill still pending in one transaction, then
+  # replans once, because the plan's inputs changed. When the exclusion
+  # fails nothing changed, so nothing is replanned.
   defp drop(socket, keys) do
     %{current_scope: scope, today: today, progress: progress} = socket.assigns
-    excluded? = Enum.all?(keys, &match?({:ok, _}, Profiles.exclude_goal_skill(scope, &1)))
 
-    case {excluded?, Paths.generate(scope, today)} do
-      {true, {:ok, path}} ->
-        done = replanned("Dropped the optional skills", progress.path.version, path.version)
-        socket |> load() |> put_flash(:info, done)
-
-      {true, {:error, _reason}} ->
+    with {:ok, _goal_skills} <- Profiles.exclude_goal_skills(scope, keys),
+         {:ok, path} <- replan(scope, today) do
+      done = replanned("Dropped the optional skills", progress.path.version, path.version)
+      socket |> load() |> put_flash(:info, done)
+    else
+      {:error, :replan_failed} ->
         socket
         |> load()
         |> put_flash(
@@ -145,8 +145,15 @@ defmodule UformWeb.PathLive do
           "Dropped the optional skills, but the path couldn't be updated. Try again."
         )
 
-      {false, _result} ->
-        socket |> load() |> put_flash(:error, "Couldn't drop every optional skill. Try again.")
+      {:error, _reason} ->
+        put_flash(socket, :error, "Couldn't drop the optional skills. Nothing was replanned.")
+    end
+  end
+
+  defp replan(scope, today) do
+    case Paths.generate(scope, today) do
+      {:ok, path} -> {:ok, path}
+      {:error, _reason} -> {:error, :replan_failed}
     end
   end
 

@@ -198,6 +198,7 @@ defmodule Uform.ProfilesTest do
       assert {:error, :no_goal} = Profiles.planning_input(scope, today)
       assert {:error, :no_goal} = Profiles.add_goal_skill(scope, "git", 2)
       assert {:error, :no_goal} = Profiles.exclude_goal_skill(scope, "git")
+      assert {:error, :no_goal} = Profiles.exclude_goal_skills(scope, ["git"])
       assert {:error, :no_goal} = Profiles.include_goal_skill(scope, "git")
     end
 
@@ -242,6 +243,39 @@ defmodule Uform.ProfilesTest do
 
       assert {:ok, %GoalSkill{excluded: false, target_level: 3}} =
                Profiles.add_goal_skill(scope, prereq, 3)
+    end
+  end
+
+  describe "exclude_goal_skills/2" do
+    test "excludes every key in one change and broadcasts once" do
+      scope = goal_scope()
+      target = hd(goal_skills(scope)).skill_key
+      prereq = "functional-programming"
+      user_id = scope.user.id
+      :ok = Profiles.subscribe(scope)
+
+      assert {:ok, [%GoalSkill{excluded: true} = first, %GoalSkill{excluded: true} = carrier]} =
+               Profiles.exclude_goal_skills(scope, [target, prereq, target])
+
+      assert first.skill_key == target
+      assert carrier.skill_key == prereq and carrier.origin == :user
+      assert goal_skill(scope, target).excluded
+      assert goal_skill(scope, prereq).excluded
+      assert_received {:profile_changed, ^user_id}
+      refute_received {:profile_changed, _}
+    end
+
+    test "an unknown key leaves every row unchanged" do
+      scope = goal_scope()
+      target = hd(goal_skills(scope)).skill_key
+      before = goal_skills(scope)
+      :ok = Profiles.subscribe(scope)
+
+      assert {:error, :unknown_skill} =
+               Profiles.exclude_goal_skills(scope, [target, "functional-programming", "nope"])
+
+      assert goal_skills(scope) == before
+      refute_received {:profile_changed, _}
     end
   end
 

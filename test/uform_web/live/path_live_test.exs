@@ -1,6 +1,7 @@
 defmodule UformWeb.PathLiveTest do
   use UformWeb.ConnCase, async: true
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Uform.ProfilesFixtures
 
@@ -8,7 +9,9 @@ defmodule UformWeb.PathLiveTest do
   alias Uform.AccountsFixtures
   alias Uform.Demo
   alias Uform.Paths
+  alias Uform.Paths.PathStep
   alias Uform.Profiles
+  alias Uform.Repo
   alias UformWeb.Format
 
   setup :register_and_log_in_user
@@ -137,6 +140,27 @@ defmodule UformWeb.PathLiveTest do
       assert length(Paths.list_versions(scope)) == 2
       assert has_element?(view, "#flash-info", "Path updated to version 2.")
       assert has_element?(view, "#path-summary", "version 2")
+    end
+
+    test "a failed drop changes nothing and replans nothing", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      set_deadline(scope, Date.add(today, 130))
+      # an optional step whose skill no longer exists (a custom skill removed since)
+      liveview = Enum.find(Paths.active_path(scope).steps, &(&1.skill_key == "liveview"))
+
+      Repo.update_all(from(s in PathStep, where: s.id == ^liveview.id),
+        set: [skill_key: "u-gone"]
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/path")
+      view |> element("#suggest-drop") |> render_click()
+
+      assert has_element?(view, "#flash-error", "Nothing was replanned.")
+      refute Enum.any?(Profiles.get_profile(scope).active_goal.goal_skills, & &1.excluded)
+      assert length(Paths.list_versions(scope)) == 1
     end
 
     test "skipping a step moves it to the skipped list", %{conn: conn, scope: scope} do
