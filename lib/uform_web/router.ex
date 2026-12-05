@@ -24,6 +24,7 @@ defmodule UformWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
+    post "/demo", DemoController, :create
   end
 
   # Other scopes may use custom stacks.
