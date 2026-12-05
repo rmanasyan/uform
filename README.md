@@ -19,7 +19,7 @@ Built for the Proxify hackathon challenge *Go beyond your stack*.
 Prerequisites:
 
 - Elixir 1.20 / Erlang OTP 29, as pinned in `.tool-versions`. Install them with asdf or mise, or with the official installer: `curl -fsSO https://elixir-lang.org/install.sh && sh install.sh elixir@1.20.5 otp@29.1.3`.
-- PostgreSQL 14 or newer on `localhost:5432`, with user `postgres` and password `postgres`. Postgres.app or Docker both work.
+- PostgreSQL 14 or newer on `localhost:5434`, with user `postgres` and password `postgres`. Postgres.app or Docker both work. To use another port, set `PGPORT`, for example `PGPORT=5432 mix setup`.
 
 ```bash
 git clone <this repo> uform && cd uform

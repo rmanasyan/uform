@@ -5,6 +5,8 @@ config :uform, Uform.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
+  # The project database server runs on 5434 (separate from other local Postgres servers); override with PGPORT.
+  port: String.to_integer(System.get_env("PGPORT", "5434")),
   database: "uform_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
