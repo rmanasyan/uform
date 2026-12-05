@@ -18,6 +18,18 @@ defmodule Uform.Demo do
   alias Uform.Repo
 
   @doc """
+  Creates a guest and seeds it with persona Alex as of `today`. Shared by
+  `POST /demo` and the dev-only sign-in route.
+  """
+  @spec start(Date.t()) :: {:ok, Uform.Accounts.User.t()} | {:error, term()}
+  def start(%Date{} = today) do
+    with {:ok, guest} <- Uform.Accounts.create_guest(),
+         {:ok, _path} <- seed(Scope.for_user(guest), today) do
+      {:ok, guest}
+    end
+  end
+
+  @doc """
   Builds Alex's profile, sets the goal from the persona's template and
   generates the path as of `today`. Then it marks the first two steps done
   (`done_at` three and two days before `today`), logs three 20-minute

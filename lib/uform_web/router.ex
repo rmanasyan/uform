@@ -46,6 +46,7 @@ defmodule UformWeb.Router do
 
       live_dashboard "/dashboard", metrics: UformWeb.Telemetry, csp_nonce_assign_key: :csp_nonce
       forward "/mailbox", Plug.Swoosh.MailboxPreview
+      get "/sign-in", UformWeb.Dev.SignInController, :show
 
       live_session :styleguide, on_mount: [{UformWeb.UserAuth, :mount_current_scope}] do
         live "/styleguide", UformWeb.Dev.StyleguideLive

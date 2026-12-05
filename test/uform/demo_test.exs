@@ -3,10 +3,16 @@ defmodule Uform.DemoTest do
 
   import Uform.AccountsFixtures
 
-  alias Uform.Accounts.Scope
+  alias Uform.Accounts.{Scope, User}
   alias Uform.{Demo, Paths, Profiles}
 
   @today ~D[2026-12-07]
+
+  test "start/1 creates a seeded guest" do
+    assert {:ok, user} = Demo.start(@today)
+    assert User.guest?(user)
+    assert %{} = Paths.active_path(Scope.for_user(user))
+  end
 
   test "seed/2 builds a path with progress" do
     {:ok, user} = Uform.Accounts.create_guest()

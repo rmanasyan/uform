@@ -18,14 +18,10 @@ defmodule UformWeb.DemoController do
   end
 
   def create(conn, params) do
-    with {:ok, guest} <- Accounts.create_guest(),
-         {:ok, _path} <-
-           Demo.seed(
-             Scope.for_user(guest),
-             LocalDate.from_param(params["today"], Date.utc_today())
-           ) do
-      UserAuth.log_in_user(conn, guest, %{"remember_me" => "true"})
-    else
+    case Demo.start(LocalDate.from_param(params["today"], Date.utc_today())) do
+      {:ok, guest} ->
+        UserAuth.log_in_user(conn, guest, %{"remember_me" => "true"})
+
       _ ->
         conn
         |> put_flash(:error, "Could not start the demo. Please try again.")
