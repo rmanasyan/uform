@@ -65,7 +65,11 @@ defmodule UformWeb.Layouts do
     </a>
     <header class="sticky top-0 z-40 border-b border-line/70 bg-canvas/85 backdrop-blur-md">
       <div class="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
-        <.link navigate={if @user, do: ~p"/today", else: ~p"/"} class="rounded-control">
+        <.link
+          id="home-link"
+          navigate={if @user, do: ~p"/today", else: ~p"/"}
+          class="rounded-control"
+        >
           <.wordmark />
         </.link>
         <nav :if={@user} aria-label={gettext("Sections")} class="hidden flex-1 md:block">
@@ -139,19 +143,25 @@ defmodule UformWeb.Layouts do
   end
 
   @doc """
-  The uform wordmark: "u" (you) set apart from "form".
+  The uform wordmark: one word in the display face at 500, its "u" (you) in
+  the person's amber and "form" in ink (docs/design.md § Brand).
+
+  Colour is the only thing that sets the "u" apart: no tile, no gap, no
+  second weight. The word stays inline, with no whitespace between the two
+  spans, so a link around it is named "uform" (a flex row would read
+  "u form"). `class` adds to the outer span, say a size.
   """
   attr :class, :any, default: nil
 
   def wordmark(assigns) do
     ~H"""
-    <span class={["flex items-center gap-1.5 select-none", @class]}>
-      <span class="flex size-8 items-center justify-center rounded-[0.625rem] bg-primary font-display text-xl leading-none font-black text-primary-ink">
-        u
-      </span>
-      <span class="font-display text-xl font-bold tracking-tight text-ink">form</span>
-      <span class="sr-only">uform</span>
-    </span>
+    <span
+      class={[
+        "font-display text-xl leading-none font-medium tracking-[-0.02em] whitespace-nowrap text-ink select-none",
+        @class
+      ]}
+      phx-no-format
+    ><span class="text-primary">u</span>form</span>
     """
   end
 
