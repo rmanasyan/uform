@@ -37,6 +37,21 @@ git log --oneline -- .worklog/README.md
 - **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5
 
+### D2. Drive the build from a PRD, with enforced decision trailers
+
+- **When:** day 2
+- **Area:** agent setup
+- **Context:** five days in a far stack, judged partly on agentic practice, with every decision traceable to its commits.
+- **Options considered:** ad-hoc prompting in one long session; a PRD plus per-milestone plans, run by subagents with repo-level guardrails.
+- **Choice:**
+  - The PRD and milestone plans live in `docs/`, and the work is done by subagents with review gates.
+  - Claude Code hooks, subagents and commands, plus Tidewave MCP.
+  - Git hooks reject unknown or misplaced `Decision:` trailers.
+- **Why:** the plans carry the design across fresh agent contexts, and the hooks make the work-log rules hard to forget. Trade-off: about an hour of setup before any product code.
+- **Agent's role:** the agent ran a brainstorming session, asked the clarifying questions and wrote the PRD. I made the product calls: the signature features, scope, auth, no daisyUI, and Dokploy. It wrote the hooks test-first.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.

@@ -1,0 +1,46 @@
+#!/bin/sh
+# Enforces the work log's decision-trailer rules (see .worklog/README.md):
+#   * every "Decision: Dn" trailer must name a decision logged in the staged work log
+#   * Decision trailers must be the last lines of the message (after Co-Authored-By)
+#   * code changes without a trailer get a non-blocking reminder
+msg_file="$1"
+worklog=".worklog/README.md"
+
+body=$(grep -v '^#' "$msg_file")
+
+malformed=$(printf '%s\n' "$body" | grep -iE '^decisions?:' | grep -vE '^Decision: D[0-9]+$')
+if [ -n "$malformed" ]; then
+  echo "commit-msg: malformed decision trailer: '$malformed' (expected 'Decision: D<n>')" >&2
+  exit 1
+fi
+
+decisions=$(printf '%s\n' "$body" | grep -E '^Decision: D[0-9]+$' | sed 's/^Decision: //')
+
+if [ -n "$decisions" ]; then
+  staged_log=$(git show ":$worklog" 2>/dev/null || cat "$worklog" 2>/dev/null)
+  for id in $decisions; do
+    if ! printf '%s\n' "$staged_log" | grep -qE "^### $id\. "; then
+      echo "commit-msg: $id is not logged in $worklog (staged version). Add '### $id. ...' first." >&2
+      exit 1
+    fi
+  done
+
+  placement=$(printf '%s\n' "$body" | awk '
+    NF { lines[++n] = $0 }
+    END {
+      total = 0
+      for (i = 1; i <= n; i++) if (lines[i] ~ /^Decision: D[0-9]+$/) total++
+      tail = 0
+      for (i = n; i >= 1; i--) { if (lines[i] ~ /^Decision: D[0-9]+$/) tail++; else break }
+      print (total == tail) ? "ok" : "bad"
+    }')
+  if [ "$placement" != "ok" ]; then
+    echo "commit-msg: 'Decision: Dn' trailers must be the last lines of the message (put them after Co-Authored-By)." >&2
+    exit 1
+  fi
+elif git diff --cached --name-only | grep -qE '^(lib|test|config|priv|assets)/'; then
+  echo "commit-msg: note: code changed without a 'Decision: Dn' trailer. Does this commit carry out one of these?" >&2
+  grep -E '^### D[0-9]+\. ' "$worklog" 2>/dev/null | sed 's/^### /  /' >&2
+fi
+
+exit 0
