@@ -27,6 +27,7 @@ config :uform, UformWeb.Endpoint,
 
 # In test we don't send emails
 config :uform, Uform.Mailer, adapter: Swoosh.Adapters.Test
+config :uform, :mail_from, {"uform", "test@uform.localhost"}
 
 config :uform, Uform.Accounts.GuestReaper, enabled: false
 

@@ -6,12 +6,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 
 1. Each decision has an ID (`D1`, `D2`, …) in the order it was made.
 2. It is logged here in the same commit as the first code that carries it out, or earlier.
-3. Every commit that carries it out ends with a `Decision: Dn` trailer (one line per decision). The `.githooks/commit-msg` hook enforces this, and `scripts/decisions.sh` lists the commits for each decision.
-
-```
-git log --grep="Decision: D4" --oneline
-git log --oneline -- .worklog/README.md
-```
+3. Every commit that carries it out ends with a `Decision: Dn` trailer (one line per decision). The `.githooks/commit-msg` hook enforces this, and `scripts/decisions.sh` lists the commits for each decision. By hand, `git log --grep="Decision: D4" --oneline` lists one decision's commits, and `git log --oneline -- .worklog/README.md` shows this log's history.
 
 ## About your build
 
@@ -43,10 +38,7 @@ git log --oneline -- .worklog/README.md
 - **Area:** agent setup
 - **Context:** five days in a far stack, judged partly on agentic practice, with every decision traceable to its commits.
 - **Options considered:** ad-hoc prompting in one long session; a PRD plus per-milestone plans, run by subagents with repo-level guardrails.
-- **Choice:**
-  - The PRD and milestone plans live in `docs/`, and the work is done by subagents with review gates.
-  - Claude Code hooks, subagents and commands, plus Tidewave MCP.
-  - Git hooks reject unknown or misplaced `Decision:` trailers.
+- **Choice:** the PRD and milestone plans live in `docs/`, and the work is done by subagents with review gates; Claude Code hooks, subagents and commands, plus Tidewave MCP; git hooks reject unknown or misplaced `Decision:` trailers.
 - **Why:** the plans carry the design across fresh agent contexts, and the hooks make the work-log rules hard to forget. Trade-off: about an hour of setup before any product code.
 - **Agent's role:** the agent ran a brainstorming session, asked the clarifying questions and wrote the PRD. I made the product calls: the signature features, scope, auth, no daisyUI, and Dokploy. It wrote the hooks test-first.
 - **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`
@@ -58,9 +50,7 @@ git log --oneline -- .worklog/README.md
 - **Area:** testing and tooling
 - **Context:** users trust the planner's ordering and budget maths. Judges read the code for idiom. LLM calls must never run in CI.
 - **Options considered:** example tests only; StreamData properties for planner invariants plus behaviour mocks; browser end-to-end tests as the main safety net.
-- **Choice:**
-  - ExUnit with doctests, StreamData properties, Mox for `Uform.LLM`, `Req.Test` for HTTP, and LiveViewTest.
-  - `mix precommit` (warnings as errors, format, Credo strict, Sobelow, tests), run locally and in GitHub Actions.
+- **Choice:** ExUnit with doctests, StreamData properties, Mox for `Uform.LLM`, `Req.Test` for HTTP, and LiveViewTest; `mix precommit` (warnings as errors, format, Credo strict, Sobelow, tests), run locally and in GitHub Actions.
 - **Why:** invariants catch ordering bugs that examples miss, and mocks keep tests fast and free. Trade-off: browser checks stay manual (qa-verifier at the gates).
 - **Agent's role:** the agent proposed the strategy and wired the tooling. When Sobelow flagged the missing CSP, it added a nonce-based CSP plug, test-first, instead of silencing the check.
 - **Commits:** `1d81cbd`, `773b1b9`
@@ -120,10 +110,7 @@ git log --oneline -- .worklog/README.md
 - **Area:** data
 - **Context:** C4 needs done steps to survive replans, with a diff between versions. The schedule changes every time the learner misses a day or switches pace.
 - **Options considered:** mutate one path in place; store every planned session; versioned paths with immutable done steps and a time log, with schedules computed on the fly.
-- **Choice:**
-  - `learning_paths` versions (active or superseded) and `path_steps`; done steps carry into the next version through `Replanner.rebase/2`, with the diff stored as JSON.
-  - `study_sessions` logs done and missed time; the pure Scheduler derives the schedule from the remaining minutes and today's date.
-  - Skill keys are strings, and each user has one profile.
+- **Choice:** `learning_paths` versions (active or superseded) and `path_steps`; done steps carry into the next version through `Replanner.rebase/2`, with the diff stored as JSON. `study_sessions` logs done and missed time; the pure Scheduler derives the schedule from the remaining minutes and today's date. Skill keys are strings, and each user has one profile.
 - **Why:** a replan is a pure function plus one Multi, "I missed yesterday" is just a recompute from today, and no stale planned rows exist. Trade-off: the schedule is recomputed on every view, which is cheap at this size.
 - **Agent's role:** the agent derived the tables from the pure core's structs and chose derived schedules. The PRD's original table list was revised after the M1 review.
 - **Commits:** `63db438`, `30de38d`, `f7ec98d`, `6eb8e87`, `b7fdb02`, `980162d`, `d66f4d9`, `6a6803b`, `428d25a`, `fe592ca`, `2cdbf13`, `d75be19`, `947c5be`, `4b7e377`
@@ -175,6 +162,18 @@ git log --oneline -- .worklog/README.md
 - **Why:** a wordmark in its own face is what Hallmark asks of a product page, and readings in the body face keep the faces at two plus that one; it departs from the dealt Console theme's mono readings, recorded in `docs/design.md`.
 - **Agent's role:** I named the problems and the directions to try; the agent drew side-by-side mockups, and I picked the wordmark, the reading style and the hero. I asked for Hallmark to check the result; its check moved the bars back to a shared zero, kept a space before the unit and cut the hero lede to one sentence. I raised the Profile save row; the agent planned and built every change, with reviews.
 - **Commits:** `cb5adef`, `319459d`, `dd3fd95`, `53f9f53`, `378c111`, `10327a6`, `c4f24b3`, `3c9682a`, `f461727`, `574bdab`, `08798d3`, `0c25972`
+- **Looking back:** filled in on day 5
+
+### D13. Deploy as a Docker release on my VPS with Dokploy, guarded by rate limits
+
+- **When:** day 3
+- **Area:** deploy
+- **Context:** judges must reach a public URL and try the AI without signing up, magic-link logins need mail that arrives, and a public app that spends LLM tokens invites abuse.
+- **Options considered:** Fly.io; Gigalixir; Dokploy on my VPS.
+- **Choice:** a `mix phx.gen.release --docker` image that Dokploy builds from `main` and serves at `uform.mnsn.pro`, whose `bin/server` runs the migrations before it starts; production config that refuses to boot without `PHX_HOST`, the SMTP login or `MAIL_FROM`; mail through iCloud SMTP (`smtp.mail.me.com:587`, STARTTLS with peer verification and SNI) via `gen_smtp`, from a configured sender.
+- **Why:** the VPS is already mine, so the app and its Postgres sit on one box at no extra cost, and every push to `main` redeploys itself; failing at boot beats a deploy that quietly mails from a placeholder address. Trade-off: I run the box, and with no Docker locally the image is first built on Dokploy.
+- **Agent's role:** I chose Dokploy on my VPS and the domain; the agent planned the release, the SMTP config and the abuse guards, and smoke-tested the release locally; I paste the secrets into Dokploy.
+- **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5
 
 ## Anything else

@@ -1,6 +1,7 @@
 defmodule Uform.Accounts.UserNotifier do
   @moduledoc """
-  Delivers account emails (login links, email-change confirmation).
+  Delivers account emails (login links, email-change confirmation), from the
+  sender in `config :uform, :mail_from`.
   """
 
   import Swoosh.Email
@@ -13,7 +14,7 @@ defmodule Uform.Accounts.UserNotifier do
     email =
       new()
       |> to(recipient)
-      |> from({"Uform", "contact@example.com"})
+      |> from(Application.fetch_env!(:uform, :mail_from))
       |> subject(subject)
       |> text_body(body)
 
@@ -25,6 +26,8 @@ defmodule Uform.Accounts.UserNotifier do
   @doc """
   Deliver instructions to update a user email.
   """
+  @spec deliver_update_email_instructions(User.t(), String.t()) ::
+          {:ok, Swoosh.Email.t()} | {:error, term()}
   def deliver_update_email_instructions(user, url) do
     deliver(user.email, "Update email instructions", """
 
@@ -45,6 +48,8 @@ defmodule Uform.Accounts.UserNotifier do
   @doc """
   Deliver instructions to log in with a magic link.
   """
+  @spec deliver_login_instructions(User.t(), String.t()) ::
+          {:ok, Swoosh.Email.t()} | {:error, term()}
   def deliver_login_instructions(user, url) do
     case user do
       %User{confirmed_at: nil} -> deliver_confirmation_instructions(user, url)

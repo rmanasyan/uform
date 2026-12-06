@@ -45,9 +45,11 @@ config :phoenix_live_view,
 # By default it uses the "Local" adapter which stores the emails
 # locally. You can see the emails in your browser, at "/dev/mailbox".
 #
-# For production it's recommended to configure a different adapter
-# at the `config/runtime.exs`.
+# Production uses iCloud SMTP, configured in `config/runtime.exs`.
 config :uform, Uform.Mailer, adapter: Swoosh.Adapters.Local
+
+# Account emails are sent from this name and address (MAIL_FROM in production).
+config :uform, :mail_from, {"uform", "noreply@uform.localhost"}
 
 # Purges expired guest users once a day (disabled in test).
 config :uform, Uform.Accounts.GuestReaper, enabled: true, interval: :timer.hours(24)

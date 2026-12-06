@@ -43,6 +43,15 @@ Without a key, uform still works: every AI feature falls back to deterministic o
 | `UFORM_LLM_MODEL` | `claude-opus-5-5` | Model used for the agent features |
 | `UFORM_LLM_DAILY_TOKENS` | `200000` | Daily token cap across all LLM calls |
 | `UFORM_CHAOS` | `0` | Set to `1` to show the LLM fault-injection panel |
+| `PHX_HOST` | none, required in production | Public host name, such as `uform.mnsn.pro` |
+| `SECRET_KEY_BASE` | none, required in production | Signs and encrypts cookies (`mix phx.gen.secret`) |
+| `DATABASE_URL` | none, required in production | `ecto://USER:PASS@HOST/DATABASE` |
+| `POOL_SIZE` | `10` | Database connections in production |
+| `SMTP_USERNAME` | none, required in production | iCloud Mail address that sends login links |
+| `SMTP_PASSWORD` | none, required in production | App-specific password for that account |
+| `MAIL_FROM` | none, required in production | Sender address of account emails |
+
+In development, mail goes to `/dev/mailbox` and none of the production variables are needed. The production setup (Dokploy, DNS, the SMTP check and rolling back) is in [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Quality checks
 

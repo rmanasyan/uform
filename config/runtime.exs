@@ -87,7 +87,12 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
-  host = System.get_env("PHX_HOST") || "example.com"
+  host =
+    System.get_env("PHX_HOST") ||
+      raise """
+      environment variable PHX_HOST is missing.
+      Set it to the public host name, for example: uform.mnsn.pro
+      """
 
   config :uform, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
@@ -134,21 +139,28 @@ if config_env() == :prod do
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
 
-  # ## Configuring the mailer
+  # ## Mail
   #
-  # In production you need to configure the mailer to use a different adapter.
-  # Here is an example configuration for Mailgun:
-  #
-  #     config :uform, Uform.Mailer,
-  #       adapter: Swoosh.Adapters.Mailgun,
-  #       api_key: System.get_env("MAILGUN_API_KEY"),
-  #       domain: System.get_env("MAILGUN_DOMAIN")
-  #
-  # Most non-SMTP adapters require an API client. Swoosh supports Req, Hackney,
-  # and Finch out-of-the-box. This configuration is typically done at
-  # compile-time in your config/prod.exs:
-  #
-  #     config :swoosh, :api_client, Swoosh.ApiClient.Req
-  #
-  # See https://swoosh.hexdocs.pm/Swoosh.html#module-installation for details.
+  # Login links go out through iCloud's SMTP relay: STARTTLS on port 587,
+  # verifying the server's certificate chain and host name. SMTP_PASSWORD is
+  # an app-specific password for the SMTP_USERNAME account, and MAIL_FROM is an
+  # address that account may send from. See docs/DEPLOY.md.
+  config :uform, :mail_from, {"uform", System.fetch_env!("MAIL_FROM")}
+
+  config :uform, Uform.Mailer,
+    adapter: Swoosh.Adapters.SMTP,
+    relay: "smtp.mail.me.com",
+    port: 587,
+    username: System.fetch_env!("SMTP_USERNAME"),
+    password: System.fetch_env!("SMTP_PASSWORD"),
+    ssl: false,
+    tls: :always,
+    auth: :always,
+    tls_options: [
+      verify: :verify_peer,
+      cacerts: :public_key.cacerts_get(),
+      server_name_indication: ~c"smtp.mail.me.com",
+      depth: 99,
+      customize_hostname_check: [match_fun: :public_key.pkix_verify_hostname_match_fun(:https)]
+    ]
 end
