@@ -24,7 +24,7 @@ How to set up, record and recover the demo in [`script.md`](script.md). The main
    mix uform.demo.reset
    ```
 
-   It reseeds `alex@example.com` as Alex as of today (version 2 of the path, two steps done, yesterday missed) and keeps any coach answers already written for the same steps. `--fresh` drops them.
+   It reseeds `alex@example.com` as Alex as of today (version 2 of the path, two steps done, yesterday missed) and keeps any coach answers already written for the same steps. `--fresh` drops them. "Today" here is the UTC date, while the pages use the browser's, so reset in the daytime: just after local midnight the two can differ by a day.
 4. **Sign in** at `http://localhost:4000/users/log-in` with `alex@example.com`, then open the link from `http://localhost:4000/dev/mailbox`.
 5. **Rehearse once,** following the script end to end. This warms the coach answers for Today, Path and Progress. Then run `mix uform.demo.reset` again: it keeps those answers, so the take opens warm.
 6. **Set the chaos panel to Off** (the header's **Chaos** button). The reset doesn't touch it.
