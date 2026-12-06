@@ -218,6 +218,7 @@ From `uform_components.ex` and `path_components.ex`:
   - A signed-out page passes `active={:log_in}` or `active={:sign_up}`, so the bar's own Log in or Sign up link takes `aria-current="page"` (ink text, or the sunk fill).
   - Auth and settings: the head is left-aligned. Log in and Sign up hold their forms to `max-w-sm` on the canvas under it; Settings is a section per form (a head, a lede that says what saving does, the form in a panel) in the held `max-w-xl` column. One primary at most: the email link on Log in, Sign up, a guest's Add email; a member's Settings has none, since no one form leads.
   - The account menu is a disclosure (a button with `aria-expanded`, no `aria-haspopup`); Escape closes it and returns focus to the button. A guest's log out ends the demo for good, so it asks first in the `log-out-sheet`.
+  - The demo's chaos chip (`UFORM_CHAOS=1`) sits before the account menu and always names the active fault in full beside the tabs: there, the account button folds to its avatar and chevron (its name stays for screen readers), so it still ends on the column's edge. The chip's dropdown fades and slides like the account menu.
   - Tables and rows come before cards.
   - Controls are 32 to 40px with a 44px hit target.
   - The accent marks only the primary action, the current selection and state.

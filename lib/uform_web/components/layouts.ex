@@ -121,7 +121,13 @@ defmodule UformWeb.Layouts do
         </nav>
         <div class="ml-auto flex min-w-0 items-center gap-2">
           <.chaos_panel :if={@chaos} chaos={@chaos} />
-          <.account_menu :if={@user} user={@user} guest?={@guest?} active={@active} />
+          <.account_menu
+            :if={@user}
+            user={@user}
+            guest?={@guest?}
+            active={@active}
+            compact?={@chaos != nil}
+          />
           <div :if={!@user} class="flex items-center gap-1 sm:gap-2">
             <.button
               id="log-in-link"
@@ -226,10 +232,16 @@ defmodule UformWeb.Layouts do
   attr :user, :map, required: true
   attr :guest?, :boolean, required: true
   attr :active, :atom, default: nil
+  attr :compact?, :boolean, default: false
 
   # A disclosure, not an ARIA menu: a button that shows and hides a panel of
   # links. Escape closes it and returns focus to the button. A guest's log
   # out ends the demo for good, so it asks first, in the log-out sheet.
+  #
+  # `compact?` (the chaos chip is in the bar) folds the button to its avatar
+  # and chevron beside the tabs (`shell:`), so the chip can name every fault
+  # in full; the name stays as the button's text for screen readers, and the
+  # button still ends on the column's edge.
   defp account_menu(assigns) do
     ~H"""
     <div
@@ -254,7 +266,7 @@ defmodule UformWeb.Layouts do
         <span class="flex size-7 shrink-0 items-center justify-center rounded-chip bg-sunk text-ink-muted">
           <.icon name="hero-user-mini" class="size-4" />
         </span>
-        <span class="truncate">
+        <span id="account-menu-label" class={["truncate", @compact? && "shell:sr-only"]}>
           {if @guest?, do: gettext("Guest (demo)"), else: @user.email}
         </span>
         <.icon

@@ -1309,8 +1309,12 @@ defmodule UformWeb.UformComponents do
       data-step-id={@step_id}
       class={["bg-ai-soft text-ai-soft-ink", @class]}
     >
-      <%!-- as tall as the row with "Ask again", so hiding it while loading moves nothing --%>
-      <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11">
+      <%!-- as tall as the row with "Ask again", so hiding it while loading
+           moves nothing. On phones "Ask again" pulls back by its padding
+           (-ml-4) and the gap grows by as much (gap-x-7), so it wraps at the
+           same width as before, and once wrapped its label starts on the
+           badge's edge. --%>
+      <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7">
         <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} />
         <.button
           :if={@result != :loading}
@@ -1323,7 +1327,7 @@ defmodule UformWeb.UformComponents do
           aria-label={@step_name && gettext("Ask again: %{name}", name: @step_name)}
           data-busy-server
           class={[
-            "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink! sm:-mr-3",
+            "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink! max-sm:-ml-4 sm:-mr-3",
             @busy? && "cursor-progress"
           ]}
         >
@@ -2258,7 +2262,7 @@ defmodule UformWeb.UformComponents do
         class={[
           "peer press group flex h-9 w-full max-w-20 min-w-0 items-center gap-1 rounded-control border border-line-strong bg-surface px-2",
           "text-sm font-medium text-ink transition-[background-color,transform] duration-(--motion-fast) ease-out-soft",
-          "max-sm:h-11 max-sm:text-xs sm:max-w-56 sm:gap-1.5 sm:px-2.5 shell:max-w-20",
+          "max-sm:h-11 max-sm:text-xs sm:max-w-56 sm:gap-1.5 sm:px-2.5",
           "hover:bg-sunk aria-expanded:bg-sunk"
         ]}
       >
@@ -2268,13 +2272,19 @@ defmodule UformWeb.UformComponents do
         </span>
         <.icon
           name="hero-chevron-down-mini"
-          class="size-4 shrink-0 text-ink-muted transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-180 max-sm:hidden shell:hidden"
+          class="size-4 shrink-0 text-ink-muted transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-180 max-sm:hidden"
         />
       </button>
+      <%!-- Shown by a rule on the chip's state (`peer-aria-expanded:`), so it
+           must stay the chip's later sibling. It fades and slides in like
+           the account menu, and fades out on `ease-in-soft`; `invisible`
+           waits for the fade, and reduced motion zeroes the token. --%>
       <div
         id="chaos-options"
         class={[
-          "z-50 hidden rounded-card bg-surface p-3 shadow-float peer-aria-expanded:block",
+          "z-50 rounded-card bg-surface p-3 shadow-float",
+          "invisible -translate-y-1 opacity-0 transition-[opacity,translate,visibility] duration-(--motion-fast) ease-in-soft",
+          "peer-aria-expanded:visible peer-aria-expanded:translate-y-0 peer-aria-expanded:opacity-100 peer-aria-expanded:ease-out-soft",
           "max-sm:fixed max-sm:inset-x-4 max-sm:top-16 sm:absolute sm:right-0 sm:mt-2 sm:w-72"
         ]}
       >
@@ -2314,7 +2324,7 @@ defmodule UformWeb.UformComponents do
   end
 
   # Only the chip's `aria-expanded` changes; the dropdown's visibility is a
-  # CSS rule on it (`peer-aria-expanded:block`), so the two can't drift apart.
+  # CSS rule on it (`peer-aria-expanded:visible`), so the two can't drift apart.
   defp toggle_chaos,
     do: JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#chaos-toggle")
 

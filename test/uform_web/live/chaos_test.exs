@@ -76,23 +76,37 @@ defmodule UformWeb.ChaosTest do
     test "the chip sits in the top bar and is closed by default", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/today")
       assert has_element?(view, "header #chaos-panel #chaos-toggle[aria-expanded=false]")
-      assert has_element?(view, "header #chaos-panel #chaos-options.hidden")
+      assert has_element?(view, "header #chaos-panel #chaos-options.invisible")
       refute has_element?(view, "main #chaos-panel")
     end
 
-    test "the dropdown's visibility follows the chip's aria-expanded", %{conn: conn} do
+    test "the dropdown shows by a CSS rule on the chip's aria-expanded", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/today")
-      html = view |> element("#chaos-panel") |> render()
 
-      # one JS command, on the chip alone, sets the state; the panel shows by
-      # a CSS rule on that state, so the two can't drift apart
-      doc = LazyHTML.from_fragment(html)
-      assert [toggle] = doc |> LazyHTML.query("#chaos-toggle") |> Enum.to_list()
-      assert LazyHTML.attribute(toggle, "class") |> hd() =~ "peer"
-      assert LazyHTML.attribute(toggle, "phx-click") |> hd() =~ "toggle_attr"
-      refute LazyHTML.attribute(toggle, "phx-click") |> hd() =~ ~s("toggle",)
-      assert [panel] = doc |> LazyHTML.query("#chaos-options") |> Enum.to_list()
-      assert LazyHTML.attribute(panel, "class") |> hd() =~ "peer-aria-expanded:block"
+      # `peer-aria-expanded:` reaches only a later sibling of the `peer`, so
+      # the options must follow the chip inside the panel
+      assert has_element?(view, "#chaos-panel > #chaos-toggle.peer ~ #chaos-options")
+      assert has_element?(view, "#chaos-options[class~='peer-aria-expanded:visible']")
+
+      # it fades like the account menu, on the motion token reduced motion zeroes
+      assert has_element?(view, "#chaos-options[class~='duration-(--motion-fast)']")
+      refute has_element?(view, "#chaos-options[class~='transition-all']")
+    end
+
+    test "beside the tabs the account button folds to its avatar", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      # the chip needs the room from `shell:` up; the name stays for screen readers
+      assert has_element?(
+               view,
+               "#account-menu-button #account-menu-label[class~='shell:sr-only']"
+             )
+
+      # Settings has no chip, so its account button keeps the name
+      {:ok, settings, _html} = live(conn, ~p"/users/settings")
+      refute has_element?(settings, "#chaos-panel")
+      assert has_element?(settings, "#account-menu-label")
+      refute has_element?(settings, "#account-menu-label[class~='shell:sr-only']")
     end
 
     test "every fault has a short label for the chip" do
@@ -152,6 +166,8 @@ defmodule UformWeb.ChaosTest do
     test "there is no panel, and the event is ignored", %{conn: conn, user: user} do
       {:ok, view, _html} = live(conn, ~p"/today")
       refute has_element?(view, "#chaos-panel")
+      assert has_element?(view, "#account-menu-label")
+      refute has_element?(view, "#account-menu-label[class~='shell:sr-only']")
 
       render_click(view, "set_chaos", %{"fault" => "timeout"})
       assert Chaos.fault(user.id) == :none
