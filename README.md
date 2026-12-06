@@ -46,9 +46,9 @@ Gaps as a graph, with the same skills and their prerequisites.
 
 Path with the three paces and whether the plan fits the budget.
 
-![Progress with a version diff](docs/screenshots/progress.png)
+![Progress with a version diff and the coach's summary](docs/screenshots/progress.png)
 
-Progress after a goal change: a new version, and a diff against the last one.
+Progress after Alex drops Docker: version 2, its diff, and the coach's summary of what changed.
 
 ![A reviewed skill map draft](docs/screenshots/domain.png)
 
