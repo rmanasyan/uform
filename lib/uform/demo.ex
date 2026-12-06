@@ -32,15 +32,18 @@ defmodule Uform.Demo do
   @dropped ["docker"]
 
   @doc """
-  Creates a guest and seeds it with persona Alex as of `today`. Shared by
-  `POST /demo` and the dev-only sign-in route.
+  Creates a guest and seeds it with persona Alex as of `today`, in one
+  transaction: when any write fails, nothing is kept, so there is never a
+  half-seeded guest. Shared by `POST /demo` and the dev-only sign-in route.
   """
   @spec start(Date.t()) :: {:ok, Uform.Accounts.User.t()} | {:error, term()}
   def start(%Date{} = today) do
-    with {:ok, guest} <- Uform.Accounts.create_guest(),
-         {:ok, _path} <- seed(Scope.for_user(guest), today) do
-      {:ok, guest}
-    end
+    Repo.transact(fn ->
+      with {:ok, guest} <- Uform.Accounts.create_guest(),
+           {:ok, _path} <- seed(Scope.for_user(guest), today) do
+        {:ok, guest}
+      end
+    end)
   end
 
   @doc """
