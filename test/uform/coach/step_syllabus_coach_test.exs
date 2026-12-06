@@ -1,6 +1,7 @@
 defmodule Uform.Coach.StepSyllabusCoachTest do
   use Uform.DataCase, async: true
 
+  import Ecto.Query, only: [from: 2]
   import Mox
   import Uform.AccountsFixtures
   import Uform.ProfilesFixtures
@@ -140,5 +141,27 @@ defmodule Uform.Coach.StepSyllabusCoachTest do
     assert Coach.step_syllabus(other, big.id) == {:error, :not_found}
     assert Coach.step_syllabus_fallback(other, big.id, :timeout) == {:error, :not_found}
     refute_received {:llm_call, _, _}
+  end
+
+  test "an answer for a step replanned away mid-call is still returned, unstored", %{
+    scope: scope,
+    big: big
+  } do
+    LLMFixtures.script_llm(self(), %{
+      step_syllabus: fn _ ->
+        # the step goes away while the call is in flight (a replan)
+        Uform.Repo.delete_all(from s in Uform.Paths.PathStep, where: s.id == ^big.id)
+        {:ok, LLMFixtures.response(:step_syllabus)}
+      end
+    })
+
+    assert {:ok, %Result{status: :ai, value: %StepSyllabus{}}} =
+             Coach.step_syllabus(scope, big.id)
+
+    assert {:error, :not_found} = Paths.get_step(scope, big.id)
+
+    assert Enum.all?(Paths.active_path(scope).steps, fn step ->
+             Coach.cached_syllabus(step) == nil
+           end)
   end
 end
