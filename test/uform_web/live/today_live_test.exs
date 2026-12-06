@@ -370,6 +370,51 @@ defmodule UformWeb.TodayLiveTest do
     end
   end
 
+  describe "a notice and a change made elsewhere" do
+    setup %{scope: scope} do
+      today = Date.utc_today()
+      path_fixture(scope, today)
+      coach_notes_fixture(scope)
+      %{today: today}
+    end
+
+    # A replan makes a new version with new steps: the notice's Next and
+    # finish describe the old one, and its Undo could no longer find the step.
+    test "a replan in another tab takes the notice and its Undo away", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      {:ok, view, _html} = live(conn, ~p"/today")
+      view |> element("#mark-done") |> render_click()
+      assert has_element?(view, "#notice #undo")
+
+      {:ok, _} = Profiles.exclude_goal_skill(scope, "docker")
+      {:ok, %{version: 2}} = Paths.generate(scope, today)
+      coach_notes_fixture(scope)
+      _ = render(view)
+
+      refute has_element?(view, "#notice")
+      refute has_element?(view, "#undo")
+      assert_push_event(view, "focus", %{to: "#mark-done", if_lost: true})
+    end
+
+    test "a change on the same version keeps the notice", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
+      {:ok, view, _html} = live(conn, ~p"/today")
+      view |> element("#mark-done") |> render_click()
+
+      {:ok, progress} = Paths.progress(scope, today)
+      {:ok, _} = Paths.log_session(scope, progress.next_step.id, 5, today)
+      _ = render(view)
+
+      assert has_element?(view, "#notice #undo")
+    end
+  end
+
   test "no profile shows the way to the wizard", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/today")
 

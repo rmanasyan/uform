@@ -13,7 +13,9 @@ defmodule UformWeb.TodayLive do
   only re-read.
 
   The notice appears under the control that caused it, so nothing above it
-  moves. Mark done, Skip and Undo replace the step the buttons belong to,
+  moves. It belongs to the path version it was written on: a replan (from
+  another tab) makes a new version with new steps, so a re-read drops the
+  notice, whose Next, finish date and Undo would describe the old one. Mark done, Skip and Undo replace the step the buttons belong to,
   so the server moves focus to what comes next (the `"focus"` event, which
   `app.js` handles once the page is patched): Undo after Mark done or Skip,
   Mark done after Undo.
@@ -392,12 +394,36 @@ defmodule UformWeb.TodayLive do
 
     case Paths.progress(scope, today) do
       {:ok, progress} ->
-        socket |> assign_progress(progress) |> drop_stale_readiness() |> ensure_notes()
+        socket
+        |> assign_progress(progress)
+        |> drop_stale_readiness()
+        |> drop_stale_notice()
+        |> ensure_notes()
 
       {:error, missing} ->
-        assign(socket, status: missing, progress: nil, readiness: nil)
+        socket |> assign(status: missing, progress: nil, readiness: nil) |> drop_stale_notice()
     end
   end
+
+  # A notice written on another path version (a replan elsewhere). If focus
+  # was on its Undo, it goes to Mark done rather than the page's body.
+  defp drop_stale_notice(%{assigns: %{notice: %{path_id: id} = notice}} = socket) do
+    cond do
+      id == path_id(socket) ->
+        socket
+
+      notice.undo ->
+        socket |> assign(notice: nil) |> push_event("focus", %{to: "#mark-done", if_lost: true})
+
+      true ->
+        assign(socket, notice: nil)
+    end
+  end
+
+  defp drop_stale_notice(socket), do: socket
+
+  defp path_id(%{assigns: %{progress: %Progress{path: %{id: id}}}}), do: id
+  defp path_id(_socket), do: nil
 
   # The current step's notes: kept if already known (or being asked for),
   # else the stored ones, else one call.
@@ -459,7 +485,7 @@ defmodule UformWeb.TodayLive do
   defp undone(socket, step) do
     socket
     |> load()
-    |> assign(notice: notice(:info, "Undone. #{step.name} is back on your path."))
+    |> assign_notice(notice(:info, "Undone. #{step.name} is back on your path."))
     |> focus_on(:ready, "#mark-done")
   end
 
@@ -503,10 +529,10 @@ defmodule UformWeb.TodayLive do
         text =
           sentences(["Marked yesterday as missed.", restart_sentence(schedule, deadline, today)])
 
-        assign(socket, notice: notice(kind, text, nil, :missed))
+        assign_notice(socket, notice(kind, text, nil, :missed))
 
       _no_path ->
-        assign(socket, notice: notice(:info, "Marked yesterday as missed.", nil, :missed))
+        assign_notice(socket, notice(:info, "Marked yesterday as missed.", nil, :missed))
     end
   end
 
@@ -519,7 +545,7 @@ defmodule UformWeb.TodayLive do
          text,
          undo
        ),
-       do: assign(socket, notice: notice(kind, text.(progress, today), undo))
+       do: assign_notice(socket, notice(kind, text.(progress, today), undo))
 
   defp put_notice(socket, _kind, _text, _undo), do: assign(socket, notice: nil)
 
@@ -527,6 +553,11 @@ defmodule UformWeb.TodayLive do
   # where it shows: under the step's actions, or under "I missed yesterday".
   defp notice(kind, text, undo \\ nil, at \\ :step),
     do: %{kind: kind, text: text, undo: undo, at: at}
+
+  # Every notice is stamped with the path version it was written on (nil with
+  # no path), which `drop_stale_notice/1` checks on each re-read.
+  defp assign_notice(socket, notice),
+    do: assign(socket, notice: Map.put(notice, :path_id, path_id(socket)))
 
   ## Derivations
 
