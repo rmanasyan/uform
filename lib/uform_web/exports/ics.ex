@@ -94,14 +94,14 @@ defmodule UformWeb.Exports.Ics do
 
   defp format_local(%NaiveDateTime{} = at), do: Calendar.strftime(at, "%Y%m%dT%H%M%S")
 
-  @doc false
-  @spec escape(String.t()) :: String.t()
-  def escape(text) do
-    text
-    |> String.replace("\\", "\\\\")
-    |> String.replace(";", "\;")
-    |> String.replace(",", "\\,")
-    |> String.replace(["\r\n", "\r", "\n"], "\\n")
+  # RFC 5545 TEXT escaping in one pass: \\ \; \, and \n.
+  defp escape(text) do
+    String.replace(text, ["\\", ";", ",", "\r\n", "\r", "\n"], fn
+      "\\" -> "\\\\"
+      ";" -> "\\;"
+      "," -> "\\,"
+      _newline -> "\\n"
+    end)
   end
 
   # Folds a line at 75 octets (the continuation's leading space counts),

@@ -6,6 +6,7 @@ defmodule UformWeb.Exports.MarkdownTest do
   alias UformWeb.Exports.Markdown
 
   @today ~D[2026-12-06]
+  @opts [goal_title: "Ship a Phoenix app", deadline: ~D[2026-12-31]]
 
   defp step(position, name, attrs) do
     struct!(
@@ -39,15 +40,7 @@ defmodule UformWeb.Exports.MarkdownTest do
       path: %LearningPath{
         version: 2,
         profile_id: "p1",
-        goal: %{title: "Ship a Phoenix app"},
-        steps: steps,
-        budget_snapshot: %{
-          "weekly_minutes" => 180,
-          "session_minutes" => 20,
-          "study_days" => [1, 3],
-          "pace" => "steady",
-          "deadline" => "2026-12-31"
-        }
+        steps: steps
       },
       next_step: nil,
       done_count: 1,
@@ -73,7 +66,7 @@ defmodule UformWeb.Exports.MarkdownTest do
         step(3, "SQL", status: :skipped),
         step(4, "OTP", est_minutes: 30)
       ])
-      |> Markdown.from_progress(@today)
+      |> Markdown.from_progress(@today, @opts)
 
     assert md =~ "# Ship a Phoenix app\n"
     assert md =~ "Version 2, Steady pace, 1.5 h left, finish Sun 20 Dec, deadline Thu 31 Dec."
@@ -85,12 +78,12 @@ defmodule UformWeb.Exports.MarkdownTest do
   end
 
   test "steps come out in path order" do
-    md = Markdown.from_progress(progress([step(2, "B", []), step(1, "A", [])]), @today)
+    md = Markdown.from_progress(progress([step(2, "B", []), step(1, "A", [])]), @today, @opts)
     assert :binary.match(md, "A,") < :binary.match(md, "B,")
   end
 
   test "escapes markdown in names" do
-    md = Markdown.from_progress(progress([step(1, "*Rust* [beta]", [])]), @today)
+    md = Markdown.from_progress(progress([step(1, "*Rust* [beta]", [])]), @today, @opts)
     assert md =~ "- [ ] \\*Rust\\* \\[beta\\], from"
   end
 end

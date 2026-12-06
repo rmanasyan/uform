@@ -109,27 +109,67 @@ defmodule UformWeb.Exports.IcsTest do
 
   test "escapes and folds a hostile name" do
     ics = render(progress([session(~D[2026-12-08], 20)], "A, B; C\\D\nE"))
-    assert ics =~ "SUMMARY:A\\, B\; C\\\\D\\nE (uform)\r\n"
+    assert ics =~ ~S"SUMMARY:A\, B\; C\\D\nE (uform)" <> "\r\n"
   end
 
   defp unfold(ics), do: String.replace(ics, "\r\n ", "")
 
-  defp unescape(text),
-    do: Regex.replace(~r/\\(.)/s, text, fn _, c -> if c == "n", do: "\n", else: c end)
+  # A real RFC 5545 TEXT unescape: backslash pairs, left to right.
+  defp unescape(text) do
+    Regex.replace(~r/\\(.)/s, text, fn _, c -> if c == "n", do: "\n", else: c end)
+  end
 
-  property "any name stays within 75 octets per line, valid UTF-8, and round-trips" do
+  defp assert_folded_round_trip(ics, field, expected) do
+    for line <- String.split(ics, "\r\n") do
+      assert byte_size(line) <= 75
+      assert String.valid?(line)
+    end
+
+    [body] = Regex.run(~r/^#{field}:([^\r\n]*)\r\n/m, unfold(ics), capture: :all_but_first)
+    refute body =~ ~r/(?<!\\)(?:\\\\)*[;,]/
+    assert unescape(body) == expected
+  end
+
+  property "any name stays within 75 octets per line, valid UTF-8, escaped, and round-trips" do
     check all(name <- StreamData.string(:printable, min_length: 1)) do
       ics = render(progress([session(~D[2026-12-08], 20)], name))
-
-      for line <- String.split(ics, "\r\n") do
-        assert byte_size(line) <= 75
-        assert String.valid?(line)
-      end
-
-      [summary] = Regex.run(~r/^SUMMARY:([^\r\n]*)\r\n/m, unfold(ics), capture: :all_but_first)
-
-      assert unescape(String.replace_suffix(summary, " (uform)", "")) ==
-               String.replace(name, ["\r\n", "\r"], "\n")
+      expected = String.replace(name, ["\r\n", "\r"], "\n") <> " (uform)"
+      assert_folded_round_trip(ics, "SUMMARY", expected)
     end
+  end
+
+  test "a long multi-byte name folds on character boundaries" do
+    name = String.duplicate("é", 80)
+    ics = render(progress([session(~D[2026-12-08], 20)], name))
+    assert_folded_round_trip(ics, "SUMMARY", name <> " (uform)")
+  end
+
+  test "an emoji straddling the 75 octet boundary is not split" do
+    # "SUMMARY:" is 8 octets; 66 more put the 4 octet emoji across octet 75.
+    name = String.duplicate("a", 66) <> "😀" <> String.duplicate("b", 10)
+    ics = render(progress([session(~D[2026-12-08], 20)], name))
+    assert_folded_round_trip(ics, "SUMMARY", name <> " (uform)")
+    assert unfold(ics) =~ "😀"
+  end
+
+  test "a long description with the url folds and round-trips" do
+    name = String.duplicate("Elixir, OTP; ", 12)
+    url = "https://uform.mnsn.pro/today?x=" <> String.duplicate("é", 40)
+
+    ics =
+      Ics.from_progress(progress([session(~D[2026-12-08], 20)], name), stamp: @stamp, url: url)
+
+    assert_folded_round_trip(ics, "DESCRIPTION", "20 min on #{name}. Open #{url}")
+  end
+
+  test "an event that runs past midnight ends on the next day" do
+    ics =
+      Ics.from_progress(progress([session(~D[2026-12-08], 20)]),
+        start: ~T[23:50:00],
+        stamp: @stamp
+      )
+
+    assert ics =~ "DTSTART:20261208T235000\r\n"
+    assert ics =~ "DTEND:20261209T001000\r\n"
   end
 end

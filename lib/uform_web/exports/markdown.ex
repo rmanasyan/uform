@@ -7,12 +7,19 @@ defmodule UformWeb.Exports.Markdown do
   `*Rust* [beta]` stays text.
   """
 
-  alias Uform.Paths.{LearningPath, PathStep, Progress}
+  alias Uform.Paths.{PathStep, Progress}
   alias UformWeb.{Format, PlanText}
 
-  @doc "Renders `progress` as Markdown; dates read relative to `today`."
-  @spec from_progress(Progress.t(), Date.t()) :: String.t()
-  def from_progress(%Progress{path: path} = progress, %Date{} = today) do
+  @doc """
+  Renders `progress` as Markdown; dates read relative to `today`.
+
+  Options: `:goal_title` (required; the stored path doesn't load its goal)
+  and `:deadline` (a `Date` or `nil`, from the live profile).
+  """
+  @spec from_progress(Progress.t(), Date.t(), keyword()) :: String.t()
+  def from_progress(%Progress{path: path} = progress, %Date{} = today, opts) do
+    title = Keyword.fetch!(opts, :goal_title)
+    deadline = Keyword.get(opts, :deadline)
     names = Map.new(path.steps, &{&1.skill_key, &1.name})
 
     steps =
@@ -22,14 +29,12 @@ defmodule UformWeb.Exports.Markdown do
       |> Enum.map(&step_line(&1, names, today))
 
     Enum.join(
-      ["# " <> escape(path.goal.title), "", summary(progress, today), "", "## Steps", "" | steps],
+      ["# " <> escape(title), "", summary(progress, today, deadline), "", "## Steps", "" | steps],
       "\n"
     ) <> "\n"
   end
 
-  defp summary(%Progress{path: path} = progress, today) do
-    deadline = LearningPath.availability(path).deadline
-
+  defp summary(%Progress{path: path} = progress, today, deadline) do
     parts =
       [
         "Version #{path.version}",
