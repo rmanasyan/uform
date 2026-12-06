@@ -16,8 +16,11 @@ defmodule UformWeb.TodaySessionCardsTest do
   import Uform.LLMFixtures
   import Uform.ProfilesFixtures
 
+  import Ecto.Query, only: [from: 2]
+
   alias Uform.LLM.Fake
-  alias Uform.{Paths, Profiles}
+  alias Uform.{Paths, Profiles, Repo}
+  alias Uform.Paths.PathStep
 
   setup :register_and_log_in_user
 
@@ -44,12 +47,19 @@ defmodule UformWeb.TodaySessionCardsTest do
     end
   end
 
-  # Takes a step's stored topics and cards away, or one batch of its cards.
-  defp forget(scope, step),
-    do: {:ok, _} = Paths.put_step_coach(scope, step.id, %{"syllabus" => nil, "cards" => nil})
+  # Takes a step's stored topics and cards away, or one batch of its cards:
+  # the keys go, as on a step that never had them.
+  defp forget(scope, step), do: drop_coach(scope, step, &Map.drop(&1, ["syllabus", "cards"]))
 
   defp forget(scope, step, key),
-    do: {:ok, _} = Paths.put_step_coach_in(scope, step.id, ["cards", key], nil)
+    do: drop_coach(scope, step, &Map.update!(&1, "cards", fn cards -> Map.delete(cards, key) end))
+
+  defp drop_coach(scope, step, fun) do
+    {:ok, %{coach: coach}} = Paths.get_step(scope, step.id)
+
+    {1, _} =
+      Repo.update_all(from(s in PathStep, where: s.id == ^step.id), set: [coach: fun.(coach)])
+  end
 
   # The card's line under its title: the session in its topic and the topic
   # in the step, each a reading, then the kind in words.
@@ -292,7 +302,8 @@ defmodule UformWeb.TodaySessionCardsTest do
     assert calls(:topic_cards) == 0
 
     # a fallback is never stored, so the next load asks again
-    assert {:ok, %{coach: %{"syllabus" => nil}}} = Paths.get_step(scope, step.id)
+    assert {:ok, %{coach: coach}} = Paths.get_step(scope, step.id)
+    refute Map.has_key?(coach, "syllabus")
     {:ok, view, _html} = live(conn, ~p"/today")
     assert_receive {:llm_call, :step_syllabus, _}, 2_000
     settle(view)

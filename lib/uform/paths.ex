@@ -75,16 +75,25 @@ defmodule Uform.Paths do
     do: fetch_step(scope, step_id, [:pending, :done, :skipped])
 
   @doc """
-  Merges `attrs` (string keys, JSON-safe) into a step's `coach` map. Notes are
-  not a plan change, so nothing is broadcast.
+  Merges `attrs` (string keys, JSON-safe) into the top level of a step's
+  `coach` map. Notes are not a plan change, so nothing is broadcast.
+
+  One `UPDATE`, scoped like `get_step/2`, that merges in SQL: there is no
+  separate read, so a key another writer sets meanwhile (`put_step_coach_in/4`)
+  is never written back over.
   """
   @spec put_step_coach(Scope.t(), Ecto.UUID.t(), map()) ::
           {:ok, PathStep.t()} | {:error, :not_found}
-  def put_step_coach(%Scope{} = scope, step_id, %{} = attrs) do
-    with {:ok, step} <- get_step(scope, step_id) do
-      step
-      |> Ecto.Changeset.change(coach: Map.merge(step.coach || %{}, attrs))
-      |> Repo.update()
+  def put_step_coach(%Scope{user: user}, step_id, %{} = attrs) do
+    json = Jason.encode!(attrs)
+
+    with {:ok, id} <- step_uuid(step_id) do
+      id
+      |> coach_step(user.id)
+      |> update([s],
+        set: [coach: fragment("coalesce(?, '{}'::jsonb) || ?::text::jsonb", s.coach, ^json)]
+      )
+      |> update_one()
     end
   end
 
@@ -93,32 +102,81 @@ defmodule Uform.Paths do
   answers that land at the same moment cannot overwrite each other.
 
   `path` is `[top]` (replaces `coach[top]`) or `[top, key]` (sets
-  `coach[top][key]`, keeping its siblings). `value` is any JSON-safe term.
-  One `UPDATE`, scoped like `get_step/2`; nothing is broadcast. The merge
-  happens in SQL in one statement, so concurrent writers to different keys
-  never lose each other's keys.
+  `coach[top][key]`, keeping its siblings; a `coach[top]` that isn't an
+  object, JSON null included, starts over as one). `value` is any JSON-safe
+  term. One `UPDATE`, scoped like `get_step/2`; nothing is broadcast. The
+  merge happens in SQL in one statement, so concurrent writers to different
+  keys never lose each other's keys.
   """
   @spec put_step_coach_in(Scope.t(), Ecto.UUID.t(), [String.t()], term()) ::
           {:ok, PathStep.t()} | {:error, :not_found}
   def put_step_coach_in(%Scope{user: user}, step_id, path, value)
       when length(path) in [1, 2] do
-    json = Jason.encode!(value)
+    with {:ok, id} <- step_uuid(step_id) do
+      id |> coach_write(user.id, path, Jason.encode!(value)) |> update_one()
+    end
+  end
 
-    with {:ok, id} <- Ecto.UUID.cast(step_id),
-         {1, [step]} <- Repo.update_all(coach_write(id, user.id, path, json), []) do
-      {:ok, step}
-    else
-      _ -> {:error, :not_found}
+  @doc """
+  `put_step_coach_in/4` for `[top, key]`, written only while `coach[top]`
+  has no `key`: the check and the write are one `UPDATE`, so of two writers
+  racing for the same key exactly one lands. A key already set is
+  `{:error, :exists}` (the stored value stays).
+  """
+  @spec put_new_step_coach_in(Scope.t(), Ecto.UUID.t(), [String.t()], term()) ::
+          {:ok, PathStep.t()} | {:error, :exists | :not_found}
+  def put_new_step_coach_in(%Scope{user: user} = scope, step_id, [top, key] = path, value) do
+    with {:ok, id} <- step_uuid(step_id) do
+      # jsonb_exists/2 is the `?` operator, which a fragment can't spell
+      id
+      |> coach_write(user.id, path, Jason.encode!(value))
+      |> where(
+        [s],
+        not fragment(
+          "jsonb_exists(coalesce(? -> ?::text, '{}'::jsonb), ?::text)",
+          s.coach,
+          ^top,
+          ^key
+        )
+      )
+      |> update_one()
+      |> case do
+        {:ok, step} -> {:ok, step}
+        {:error, :not_found} -> exists_or_not_found(scope, id)
+      end
+    end
+  end
+
+  # Nothing written: the step is there (so the key was set) or it isn't.
+  defp exists_or_not_found(scope, id) do
+    with {:ok, _step} <- get_step(scope, id), do: {:error, :exists}
+  end
+
+  defp step_uuid(step_id) do
+    case Ecto.UUID.cast(step_id) do
+      {:ok, id} -> {:ok, id}
+      :error -> {:error, :not_found}
+    end
+  end
+
+  # A step of the user's active path, any status (as `get_step/2` scopes it).
+  defp coach_step(id, user_id) do
+    from s in PathStep,
+      join: p in assoc(s, :path),
+      join: pr in assoc(p, :profile),
+      where: s.id == ^id and pr.user_id == ^user_id and p.status == :active,
+      select: s
+  end
+
+  defp update_one(query) do
+    case Repo.update_all(query, []) do
+      {1, [step]} -> {:ok, step}
+      {0, []} -> {:error, :not_found}
     end
   end
 
   defp coach_write(id, user_id, path, json) do
-    base =
-      from s in PathStep,
-        join: p in assoc(s, :path),
-        join: pr in assoc(p, :profile),
-        where: s.id == ^id and pr.user_id == ^user_id and p.status == :active,
-        select: s
+    base = coach_step(id, user_id)
 
     case path do
       [top] ->
@@ -139,7 +197,13 @@ defmodule Uform.Paths do
           set: [
             coach:
               fragment(
-                "jsonb_set(coalesce(?, '{}'::jsonb), ARRAY[?::text], coalesce(? -> ?::text, '{}'::jsonb) || jsonb_build_object(?::text, ?::text::jsonb))",
+                """
+                jsonb_set(coalesce(?, '{}'::jsonb), ARRAY[?::text],
+                  CASE WHEN jsonb_typeof(? -> ?::text) = 'object' THEN ? -> ?::text ELSE '{}'::jsonb END
+                  || jsonb_build_object(?::text, ?::text::jsonb))
+                """,
+                s.coach,
+                ^top,
                 s.coach,
                 ^top,
                 s.coach,

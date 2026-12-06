@@ -391,34 +391,34 @@ defmodule Uform.Coach do
   @doc """
   Records the learner's pick for card `card` of topic `topic` (`index` into the
   stored choices). The first pick stands: a card already answered is
-  `:answered`. A pick outside the choices, or a card with nothing stored or no
-  check, is `:bad_choice`.
+  `:answered`, also when another tab's pick lands first (the write is
+  conditional, `Uform.Paths.put_new_step_coach_in/4`). A pick outside the
+  choices, or a card with nothing stored or no check, is `:bad_choice`.
   """
   @spec record_answer(Scope.t(), Ecto.UUID.t(), non_neg_integer(), non_neg_integer(), integer()) ::
           {:ok, PathStep.t()} | {:error, :not_found | :answered | :bad_choice}
   def record_answer(%Scope{} = scope, step_id, topic, card, index) do
-    with {:ok, step} <- Paths.get_step(scope, step_id) do
-      profile = Profiles.get_profile(scope)
-      key = "#{topic}.#{card}"
+    key = "#{topic}.#{card}"
 
-      cond do
-        get_in(step.coach || %{}, ["answers", key]) != nil ->
-          {:error, :answered}
-
-        not valid_choice?(stored_card(step, profile, topic, card), index) ->
-          {:error, :bad_choice}
-
-        true ->
-          Paths.put_step_coach_in(scope, step_id, ["answers", key], index)
+    with {:ok, step} <- Paths.get_step(scope, step_id),
+         :ok <- unanswered(step, key),
+         :ok <- check_choice(stored_card(step, Profiles.get_profile(scope), topic, card), index) do
+      case Paths.put_new_step_coach_in(scope, step_id, ["answers", key], index) do
+        {:error, :exists} -> {:error, :answered}
+        written_or_gone -> written_or_gone
       end
     end
   end
 
-  defp valid_choice?(%{"check" => %{"choices" => choices}}, index)
-       when is_integer(index) and is_list(choices),
-       do: index >= 0 and index < length(choices)
+  defp unanswered(step, key) do
+    if get_in(step.coach || %{}, ["answers", key]) == nil, do: :ok, else: {:error, :answered}
+  end
 
-  defp valid_choice?(_card, _index), do: false
+  defp check_choice(%{"check" => %{"choices" => choices}}, index)
+       when is_integer(index) and is_list(choices) and index >= 0 and index < length(choices),
+       do: :ok
+
+  defp check_choice(_card, _index), do: {:error, :bad_choice}
 
   # The stored card `card` of `topic`, found through the batch it was dealt in.
   defp stored_card(step, profile, topic, card) do

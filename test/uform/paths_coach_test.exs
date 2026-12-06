@@ -54,6 +54,56 @@ defmodule Uform.PathsCoachTest do
   test "put_step_coach/3 rejects another user's step", %{path: path} do
     other = Scope.for_user(user_fixture())
     assert Paths.put_step_coach(other, hd(path.steps).id, %{"x" => 1}) == {:error, :not_found}
+    assert Paths.put_step_coach(other, "nope", %{"x" => 1}) == {:error, :not_found}
+  end
+
+  # The sandbox shares one connection, so two writers can't interleave here.
+  # A merge done in one UPDATE can't lose a key another writer set between
+  # its read and its write, because there is no separate read.
+  test "put_step_coach/3 merges in one UPDATE, so a nested key written meanwhile survives", %{
+    scope: scope,
+    path: path
+  } do
+    step = hd(path.steps)
+    {:ok, stale} = Paths.get_step(scope, step.id)
+    {:ok, _} = Paths.put_step_coach_in(scope, step.id, ["cards", "0.0"], %{"cards" => [1]})
+
+    assert [query] = queries(fn -> Paths.put_step_coach(scope, stale.id, %{"notes" => 1}) end)
+    assert query =~ ~r/^UPDATE "path_steps"/
+
+    assert {:ok, %{coach: %{"notes" => 1, "cards" => %{"0.0" => %{"cards" => [1]}}}}} =
+             Paths.get_step(scope, step.id)
+  end
+
+  # The SQL of every query `fun` runs in this process.
+  defp queries(fun) do
+    id = "paths-coach-queries-#{System.unique_integer()}"
+    test = self()
+
+    :telemetry.attach(
+      id,
+      [:uform, :repo, :query],
+      fn _event, _measurements, meta, _ ->
+        if self() == test, do: send(test, {:sql, meta.query})
+      end,
+      nil
+    )
+
+    try do
+      fun.()
+    after
+      :telemetry.detach(id)
+    end
+
+    collect_sql()
+  end
+
+  defp collect_sql do
+    receive do
+      {:sql, sql} -> [sql | collect_sql()]
+    after
+      0 -> []
+    end
   end
 
   describe "put_step_coach_in/4" do
@@ -72,6 +122,20 @@ defmodule Uform.PathsCoachTest do
 
       assert coach["cards"] == %{"0.0" => %{"cards" => []}, "0.1" => %{"cards" => [1]}}
       assert coach["notes"] == %{"a" => 1}
+    end
+
+    test "a top key holding JSON null, or not an object, becomes an object", %{
+      scope: scope,
+      path: path
+    } do
+      step = hd(path.steps)
+      {:ok, _} = Paths.put_step_coach(scope, step.id, %{"cards" => nil, "answers" => [1]})
+
+      assert {:ok, %{coach: %{"cards" => %{"0.0" => %{"k" => 1}}}}} =
+               Paths.put_step_coach_in(scope, step.id, ["cards", "0.0"], %{"k" => 1})
+
+      assert {:ok, %{coach: %{"answers" => %{"0.0" => 2}}}} =
+               Paths.put_step_coach_in(scope, step.id, ["answers", "0.0"], 2)
     end
 
     test "sets a top-level key of any JSON type", %{scope: scope, path: path} do
@@ -112,6 +176,34 @@ defmodule Uform.PathsCoachTest do
 
       assert Paths.put_step_coach_in(other, hd(path.steps).id, ["x"], 1) == {:error, :not_found}
       assert Paths.put_step_coach_in(scope, "nope", ["x"], 1) == {:error, :not_found}
+    end
+  end
+
+  describe "put_new_step_coach_in/4" do
+    test "sets a nested key only while it is unset", %{scope: scope, path: path} do
+      step = hd(path.steps)
+      {:ok, _} = Paths.put_step_coach(scope, step.id, %{"notes" => %{"a" => 1}})
+
+      assert {:ok, %{coach: %{"answers" => %{"0.0" => 2}, "notes" => %{"a" => 1}}}} =
+               Paths.put_new_step_coach_in(scope, step.id, ["answers", "0.0"], 2)
+
+      assert Paths.put_new_step_coach_in(scope, step.id, ["answers", "0.0"], 1) ==
+               {:error, :exists}
+
+      assert {:ok, %{coach: %{"answers" => %{"0.0" => 2, "0.1" => 0}}}} =
+               Paths.put_new_step_coach_in(scope, step.id, ["answers", "0.1"], 0)
+    end
+
+    test "is not_found for another user's step and a malformed id", %{scope: scope, path: path} do
+      other = Scope.for_user(user_fixture())
+
+      assert Paths.put_new_step_coach_in(other, hd(path.steps).id, ["answers", "0.0"], 1) ==
+               {:error, :not_found}
+
+      assert Paths.put_new_step_coach_in(scope, "nope", ["answers", "0.0"], 1) ==
+               {:error, :not_found}
+
+      assert {:ok, %{coach: nil}} = Paths.get_step(scope, hd(path.steps).id)
     end
   end
 
