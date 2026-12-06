@@ -1,0 +1,45 @@
+{
+  "scanned": "2026-12-05",
+  "mode": "redesign",
+  "depth": "full",
+  "findings": {
+    "fonts": "Geologica variable (SIL OFL, self-hosted, priv/static/fonts/geologica-latin-wght.woff2; @font-face assets/css/app.css:17-25) as --font-display, used by 43 class strings in lib/uform_web; system-ui stack as --font-sans (app.css:66-67); ui-monospace as --font-mono, unused (app.css:69)",
+    "palette": "hex tokens in Tailwind v4 @theme, default palette off with --color-*: initial (app.css:27-62): mist canvas #eef2ee, spruce primary #1d5c4b, sunrise sun #ffc53d, rose danger, amber warn-soft, indigo ai-soft; dark values under [data-theme=\"dark\"] (app.css:154-189), toggled by an inline script in root.html.heex",
+    "motion": "no JS motion library; CSS only: --ease-out-soft, skeleton/pop/rise keyframes (app.css:103-144), --motion-fast/base/slow 120/200/320ms (app.css:147-151), zeroed under prefers-reduced-motion (app.css:191-206)",
+    "spacing": "Tailwind v4 default 4px spacing scale; radius tokens control/card/sheet 12/20/28px (app.css:92-94); shadow-raise and shadow-float (app.css:97-101); type scale 12-60 (app.css:71-89)",
+    "framework": "Phoenix 1.8.17 + LiveView 1.2 (mix.exs:44,50), Tailwind v4 via the tailwind hex package (mix.exs:54), esbuild, heroicons; HEEx templates, so sloplint runs on the render tier against the dev server on :4000; CSP is 'self' only (router.ex:6), so fonts must be self-hosted",
+    "system": "docs/design.md describes the first pass (D9); it is not a root design.md, and this redesign rewrites it as the locked system",
+    "brand": "no brand to keep: the user judged the first pass (mist/spruce/sunrise, Geologica, a u in a green tile) generated and asked for a full redesign; the dealt theme's accent sets the colour and colours the wordmark's u; priv/static/images/logo.svg is the Phoenix default bird and is used nowhere",
+    "product": "running on http://localhost:4000; signed-in screens reached through the dev-only GET /dev/sign-in?to=<route> (router.ex:49)",
+    "conflict": "Geologica is a font file of the project's own and the tokens are named, which redesign.md reads as a brand; the user's own words (full redesign, dealt theme sets the colour) override it, so neither the palette nor the face is preserved; Geologica stays on hand only as the fallback until a new font download is approved"
+  },
+  "pages": [
+    { "route": "/", "file": "lib/uform_web/controllers/page_html/home.html.heex", "kind": "page" },
+    { "route": "/today", "file": "lib/uform_web/live/today_live.ex", "kind": "app screen", "signed_in": true },
+    { "route": "/path", "file": "lib/uform_web/live/path_live.ex", "kind": "app screen", "signed_in": true },
+    { "route": "/gaps", "file": "lib/uform_web/live/gaps_live.ex", "kind": "app screen", "signed_in": true },
+    { "route": "/profile", "file": "lib/uform_web/live/profile_live.ex", "kind": "app screen", "signed_in": true },
+    { "route": "/progress", "file": "lib/uform_web/live/progress_live.ex", "kind": "app screen", "signed_in": true },
+    { "route": "/users/settings", "file": "lib/uform_web/live/user_live/settings.ex", "kind": "app screen", "signed_in": true },
+    { "route": "/users/log-in", "file": "lib/uform_web/live/user_live/login.ex", "kind": "app screen", "signed_in": false },
+    { "route": "/users/register", "file": "lib/uform_web/live/user_live/registration.ex", "kind": "app screen", "signed_in": false }
+  ],
+  "preserve": [
+    "every route, link, form, field, phx-* handler, id, name and test hook",
+    "the content: every fact, figure and claim on the pages",
+    "the token names in app.css @theme (new values only)",
+    "the component names, attrs, slots and values in core_components.ex and uform_components.ex",
+    "the shell: top bar, section tabs, phone bottom tab bar",
+    "light and dark themes through [data-theme]",
+    "self-hosted fonts under priv/static/fonts/ with their licence"
+  ],
+  "introduce": [
+    "a dealt theme: palette, faces, radius and surfaces",
+    "the app-screen type scale and control heights",
+    "the Hallmark stamp and critique line",
+    "the gates: overflow-x clip, focus-visible, eight control states",
+    "a new wordmark and favicon",
+    "the landing page's shape, hero and signature",
+    "each app screen recomposed around its signature object"
+  ]
+}

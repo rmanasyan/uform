@@ -1,0 +1,37 @@
+[
+ {
+  "date": "2026-12-06",
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "site",
+  "genre": "modern-minimal",
+  "theme": "Console",
+  "dealt": "1/3, seed planner-turns-developer-skills-81ee·14f06055·2026-12-05·r0",
+  "colourway": "paper (light only)",
+  "shape": "Bento Grid",
+  "app_screens": "/today /path /gaps /profile /progress /users/settings /users/log-in /users/register, inside the shared shell (top bar, phone tab bar); signature there: the path as a record",
+  "draw": "04fa22",
+  "job": "try",
+  "axes": "dark/grotesk-sans/chromatic-amber",
+  "posture": "restrained",
+  "modes": "light",
+  "hero": "Settled",
+  "nav": "slab",
+  "footer": "statement",
+  "imagery": "the product",
+  "photos": [],
+  "entry": "none: no reveal on load, motion answers an action",
+  "fingerprint": "Hanging|Asymmetric spans|Hairline|Solid|None|None",
+  "sections": [
+   "Bento: four panels cut from one surface after the Settled hero (the transfers, the goal and what Alex knows, fits your week, change course)",
+   "Statement: the close, one sentence over the demo action"
+  ],
+  "signature": "the transfer reading: a step's hours in the measured face beside its struck baseline, the saving in cool and its source skill in amber",
+  "waived": [
+   "77: three sections, because the page holds three claims and the path, and nothing is invented to fill a count"
+  ],
+  "faces": "Host Grotesk 400/500, Atkinson Hyperlegible Mono",
+  "brand": "new wordmark (live text, one weight, only the u in amber, no tile) and favicon (the u in sun on an ink tile)",
+  "prompt": "a planner that turns a developer's skills and goal into a learning path in 20-minute sessions"
+ }
+]

@@ -135,9 +135,9 @@ git log --oneline -- .worklog/README.md
 - **Area:** UI
 - **Context:** the video shows C1–C4 in about 90 seconds, and I asked for an owned design rather than a component kit. LiveView keeps all state on the server, next to the contexts.
 - **Options considered:** LiveView with daisyUI (the generator default); a JS SPA on a JSON API; LiveView with our own Tailwind tokens and HEEx components.
-- **Choice:** daisyUI removed; tokens in `@theme` (light and dark, AA contrast checked); `core_components` rewritten plus `uform_components`; a `/dev/styleguide` page; "today" comes from the browser's local date. Graph SVG is rendered on the server later (M5).
+- **Choice:** daisyUI removed; tokens in `@theme` (light only, AA contrast checked); `core_components` rewritten plus `uform_components`; a `/dev/styleguide` page; "today" comes from the browser's local date. Graph SVG is rendered on the server later (M5). Day 3: re-directed with the Hallmark skill after M3 (theme Console, light only, a new wordmark and favicon); the first pass read as generated.
 - **Why:** one language end to end, the design is ours to change, and every component state is visible in one place. Trade-off: we build and test every component ourselves.
-- **Agent's role:** I set the rule (no daisyUI). The agent chose the direction with the frontend-design skill (mist, spruce and sunrise; Geologica display face; an estimate bar that hatches the time transfer saves), checked contrast, and built the components and screens.
+- **Agent's role:** I set the rule (no daisyUI). The first pass was the agent's direction with the frontend-design skill (mist, spruce and sunrise; Geologica display face; an estimate bar that hatches the time transfer saves) with its components and screens, which I judged generated. I chose the Hallmark skill and asked for light only and a one-face wordmark with only the "u" coloured; the agent ran the Hallmark redesign (theme, tokens, wordmark, components, every screen), with design and code reviews at each step, and checked contrast.
 - **Commits:** `aa593e0`, `9126bc1`, `d6a63ea`, `dbee4cd`, `ef8ff1e`, `a6e27c9`, `e759101`, `23d6f62`, `eb48553`, `81a8cc3`, `ef1c04b`, `1ca6ad6`, `a70c4e7`, `f37319d`, `8a05f33`
 - **Looking back:** filled in on day 5
 
