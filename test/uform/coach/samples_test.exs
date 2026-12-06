@@ -36,13 +36,25 @@ defmodule Uform.Coach.SamplesTest do
     assert request.prompt =~ "reactjs"
   end
 
-  # A kind without a recording yet (its live call failed validation) is skipped;
-  # `mix uform.llm.record` writes a file only when the answer parses.
+  # `mix uform.llm.record` writes a file only when the answer parses. These
+  # kinds have recorded, so a missing file fails. readiness_questions has no
+  # recording yet (its one live call came back invalid) and is checked only
+  # once it has one.
+  @required [:interpret_goal, :transfer_notes, :explain_replan, :readiness_grade]
+
+  test "every kind that recorded still has its recording" do
+    for kind <- @required do
+      assert File.exists?(path(kind)), "no recording for #{kind}: run mix uform.llm.record"
+    end
+  end
+
   test "each recorded fixture parses through its sample's parse" do
     recorded =
-      for request <- Samples.all(), File.exists?(path(request.kind)), do: request
+      for request <- Samples.all(),
+          request.kind in @required or File.exists?(path(request.kind)),
+          do: request
 
-    assert recorded != []
+    assert @required -- Enum.map(recorded, & &1.kind) == []
 
     for request <- recorded do
       body = request.kind |> path() |> File.read!() |> Jason.decode!()
