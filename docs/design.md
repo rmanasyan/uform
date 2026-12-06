@@ -173,7 +173,7 @@ Every public component keeps its name, attrs, slots and values; new attrs defaul
 From `core_components.ex`:
 - `flash`;
 - `button` (`variant` primary | secondary | ghost | danger, `size` sm | md | lg, appends `class`);
-- `input` (all types, plus `hint`);
+- `input` (all types, plus `hint`; `inline_errors={false}` leaves a text field's messages to the caller, which renders them with the ids the field points at, as Profile does under a whole skill row);
 - `error`;
 - `header` (title, `subtitle`, `actions`);
 - `table`, `list` and `icon`.
@@ -188,8 +188,8 @@ From `uform_components.ex` and `path_components.ex`:
 | `experience_note` | What years of experience do to every estimate ("−10% for experience"), said once for a list. |
 | `stat` | A figure (in the mono) and its label (remaining hours, finish date). |
 | `field` | A fieldset around a custom control (level picker, day picker). |
-| `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). The picker and `day_picker` take the error state like an input: a used field with errors marks the group (or each day) `aria-invalid`, edges every option in danger and points `aria-describedby` at the message under them. |
-| `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "Added" (to the kit graph), `:user` "Custom". |
+| `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). The picker and `day_picker` take the error state like an input: a used field with errors marks the group (or each day) `aria-invalid`, edges every option in danger and points `aria-describedby` at the message under them. `size="compact"` is the dense row's picker: the word alone on a 32 px chip (44 px on phones), each as wide as its word plus an equal share. `day_picker` lays the week out in seven equal columns. |
+| `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "Added" (to the kit graph), `:user` "Custom". Gaps leaves `:added` out: beside the verbs Add and Remove it reads as "you added this", and a learner can't act on it. |
 | `estimate_bar` | Any explained duration: the signature (see Direction). |
 | `struck`, `transfer_phrase`, `why_skipped` | The signature's parts, for a ledger row that lays them out itself (Gaps): the struck baseline as a reading ("instead of 14 h"); the transfer, its saving in cool inside the amber phrase ("−13% from Docker"); a skipped step's reason with a leading transfer kept in those colours. `step_card` uses the same. |
 | `step_card`, `path_step` | A path step as a row of the record: from `sm` its hours sit in a right-hand column (the reading, what it's left of, the struck baseline, a small bar), so a list reads as a ledger. `:current` (bright-amber marker; as a row, the caller tints it `bg-sun-soft`), `:pending`, `:done` (ok check; reading kept, no bar, note or reasons), `:skipped` (no level change, reading or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason/2`, and keeps its transfer note), with an `actions` slot. `frame={false}` draws it as a row inside a surface that already frames it; `lead` is a screen's one lead step (Today), its hours at display size; `fold` keeps a long list a ledger: the note and reasons behind a "Why this step" disclosure (a button with `aria-expanded`) and the actions under the hours column. |
@@ -198,7 +198,7 @@ From `uform_components.ex` and `path_components.ex`:
 | `timeline` | Versions or steps in order: a trail on one 1px spine. |
 | `diff_list` | A replan diff (the stored path `diff` map): added rows in ok, removed rows in danger. |
 | `ai_badge` | Where coach text came from: `:ai`, `:cached`, `:fallback` (with reason), `:loading` (M4). |
-| `sheet`, `show_sheet/2`, `hide_sheet/2` | Modal dialogs: a bottom sheet on phones. Render with `:if` plus `show`, and close with `on_cancel`. |
+| `sheet`, `show_sheet/2`, `hide_sheet/2` | Modal dialogs: a bottom sheet on phones. Render with `:if` plus `show`, and close with `on_cancel`. A sheet sits above the flash toasts (z 60 to their 50); its focus trap's own box never scrolls (an inner box does, out of the tab order), so focus stays where `show_sheet` put it; on phones its buttons stack in DOM order, the safe one first. |
 | `toast` | An in-page confirmation (flash uses the same look). `inset` draws it as a panel's last zone, under the controls that caused it, so it never pushes them away. |
 | `skeleton`, `empty_state` | Async loading; nothing yet (an unfilled frame, the icon beside the title, with the one action that fixes it). |
 
@@ -210,7 +210,7 @@ From `uform_components.ex` and `path_components.ex`:
   - Start every LiveView with `<Layouts.app flash={@flash} current_scope={@current_scope} active={:today}>`.
   - `active` highlights the tab.
   - `width` is `narrow` for forms and `default` for everything else. `wide` stays in the layout for a screen that earns it; none does today.
-  - **One column for the bar and the page:** the top bar's container is the page's column, so the wordmark, the tabs and the page title start on one edge. The column is `max-w-3xl` by default and `max-w-5xl` when wide. A signed-in `narrow` page (a form among the tabs: Profile, Settings) keeps the default column and holds its content to `max-w-xl` from that edge. A signed-out `narrow` page (log in, sign up) is its own centred `max-w-xl` column, bar included. A screen that needs more than the default column must say why, because a wider column moves the shell's edge between tabs. Path holds the default column (Task 6): its steps are rows with the hours in a right-hand column, which fit `max-w-3xl`, so the wordmark and the tabs never move.
+  - **One column for the bar and the page:** the top bar's container is the page's column, so the wordmark, the tabs and the page title start on one edge. The column is `max-w-3xl` by default and `max-w-5xl` when wide. A signed-in `narrow` page (a form among the tabs: Settings) keeps the default column and holds its content to `max-w-xl` from that edge. Profile is not narrow (Task 6 review): its steps are lists, and from `md` a skill row is one line (name, compact level picker, years, remove) under column heads, which `max-w-xl` can't hold. A signed-out `narrow` page (log in, sign up) is its own centred `max-w-xl` column, bar included. A screen that needs more than the default column must say why, because a wider column moves the shell's edge between tabs. Path holds the default column (Task 6): its steps are rows with the hours in a right-hand column, which fit `max-w-3xl`, so the wordmark and the tabs never move.
 - **App screens** (everything but `/`):
   - The shell is the top bar, which collapses to the bottom tab bar under 60rem (`shell:`). There is no sidebar: five destinations.
   - The current tab is marked by more than colour: a 2px `primary` indicator (under the top-bar tab, over the bottom tab) and, in the tab bar, the solid icon.

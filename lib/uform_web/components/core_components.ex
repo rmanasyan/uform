@@ -231,6 +231,13 @@ defmodule UformWeb.CoreComponents do
     doc: "a form field struct retrieved from the form, for example: @form[:email]"
 
   attr :errors, :list, default: []
+
+  attr :inline_errors, :boolean,
+    default: true,
+    doc:
+      "false leaves the messages to the caller, which renders them with the ids " <>
+        "the field points at (`<id>-error-<n>`), say under a whole row"
+
   attr :checked, :boolean, doc: "the checked flag for checkbox inputs"
   attr :prompt, :string, default: nil, doc: "the prompt for select inputs"
   attr :options, :list, doc: "the options to pass to Phoenix.HTML.Form.options_for_select/2"
@@ -376,7 +383,9 @@ defmodule UformWeb.CoreComponents do
           {@rest}
         />
       </label>
-      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} :if={@inline_errors} id={error_id}>
+        {msg}
+      </.error>
     </div>
     """
   end

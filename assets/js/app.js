@@ -74,10 +74,13 @@ new MutationObserver(records => {
 // It waits a frame: after a form submit LiveView gives focus back to the
 // control that submitted, even one inside a sheet that is closing, and that
 // would otherwise land on <body> once the sheet is gone.
+// `if_lost: true` moves focus only when nothing has it (the control that
+// had it is gone), and `keep_scroll: true` leaves the page where it is.
 window.addEventListener("phx:focus", ({detail}) => {
   requestAnimationFrame(() => {
     const target = detail && document.querySelector(detail.to)
-    if (target) target.focus()
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (target && (!detail.if_lost || lost)) target.focus({preventScroll: !!detail.keep_scroll})
   })
 })
 

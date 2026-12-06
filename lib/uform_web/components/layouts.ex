@@ -300,7 +300,7 @@ defmodule UformWeb.Layouts do
           "This guest can't be reopened, so logging out ends the demo for good. To keep your path, add an email in Settings first."
         )}
       </p>
-      <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
         <.button id="keep-demo" phx-click={JS.exec("data-cancel", to: "#log-out-sheet")}>
           {gettext("Keep the demo")}
         </.button>

@@ -229,6 +229,9 @@ defmodule UformWeb.Dev.StyleguideLive do
                 <.field label="Disabled">
                   <.level_picker id="sample-off" name="off-level" value={1} min={1} disabled />
                 </.field>
+                <.field label="Compact, inline in a dense row">
+                  <.level_picker id="sample-compact" name="compact-level" value={3} size="compact" />
+                </.field>
                 <.field label="With an error">
                   <.level_picker
                     id="sample-invalid"

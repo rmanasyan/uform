@@ -150,7 +150,9 @@ defmodule UformWeb.GapsLive do
     socket =
       assign(socket,
         names: PlanText.names(graph),
-        origins: PlanText.origins(graph)
+        # "Added" (to the kit graph by uform) is provenance a learner can't
+        # act on, beside the verbs Add and Remove; Gaps shows only "Custom".
+        origins: graph |> PlanText.origins() |> Map.reject(fn {_key, o} -> o == :added end)
       )
 
     case Paths.preview(scope, today) do
@@ -476,15 +478,14 @@ defmodule UformWeb.GapsLive do
               names={@names}
               origins={@origins}
             />
-            <.known
-              :if={@met != [] or @skipped == []}
+            <.left_out
               met={@met}
               done_in_path={@done_in_path}
+              skipped={@skipped}
+              removed={@removed}
               names={@names}
               origins={@origins}
             />
-            <.covered :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
-            <.removed :if={@removed != []} removed={@removed} names={@names} origins={@origins} />
           </div>
       <% end %>
 
@@ -532,7 +533,7 @@ defmodule UformWeb.GapsLive do
       </div>
       <p :if={@count > 0} id="to-learn-total" class="mt-1 text-sm text-ink-muted text-pretty">
         <.reading text={to_string(@count)} class="text-ink" /> {skills_word(@count)},
-        <.reading minutes={@total_minutes} class="text-ink" /> of study.
+        <.reading minutes={@total_minutes} class="text-ink" /> of study in all.
         <span :if={@experience}>
           Estimates include <.experience_note factor={@experience} />.
         </span>
@@ -579,10 +580,7 @@ defmodule UformWeb.GapsLive do
   defp gap_group(assigns) do
     ~H"""
     <div id={@id} class={@class}>
-      <div class="flex flex-wrap items-baseline gap-x-2 px-4 pt-3.5 sm:px-5">
-        <h3 class="text-sm text-ink">{@title}</h3>
-        <p :if={@hint} class="text-sm text-ink-muted">{@hint}</p>
-      </div>
+      <.group_head title={@title} hint={@hint} />
       <ul class="divide-y divide-line">
         <.gap_row
           :for={gap <- @gaps}
@@ -676,69 +674,112 @@ defmodule UformWeb.GapsLive do
     """
   end
 
-  attr :met, :list, required: true
-  attr :done_in_path, :map, required: true, doc: "met keys a done step raised, to profile levels"
-  attr :names, :map, required: true
-  attr :origins, :map, required: true
+  attr :id, :string, default: nil
+  attr :title, :string, required: true
+  attr :hint, :string, default: nil
 
-  defp known(assigns) do
+  # A group's head inside a surface: its name, and what it holds.
+  defp group_head(assigns) do
     ~H"""
-    <section id="known" aria-labelledby="known-title">
-      <h2 id="known-title" class="text-lg text-ink">You already know</h2>
-      <p class="mt-0.5 text-sm text-ink-muted">uform leaves these out of your path.</p>
-      <.panel class="mt-3">
-        <ul :if={@met != []} class="divide-y divide-line">
-          <li :for={req <- @met} id={"known-#{req.key}"} class="px-4 py-3 sm:px-5">
-            <.known_name name={PlanText.skill_name(@names, req.key)} origin={@origins[req.key]} />
-            <%= case Map.fetch(@done_in_path, req.key) do %>
-              <% {:ok, level} -> %>
-                <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  <.level_change from={level} to={req.target} />
-                  <span class="inline-flex items-center gap-1 text-ok">
-                    <.icon name="hero-check-mini" class="size-4" /> Done in your path.
-                  </span>
-                </p>
-              <% :error -> %>
-                <p class="mt-0.5 text-sm text-ink-muted">{met_line(req)}</p>
-            <% end %>
-          </li>
-        </ul>
-        <p :if={@met == []} class="px-4 py-4 text-sm text-ink-muted sm:px-5">
-          None of this goal's skills are covered by what you know yet.
-        </p>
-      </.panel>
-    </section>
+    <div class="flex flex-wrap items-baseline gap-x-2 px-4 pt-3.5 sm:px-5">
+      <h3 id={@id} class="text-sm text-ink">{@title}</h3>
+      <p :if={@hint} class="text-sm text-ink-muted">{@hint}</p>
+    </div>
     """
   end
 
+  # What the plan leaves out, as one quieter surface: what you already know,
+  # what that covers, and what you removed, each a group of rows.
+  attr :met, :list, required: true
+  attr :done_in_path, :map, required: true, doc: "met keys a done step raised, to profile levels"
   attr :skipped, :list, required: true, doc: "the steps the planner skipped"
+  attr :removed, :list, required: true
   attr :names, :map, required: true
   attr :origins, :map, required: true
 
-  defp covered(assigns) do
+  defp left_out(assigns) do
     ~H"""
-    <section id="covered" aria-labelledby="covered-title">
-      <h2 id="covered-title" class="text-lg text-ink">Covered by what you know</h2>
-      <p class="mt-0.5 text-sm text-ink-muted">
-        What you know carries over, so uform leaves these out of your path.
-      </p>
-      <.panel class="mt-3">
-        <ul class="divide-y divide-line">
-          <li :for={step <- @skipped} id={"known-#{step.key}"} class="px-4 py-3 sm:px-5">
-            <.known_name name={PlanText.skill_name(@names, step.key)} origin={@origins[step.key]} />
-            <.level_change from={step.from} to={step.to} class="mt-1" />
-            <p class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
-              <.why_skipped
-                reason={PlanText.skipped_reason(step, @names)}
-                discount={step.discount}
-                transfer_from={step.transfer_from && PlanText.skill_name(@names, step.transfer_from)}
-              />
-            </p>
-            <p :if={step.transfer_note} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
-              {step.transfer_note}
-            </p>
-          </li>
-        </ul>
+    <section id="left-out" aria-labelledby="left-out-title">
+      <h2 id="left-out-title" class="text-lg text-ink">Left out of your path</h2>
+      <.panel tone="sunk" class="mt-3 divide-y divide-line">
+        <section :if={@met != [] or @skipped == []} id="known" aria-labelledby="known-title">
+          <.group_head id="known-title" title="You already know" />
+          <ul :if={@met != []} class="divide-y divide-line">
+            <li :for={req <- @met} id={"known-#{req.key}"} class="px-4 py-3 sm:px-5">
+              <.known_name name={PlanText.skill_name(@names, req.key)} origin={@origins[req.key]} />
+              <%= case Map.fetch(@done_in_path, req.key) do %>
+                <% {:ok, level} -> %>
+                  <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    <.level_change from={level} to={req.target} />
+                    <span class="inline-flex items-center gap-1 text-ok">
+                      <.icon name="hero-check-mini" class="size-4" /> Done in your path.
+                    </span>
+                  </p>
+                <% :error -> %>
+                  <p class="mt-0.5 text-sm text-ink-muted">{met_line(req)}</p>
+              <% end %>
+            </li>
+          </ul>
+          <p :if={@met == []} class="px-4 pt-1 pb-3.5 text-sm text-ink-muted sm:px-5">
+            None of this goal's skills are covered by what you know yet.
+          </p>
+        </section>
+
+        <section :if={@skipped != []} id="covered" aria-labelledby="covered-title">
+          <.group_head
+            id="covered-title"
+            title="Covered by what you know"
+            hint="What you know carries over."
+          />
+          <ul class="divide-y divide-line">
+            <li :for={step <- @skipped} id={"known-#{step.key}"} class="px-4 py-3 sm:px-5">
+              <.known_name name={PlanText.skill_name(@names, step.key)} origin={@origins[step.key]} />
+              <.level_change from={step.from} to={step.to} class="mt-1" />
+              <p class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
+                <.why_skipped
+                  reason={PlanText.skipped_reason(step, @names)}
+                  discount={step.discount}
+                  transfer_from={
+                    step.transfer_from && PlanText.skill_name(@names, step.transfer_from)
+                  }
+                />
+              </p>
+              <p :if={step.transfer_note} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
+                {step.transfer_note}
+              </p>
+            </li>
+          </ul>
+        </section>
+
+        <section :if={@removed != []} id="removed" aria-labelledby="removed-title">
+          <.group_head id="removed-title" title="Removed" hint="Add one back any time." />
+          <ul class="divide-y divide-line">
+            <li
+              :for={item <- @removed}
+              id={"removed-#{item.key}"}
+              class="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+            >
+              <div class="min-w-0">
+                <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span class="min-w-0 font-medium text-ink-muted line-through decoration-ink-faint wrap-break-word">
+                    {PlanText.skill_name(@names, item.key)}
+                  </span>
+                  <.origin_tag origin={@origins[item.key]} />
+                </p>
+                <p class="mt-0.5 text-sm text-ink-muted">{removed_line(item, @names)}</p>
+              </div>
+              <.button
+                id={"include-#{item.key}"}
+                size="sm"
+                aria-label={"Add back #{PlanText.skill_name(@names, item.key)}"}
+                phx-click={JS.push("include", value: %{key: item.key})}
+                class="shrink-0"
+              >
+                Add back
+              </.button>
+            </li>
+          </ul>
+        </section>
       </.panel>
     </section>
     """
@@ -756,47 +797,6 @@ defmodule UformWeb.GapsLive do
     """
   end
 
-  attr :removed, :list, required: true
-  attr :names, :map, required: true
-  attr :origins, :map, required: true
-
-  defp removed(assigns) do
-    ~H"""
-    <section id="removed" aria-labelledby="removed-title">
-      <h2 id="removed-title" class="text-lg text-ink">Removed</h2>
-      <p class="mt-0.5 text-sm text-ink-muted">Left out of your path. Add one back any time.</p>
-      <.panel class="mt-3">
-        <ul class="divide-y divide-line">
-          <li
-            :for={item <- @removed}
-            id={"removed-#{item.key}"}
-            class="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
-          >
-            <div class="min-w-0">
-              <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span class="min-w-0 font-medium text-ink-muted line-through decoration-ink-faint wrap-break-word">
-                  {PlanText.skill_name(@names, item.key)}
-                </span>
-                <.origin_tag origin={@origins[item.key]} />
-              </p>
-              <p class="mt-0.5 text-sm text-ink-muted">{removed_line(item, @names)}</p>
-            </div>
-            <.button
-              id={"include-#{item.key}"}
-              size="sm"
-              aria-label={"Add back #{PlanText.skill_name(@names, item.key)}"}
-              phx-click={JS.push("include", value: %{key: item.key})}
-              class="shrink-0"
-            >
-              Add back
-            </.button>
-          </li>
-        </ul>
-      </.panel>
-    </section>
-    """
-  end
-
   attr :confirm, :map, required: true
   attr :names, :map, required: true
 
@@ -811,7 +811,7 @@ defmodule UformWeb.GapsLive do
       </p>
       <%!-- The buttons sit in the content so the sheet focuses "Keep it" first.
            A long name truncates in the button; the title above holds it whole. --%>
-      <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
         <.button id="cancel-remove" phx-click={JS.exec("data-cancel", to: "#confirm-remove")}>
           Keep it
         </.button>

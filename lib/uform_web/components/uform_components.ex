@@ -159,7 +159,10 @@ defmodule UformWeb.UformComponents do
   keys work. Each option shows its level as rising bars plus the word for it.
 
   Pass `field` from a form, or `name` and `value`. `min` hides the lower
-  levels (targets start at 1).
+  levels (targets start at 1). `size` is `md` (the default), `sm`, or
+  `compact`: the word alone on a 32 px chip (44 px on phones), each chip as
+  wide as its word plus an equal share of the row, for a dense row that
+  sets the picker inline.
 
   A `field` with errors (once used) marks the group `aria-invalid`, turns
   every option's edge danger and shows what to fix under the options, tied
@@ -171,7 +174,7 @@ defmodule UformWeb.UformComponents do
   attr :value, :any, default: nil
   attr :label, :string, default: nil
   attr :min, :integer, default: 0
-  attr :size, :string, default: "md", values: ~w(sm md)
+  attr :size, :string, default: "md", values: ~w(sm md compact)
   attr :disabled, :boolean, default: false
   attr :errors, :list, default: nil, doc: "messages to show; taken from `field` when nil"
   attr :rest, :global
@@ -203,24 +206,26 @@ defmodule UformWeb.UformComponents do
       aria-invalid={@indexed_errors != [] && "true"}
       aria-describedby={described_by(@indexed_errors)}
       class={[
-        "group/picker grid gap-1",
-        @min == 0 && "grid-cols-5",
-        @min == 1 && "grid-cols-4"
+        "group/picker",
+        if(@size == "compact", do: "flex gap-0.5 sm:gap-1", else: "grid gap-1"),
+        @size != "compact" && @min == 0 && "grid-cols-5",
+        @size != "compact" && @min == 1 && "grid-cols-4"
       ]}
       {@rest}
     >
       <label
         :for={level <- @min..4}
         class={[
-          "relative flex cursor-pointer flex-col items-center justify-center gap-1 rounded-control border",
+          "relative flex cursor-pointer items-center justify-center rounded-control border",
           @option_classes,
           "hover:bg-sunk hover:text-ink active:translate-y-px",
           "has-checked:border-primary has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-selected",
           "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary",
           "group-aria-invalid/picker:border-danger group-aria-invalid/picker:has-focus-visible:outline-danger",
           "has-disabled:cursor-not-allowed has-disabled:opacity-55 has-disabled:active:translate-none",
-          @size == "md" && "min-h-14 px-1 py-2",
-          @size == "sm" && "min-h-11 px-1 py-1.5"
+          @size == "md" && "min-h-14 flex-col gap-1 px-1 py-2",
+          @size == "sm" && "min-h-11 flex-col gap-1 px-1 py-1.5",
+          @size == "compact" && "h-8 flex-auto px-1 whitespace-nowrap max-sm:h-11 sm:px-2"
         ]}
         title={Format.level_hint(level)}
       >
@@ -232,7 +237,7 @@ defmodule UformWeb.UformComponents do
           disabled={@disabled}
           class="sr-only"
         />
-        <.level_bars level={level} />
+        <.level_bars :if={@size != "compact"} level={level} />
         <span class="text-xs font-medium">{Format.level_name(level)}</span>
       </label>
     </div>
@@ -1344,8 +1349,10 @@ defmodule UformWeb.UformComponents do
   @doc """
   Picks study days (ISO 1 = Monday .. 7 = Sunday) as toggle chips backed by
   checkboxes, posting `name[]` values. A chosen day takes the amber edge,
-  the tint and a check mark. Once used, a field with errors marks every
-  day `aria-invalid` (a danger edge), described by the message under them.
+  the tint and a check mark (from `sm`; on a phone the seven days share
+  one row of equal cells, which leaves no room for it). Once used, a field
+  with errors marks every day `aria-invalid` (a danger edge), described by
+  the message under them.
   """
   attr :id, :string, required: true
   attr :field, Phoenix.HTML.FormField, required: true
@@ -1365,11 +1372,11 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <div id={@id}>
       <input type="hidden" name={@field.name <> "[]"} value="" />
-      <div class="flex flex-wrap gap-1.5">
+      <div class="grid grid-cols-7 gap-1 sm:max-w-md sm:gap-1.5">
         <label
           :for={day <- 1..7}
           class={[
-            "group flex h-10 min-w-14 cursor-pointer items-center justify-center gap-1 rounded-control border px-2 text-sm font-medium max-sm:h-11",
+            "group flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1 rounded-control border px-1 text-sm font-medium max-sm:h-11 sm:px-2",
             @option_classes,
             "hover:bg-sunk hover:text-ink active:translate-y-px",
             "has-checked:border-primary has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-selected",
@@ -1386,7 +1393,7 @@ defmodule UformWeb.UformComponents do
             aria-describedby={@described_by}
             class="sr-only"
           />
-          <.icon name="hero-check-micro" class="hidden size-3.5 group-has-checked:inline-block" />
+          <.icon name="hero-check-micro" class="hidden size-3.5 sm:group-has-checked:inline-block" />
           {Format.weekday(day)}
         </label>
       </div>
@@ -1400,6 +1407,8 @@ defmodule UformWeb.UformComponents do
   @doc """
   A modal sheet: a bottom sheet on phones, a centred dialog on wider
   screens. Focus is trapped inside, Escape and clicking outside close it.
+  It sits above the flash toasts (z 60 to their 50), so a toast never
+  covers a sheet's actions; on phones the actions stack in their DOM order.
 
       <.sheet id="add-skill" show={@adding?} on_cancel={JS.push("close_add")}>
         <:title>Add a skill</:title>
@@ -1420,7 +1429,7 @@ defmodule UformWeb.UformComponents do
       phx-mounted={@show && show_sheet(@id)}
       phx-remove={hide_sheet(@id)}
       data-cancel={JS.exec(@on_cancel, "phx-remove")}
-      class="relative z-50 hidden"
+      class="relative z-[60] hidden"
     >
       <div id={"#{@id}-bg"} class="fixed inset-0 bg-ink/40" aria-hidden="true" />
       <div
@@ -1431,39 +1440,46 @@ defmodule UformWeb.UformComponents do
         tabindex="0"
       >
         <div class="flex min-h-full items-end justify-center sm:items-center sm:p-6">
+          <%!-- The trap's own box never scrolls: a scrolling box can take
+               focus, and focus_wrap focuses its box once shown, which would
+               send the next Tab round to the last control. The inner box
+               scrolls, out of the tab order. --%>
           <.focus_wrap
             id={"#{@id}-container"}
             phx-window-keydown={JS.exec("data-cancel", to: "##{@id}")}
             phx-key="escape"
             phx-click-away={JS.exec("data-cancel", to: "##{@id}")}
-            class={[
-              "relative w-full max-w-lg rounded-t-sheet bg-surface p-5 shadow-float sm:rounded-sheet sm:p-6",
-              "max-h-[92dvh] overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]"
-            ]}
+            class="relative w-full max-w-lg rounded-t-sheet bg-surface shadow-float sm:rounded-sheet"
           >
-            <div class="mb-4 flex items-start justify-between gap-4">
-              <h2 id={"#{@id}-title"} class="pt-1 font-display text-xl text-ink">
-                {render_slot(@title)}
-              </h2>
-              <button
-                type="button"
-                phx-click={JS.exec("data-cancel", to: "##{@id}")}
-                class={[
-                  "press -mt-1 -mr-2 flex size-9 shrink-0 items-center justify-center rounded-control max-sm:size-11",
-                  "text-ink-muted transition-[background-color,color,transform] duration-(--motion-fast)",
-                  "hover:bg-sunk hover:text-ink active:bg-sunk"
-                ]}
-                aria-label={gettext("Close")}
-              >
-                <.icon name="hero-x-mark" class="size-5" />
-              </button>
-            </div>
-            <div id={"#{@id}-content"}>{render_slot(@inner_block)}</div>
             <div
-              :if={@actions != []}
-              class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+              id={"#{@id}-scroll"}
+              tabindex="-1"
+              class={[
+                "max-h-[92dvh] overflow-y-auto rounded-t-sheet p-5 sm:rounded-sheet sm:p-6",
+                "pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+              ]}
             >
-              {render_slot(@actions)}
+              <div class="mb-4 flex items-start justify-between gap-4">
+                <h2 id={"#{@id}-title"} class="pt-1 font-display text-xl text-ink">
+                  {render_slot(@title)}
+                </h2>
+                <button
+                  type="button"
+                  phx-click={JS.exec("data-cancel", to: "##{@id}")}
+                  class={[
+                    "press -mt-1 -mr-2 flex size-9 shrink-0 items-center justify-center rounded-control max-sm:size-11",
+                    "text-ink-muted transition-[background-color,color,transform] duration-(--motion-fast)",
+                    "hover:bg-sunk hover:text-ink active:bg-sunk"
+                  ]}
+                  aria-label={gettext("Close")}
+                >
+                  <.icon name="hero-x-mark" class="size-5" />
+                </button>
+              </div>
+              <div id={"#{@id}-content"}>{render_slot(@inner_block)}</div>
+              <div :if={@actions != []} class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                {render_slot(@actions)}
+              </div>
             </div>
           </.focus_wrap>
         </div>

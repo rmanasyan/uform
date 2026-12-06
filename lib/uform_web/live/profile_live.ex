@@ -38,6 +38,9 @@ defmodule UformWeb.ProfileLive do
     availability: [:weekly_minutes, :session_minutes, :study_days, :pace, :deadline]
   }
   @weekly_minutes [60, 90, 120, 180, 240, 300, 360, 480, 600]
+  # From md a skill row is one line: name, level, years, remove; the list's
+  # column heads share the template, so they line up.
+  @skill_columns "md:grid-cols-[minmax(0,1fr)_18.5rem_4rem_1.5rem] md:gap-x-4"
   @session_minutes [15, 20, 25, 30, 45, 60]
 
   @new_params %{
@@ -372,7 +375,7 @@ defmodule UformWeb.ProfileLive do
 
     case Profiles.save_profile(scope, Map.take(params, fields)) do
       {:ok, _profile} ->
-        socket |> reload_profile() |> on_saved.()
+        socket |> reload_profile() |> on_saved.() |> focus_after_save()
 
       {:error, _changeset} ->
         socket
@@ -385,18 +388,29 @@ defmodule UformWeb.ProfileLive do
     do: socket |> assign(goal_error?: true) |> focus_first_invalid()
 
   # The same template keeps the goal (and any skills added to it) as it is.
-  defp save_goal(%{assigns: %{goal_key: key, saved_goal_key: key}} = socket), do: replan(socket)
+  defp save_goal(%{assigns: %{goal_key: key, saved_goal_key: key}} = socket),
+    do: socket |> replan() |> focus_after_save()
 
   defp save_goal(socket) do
     %{current_scope: scope, goal_key: key} = socket.assigns
 
     case Profiles.set_goal_from_template(scope, key) do
       {:ok, _goal} ->
-        socket |> reload_profile() |> replan()
+        socket |> reload_profile() |> replan() |> focus_after_save()
 
       {:error, _reason} ->
         put_flash(socket, :error, "Couldn't set that goal. Pick one from the list.")
     end
+  end
+
+  # Once saved, the bar and its button are gone: if focus went with them,
+  # the step's head takes it, and the page stays where it was.
+  defp focus_after_save(socket) do
+    push_event(socket, "focus", %{
+      to: "##{socket.assigns.step}-title",
+      if_lost: true,
+      keep_scroll: true
+    })
   end
 
   defp replan(socket) do
@@ -456,7 +470,7 @@ defmodule UformWeb.ProfileLive do
     assigns = assign(assigns, :unsaved?, unsaved?(assigns))
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} active={:profile} width="narrow">
+    <Layouts.app flash={@flash} current_scope={@current_scope} active={:profile}>
       <.header>
         Your profile
         <:subtitle :if={@loaded?}>
@@ -476,7 +490,7 @@ defmodule UformWeb.ProfileLive do
 
       <%= cond do %>
         <% !@loaded? -> %>
-          <.profile_skeleton />
+          <.profile_skeleton step={@step} />
         <% @step == :skills -> %>
           <.skills_step
             mode={@mode}
@@ -558,6 +572,8 @@ defmodule UformWeb.ProfileLive do
   # are its rows, each with its level picker inline. The search and the
   # rows are two forms, so the surface is drawn in two parts.
   defp skills_step(assigns) do
+    assigns = assign(assigns, :skill_columns, @skill_columns)
+
     ~H"""
     <div>
       <h2 id="skills-title" tabindex="-1" class="w-fit rounded-chip text-lg text-ink">
@@ -616,7 +632,24 @@ defmodule UformWeb.ProfileLive do
         class="space-y-8"
       >
         <div class="rounded-b-card border border-t-0 border-line bg-surface">
-          <ul :if={@picked?} id="picked-skills" class="divide-y divide-line border-t border-line">
+          <%!-- From md each row is one line, so the columns get heads. --%>
+          <div
+            :if={@picked?}
+            class={[
+              @skill_columns,
+              "hidden border-t border-line px-4 pt-3 text-sm text-ink-muted sm:px-5 md:grid"
+            ]}
+            aria-hidden="true"
+          >
+            <span>Skill</span>
+            <span>Level</span>
+            <span>Years</span>
+          </div>
+          <ul
+            :if={@picked?}
+            id="picked-skills"
+            class="divide-y divide-line border-t border-line md:border-t-0"
+          >
             <.inputs_for :let={sf} field={@form[:skills]} skip_hidden skip_persistent_id>
               <.skill_row form={sf} name={PlanText.skill_name(@names, sf[:skill_key].value)} />
             </.inputs_for>
@@ -671,31 +704,54 @@ defmodule UformWeb.ProfileLive do
   attr :form, Phoenix.HTML.Form, required: true
   attr :name, :string, required: true
 
-  # A skill as a dense row: its name, the years beside it and the remove
-  # button on one line, the level picker under them.
+  # A skill as a dense row: from md one line (the name, the compact level
+  # picker, the years, the remove button) under the list's column heads; on
+  # smaller screens the picker takes a second line. A years error runs under
+  # the whole row, in words that say what to fix.
   defp skill_row(assigns) do
-    assigns = assign(assigns, :key, assigns.form[:skill_key].value)
+    assigns =
+      assign(assigns,
+        key: assigns.form[:skill_key].value,
+        years_errors: years_errors(assigns.form[:years]),
+        skill_columns: @skill_columns
+      )
 
     ~H"""
-    <li id={"skill-#{@key}"} class="px-4 py-3 sm:px-5">
+    <li
+      id={"skill-#{@key}"}
+      class={[
+        "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-4 py-3 sm:px-5 md:py-2.5",
+        @skill_columns
+      ]}
+    >
       <input type="hidden" name={@form[:skill_key].name} value={@key} />
-      <div class="flex items-center gap-3">
-        <h3 class="min-w-0 flex-1 text-base text-ink">{@name}</h3>
-        <div class="flex shrink-0 items-center gap-2">
-          <label for={"years-#{@key}"} class="text-sm text-ink-muted">Years</label>
-          <div class="w-16 [&>div]:mb-0">
-            <.input
-              field={@form[:years]}
-              value={whole(@form[:years].value)}
-              id={"years-#{@key}"}
-              type="number"
-              aria-label={"Years using #{@name}"}
-              min="0"
-              step="any"
-              inputmode="decimal"
-            />
-          </div>
+      <h3 class="col-start-1 row-start-1 min-w-0 text-base text-ink">{@name}</h3>
+      <div class="col-start-1 col-end-4 row-start-2 mt-2.5 md:col-start-2 md:col-end-3 md:row-start-1 md:mt-0">
+        <.level_picker
+          id={"level-#{@key}"}
+          field={@form[:level]}
+          label={"How well you know #{@name}"}
+          size="compact"
+        />
+      </div>
+      <div class="col-start-2 row-start-1 flex items-center gap-2 md:col-start-3">
+        <label for={"years-#{@key}"} class="text-sm text-ink-muted md:sr-only">Years</label>
+        <%!-- 32 px from md, level with the picker's chips on the one line --%>
+        <div class="w-16 [&>div]:mb-0 md:[&_input]:h-8">
+          <.input
+            field={@form[:years]}
+            value={whole(@form[:years].value)}
+            id={"years-#{@key}"}
+            type="number"
+            aria-label={"Years using #{@name}"}
+            min="0"
+            step="any"
+            inputmode="decimal"
+            inline_errors={false}
+          />
         </div>
+      </div>
+      <div class="col-start-3 row-start-1 flex justify-end md:col-start-4">
         <.remove_button
           id={"remove-skill-#{@key}"}
           label={"Remove #{@name}"}
@@ -703,16 +759,26 @@ defmodule UformWeb.ProfileLive do
           phx-value-key={@key}
         />
       </div>
-      <div class="mt-2.5">
-        <.level_picker
-          id={"level-#{@key}"}
-          field={@form[:level]}
-          label={"How well you know #{@name}"}
-          size="sm"
-        />
+      <div :if={@years_errors != []} class="col-start-1 col-end-4 row-start-3 md:col-end-5">
+        <.error :for={{msg, i} <- Enum.with_index(@years_errors)} id={"years-#{@key}-error-#{i}"}>
+          {msg}
+        </.error>
       </div>
     </li>
     """
+  end
+
+  # The years field's errors once used, in words that say what to fix.
+  defp years_errors(%Phoenix.HTML.FormField{} = field) do
+    if Phoenix.Component.used_input?(field),
+      do: Enum.map(field.errors, &years_error/1),
+      else: []
+  end
+
+  defp years_error({_msg, opts} = error) do
+    if opts[:kind] == :greater_than_or_equal_to,
+      do: "Years can't be negative.",
+      else: translate_error(error)
   end
 
   # The active goal's title when it didn't come from a template (typed or AI).
@@ -888,7 +954,9 @@ defmodule UformWeb.ProfileLive do
   attr :unsaved?, :boolean, default: false
 
   # Edit mode: while the step has unsaved answers, its save button sits in a
-  # bar that sticks to the bottom (above the tab bar on phones).
+  # bar that sticks to the bottom (above the tab bar on phones). Saving from
+  # the bar keeps your place: the button returns to the form's end disabled,
+  # so focus can't follow it there, and the step's head takes focus instead.
   defp step_actions(%{mode: :edit} = assigns) do
     ~H"""
     <div
@@ -904,14 +972,12 @@ defmodule UformWeb.ProfileLive do
         Save
       </.button>
     </div>
-    <div :if={!@unsaved?} class="flex justify-end">
-      <.button
-        type="submit"
-        variant="primary"
-        id={"save-#{@step}"}
-        phx-disable-with="Saving…"
-        class="w-full sm:w-auto"
-      >
+    <%!-- At rest there is nothing to save: the button stays (so the bar's
+         button, the same control, has its place to return to), quiet and
+         disabled, with the reason beside it. --%>
+    <div :if={!@unsaved?} class="flex items-center justify-end gap-3">
+      <p class="text-sm text-ink-muted">No unsaved changes.</p>
+      <.button type="submit" id={"save-#{@step}"} disabled>
         Save
       </.button>
     </div>
@@ -954,30 +1020,59 @@ defmodule UformWeb.ProfileLive do
     """
   end
 
-  # The skills step's shape while the socket connects: the head, the search
-  # heading the surface, and three rows with their level pickers.
+  attr :step, :atom, required: true
+
+  # The step's shape while the socket connects, so nothing jumps when it
+  # arrives: the skills surface, the goal rows, or the week's panel.
   defp profile_skeleton(assigns) do
     ~H"""
     <div id="profile-loading" role="status" aria-label="Loading your profile" aria-busy="true">
       <div class="skeleton h-5 w-36" />
       <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
-      <div class="mt-3 rounded-card border border-line bg-surface">
-        <div class="px-4 py-4 sm:px-5">
-          <div class="skeleton h-3.5 w-20" />
-          <div class="skeleton mt-2.5 h-10 w-full max-sm:h-11" />
-        </div>
-        <div class="divide-y divide-line border-t border-line">
-          <div :for={_ <- 1..3} class="px-4 py-3 sm:px-5">
-            <div class="flex items-center gap-3">
-              <div class="skeleton h-4 w-28" />
-              <div class="skeleton ml-auto h-10 w-24 max-sm:h-11" />
+      <%= case @step do %>
+        <% :skills -> %>
+          <div class="mt-3 rounded-card border border-line bg-surface">
+            <div class="px-4 py-4 sm:px-5">
+              <div class="skeleton h-3.5 w-20" />
+              <div class="skeleton mt-2.5 h-10 w-full max-sm:h-11" />
             </div>
-            <div class="mt-2.5 grid grid-cols-5 gap-1">
-              <div :for={_ <- 1..5} class="skeleton h-11" />
+            <div class="divide-y divide-line border-t border-line">
+              <div :for={_ <- 1..4} class="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+                <div class="skeleton h-4 w-28" />
+                <div class="skeleton order-last h-8 w-full max-sm:h-11 md:order-none md:ml-auto md:w-72" />
+                <div class="skeleton ml-auto h-10 w-24 max-sm:h-11 md:ml-0 md:w-16" />
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        <% :goal -> %>
+          <div class="skeleton mt-8 h-4 w-16" />
+          <div class="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
+            <div :for={_ <- 1..6} class="flex items-center gap-3 px-4 py-3.5 sm:px-5">
+              <div class="skeleton size-4 shrink-0 rounded-full" />
+              <div class="skeleton h-4 w-56 max-w-full" />
+              <div class="skeleton ml-auto h-3.5 w-14" />
+            </div>
+          </div>
+        <% :availability -> %>
+          <div class="mt-3 rounded-card border border-line bg-surface px-4 py-4 sm:px-5">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div :for={_ <- 1..2}>
+                <div class="skeleton h-3.5 w-24" />
+                <div class="skeleton mt-2 h-10 w-full max-sm:h-11" />
+              </div>
+            </div>
+            <div class="skeleton mt-5 h-3.5 w-20" />
+            <div class="mt-3 grid grid-cols-7 gap-1 sm:max-w-md sm:gap-1.5">
+              <div :for={_ <- 1..7} class="skeleton h-10 max-sm:h-11" />
+            </div>
+            <div class="mt-5 grid gap-4 sm:grid-cols-2">
+              <div :for={_ <- 1..2}>
+                <div class="skeleton h-3.5 w-24" />
+                <div class="skeleton mt-2 h-10 w-full max-sm:h-11" />
+              </div>
+            </div>
+          </div>
+      <% end %>
     </div>
     """
   end
