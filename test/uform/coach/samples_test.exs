@@ -9,6 +9,7 @@ defmodule Uform.Coach.SamplesTest do
   @limits %{
     interpret_goal: 2048,
     transfer_notes: 3000,
+    step_syllabus: 2048,
     explain_replan: 1024,
     readiness_questions: 2048,
     readiness_grade: 2048
@@ -34,6 +35,12 @@ defmodule Uform.Coach.SamplesTest do
     request = Enum.find(Samples.all(), &(&1.kind == :transfer_notes))
     assert request.prompt =~ "Phoenix LiveView"
     assert request.prompt =~ "reactjs"
+  end
+
+  test "the step_syllabus sample is Alex's liveview step with its session count" do
+    request = Enum.find(Samples.all(), &(&1.kind == :step_syllabus))
+    assert request.prompt =~ "Phoenix LiveView"
+    assert request.prompt =~ ~r/Sessions: \d+ of 20 minutes/
   end
 
   # `mix uform.llm.record` writes a file only when the answer parses. Every

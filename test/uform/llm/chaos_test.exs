@@ -3,7 +3,7 @@ defmodule Uform.LLM.ChaosTest do
 
   import Mox
 
-  alias Uform.Coach.{GoalInterpretation, TransferNotes}
+  alias Uform.Coach.{GoalInterpretation, StepSyllabus, TransferNotes}
   alias Uform.LLM.{Chaos, Error, Fake, Mock, Request}
   alias Uform.Skills.{Catalog, Graph}
 
@@ -112,6 +112,16 @@ defmodule Uform.LLM.ChaosTest do
     assert {:ok, response} = Chaos.complete(request(:transfer_notes, id))
     assert Enum.all?(response.json["carries_over"], &(&1["from"] == "cobol-on-mars"))
     assert {:error, _} = TransferNotes.parse(response.json, ["reactjs", "javascript"])
+  end
+
+  test ":off_graph swaps step_syllabus carry keys" do
+    id = user_id()
+    Chaos.put_fault(id, :off_graph)
+    assert {:ok, response} = Chaos.complete(request(:step_syllabus, id))
+    carries = Enum.map(response.json["topics"], & &1["carry"])
+    assert Enum.any?(carries, &(&1["from"] == "cobol-on-mars"))
+    assert Enum.all?(carries, &(&1["from"] in ["cobol-on-mars", "none"]))
+    assert {:error, _} = StepSyllabus.parse(response.json, ["reactjs", "javascript"])
   end
 
   test ":off_graph on other kinds behaves as malformed JSON" do

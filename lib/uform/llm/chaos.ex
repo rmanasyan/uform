@@ -105,7 +105,7 @@ defmodule Uform.LLM.Chaos do
 
   # The kind's fixture with its skill keys swapped for one the catalog lacks.
   defp off_graph(%Request{kind: kind} = request)
-       when kind in [:interpret_goal, :transfer_notes] do
+       when kind in [:interpret_goal, :transfer_notes, :step_syllabus] do
     with {:ok, %Response{json: json} = response} <- Fake.complete(request) do
       {:ok,
        %{
@@ -124,6 +124,18 @@ defmodule Uform.LLM.Chaos do
 
   defp swap_keys(:interpret_goal, json),
     do: Map.update(json, "skills", [], &Enum.map(&1, fn s -> Map.put(s, "key", @off_graph) end))
+
+  defp swap_keys(:step_syllabus, json),
+    do:
+      Map.update(json, "topics", [], fn topics ->
+        Enum.map(topics, fn
+          %{"carry" => %{"from" => from} = carry} = topic when from != "none" ->
+            %{topic | "carry" => %{carry | "from" => @off_graph}}
+
+          topic ->
+            topic
+        end)
+      end)
 
   defp swap_keys(:transfer_notes, json),
     do:

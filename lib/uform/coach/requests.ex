@@ -10,6 +10,7 @@ defmodule Uform.Coach.Requests do
     Readiness,
     ReadinessGrade,
     ReplanExplanation,
+    StepSyllabus,
     TransferNotes
   }
 
@@ -54,6 +55,32 @@ defmodule Uform.Coach.Requests do
       max_tokens: 3000,
       effort: :low,
       parse: &TransferNotes.parse(&1, known)
+    }
+  end
+
+  @doc """
+  The request that writes the topic list for one path step (2048 tokens, low
+  effort). `context` carries the goal title, `total_sessions`,
+  `session_minutes` and `already_said`, the carry-over lines earlier steps used.
+  """
+  @spec step_syllabus(PathStep.t(), %{String.t() => String.t()}, %{String.t() => 1..4}, %{
+          goal_title: String.t(),
+          total_sessions: pos_integer(),
+          session_minutes: pos_integer(),
+          already_said: [String.t()]
+        }) :: Request.t()
+  def step_syllabus(%PathStep{} = step, names, levels, context) do
+    %{system: system, prompt: prompt} = Prompts.step_syllabus(step, names, levels, context)
+    known = levels |> Map.keys() |> Enum.sort()
+
+    %Request{
+      kind: :step_syllabus,
+      system: system,
+      prompt: prompt,
+      schema: StepSyllabus.json_schema(known),
+      max_tokens: 2048,
+      effort: :low,
+      parse: &StepSyllabus.parse(&1, known)
     }
   end
 

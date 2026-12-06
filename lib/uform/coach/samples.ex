@@ -12,7 +12,7 @@ defmodule Uform.Coach.Samples do
   alias Uform.Demo.Personas
   alias Uform.LLM.Request
   alias Uform.Paths.PathStep
-  alias Uform.Planning.Step
+  alias Uform.Planning.{Step, Syllabus}
   alias Uform.Skills.{Catalog, Graph}
 
   @goal_text "I'm a React developer moving to backend work in Elixir and Phoenix, building realtime APIs."
@@ -66,9 +66,17 @@ defmodule Uform.Coach.Samples do
     levels = alex.levels |> Enum.filter(fn {_key, level} -> level > 0 end) |> Map.new()
     context = %{goal_title: template.title, session_minutes: alex.availability.session_minutes}
 
+    syllabus_context = %{
+      goal_title: template.title,
+      total_sessions: Syllabus.total_sessions(step.minutes, alex.availability.session_minutes),
+      session_minutes: alex.availability.session_minutes,
+      already_said: []
+    }
+
     [
       Requests.interpret_goal(@goal_text, graph),
       Requests.transfer_notes(path_step(step), names, levels, context),
+      Requests.step_syllabus(path_step(step), names, levels, syllabus_context),
       Requests.explain_replan(@replan_diff, names, %{goal_title: template.title, version: 2}),
       Requests.readiness_questions(path_step(step), names, levels),
       Requests.readiness_grade(path_step(step), @readiness, @answers)
