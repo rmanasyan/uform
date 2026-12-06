@@ -4,6 +4,7 @@ defmodule UformWeb.UformComponentsTest do
   import Phoenix.Component
   import Phoenix.LiveViewTest
 
+  alias Uform.Coach.{Result, TopicCards}
   alias UformWeb.UformComponents
 
   defp html(component, assigns),
@@ -386,5 +387,204 @@ defmodule UformWeb.UformComponentsTest do
       assert doc |> LazyHTML.query("code") |> Enum.count() == 0
       assert LazyHTML.text(doc) =~ "Nothing special."
     end
+  end
+
+  # Every variant draws the same parts under the same ids, so the tests run
+  # once per variant: Task 8 keeps one of them.
+  for variant <- ~w(a b c) do
+    describe "session_card/1, variant #{variant}" do
+      @describetag variant: variant
+
+      test "shows topic, session, idea and task", %{variant: variant} do
+        doc = card_html(variant: variant)
+
+        assert text(doc, "#c-topic") =~ "Topic 3 of 12 · Pattern matching"
+        assert text(doc, "#c-session") =~ "Session 2 of 7 · practise"
+        assert text(doc, "#c-idea") =~ "The idea"
+        assert text(doc, "#c-idea") =~ "A case tries each pattern in order"
+        assert text(doc, "#c-task") =~ "Your task"
+        assert text(doc, "#c-task") =~ "Write a function that takes {:ok, value}"
+        assert text(doc, "#c-question") =~ "What happens when no clause of a case matches?"
+
+        [link] = doc |> LazyHTML.query("#c-doc") |> Enum.to_list()
+
+        assert LazyHTML.attribute(link, "href") == [
+                 "https://hexdocs.pm/elixir/pattern-matching.html"
+               ]
+
+        assert LazyHTML.attribute(link, "rel") == ["noopener noreferrer"]
+
+        choices = doc |> LazyHTML.query("#c-check button") |> Enum.to_list()
+        assert length(choices) == 4
+
+        for {choice, n} <- Enum.with_index(choices) do
+          assert LazyHTML.attribute(choice, "id") == ["c-choice-#{n}"]
+          assert LazyHTML.attribute(choice, "type") == ["button"]
+          assert LazyHTML.attribute(choice, "phx-click") == ["pick_choice"]
+          assert LazyHTML.attribute(choice, "phx-value-step") == ["step-1"]
+          assert LazyHTML.attribute(choice, "phx-value-topic") == ["2"]
+          assert LazyHTML.attribute(choice, "phx-value-card") == ["1"]
+          assert LazyHTML.attribute(choice, "phx-value-index") == ["#{n}"]
+        end
+
+        # the result region is there before a pick, empty, so the pick is announced
+        assert LazyHTML.attribute(LazyHTML.query(doc, "#c-result"), "role") == ["status"]
+        assert text(doc, "#c-result") == ""
+        assert count(doc, "#c [data-state]") == 0
+      end
+
+      test "a picked right answer marks it and says Right.", %{variant: variant} do
+        doc = card_html(variant: variant, picked: 1)
+
+        assert count(doc, "#c-choice-1[data-state=right]") == 1
+        assert count(doc, "[data-state=wrong], [data-state=missed]") == 0
+        assert text(doc, "#c-choice-1") =~ "your pick, right"
+
+        result = text(doc, "#c-result[role=status]")
+        assert result =~ "Right."
+        assert result =~ "A case must match"
+        refute result =~ "Not quite."
+      end
+
+      test "a picked wrong answer marks both and says Not quite.", %{variant: variant} do
+        doc = card_html(variant: variant, picked: 0)
+
+        assert count(doc, "#c-choice-0[data-state=wrong]") == 1
+        assert count(doc, "#c-choice-1[data-state=missed]") == 1
+        assert count(doc, "[data-state=right]") == 0
+        assert text(doc, "#c-choice-0") =~ "your pick, not right"
+        assert text(doc, "#c-choice-1") =~ "the right answer"
+
+        result = text(doc, "#c-result[role=status]")
+        assert result =~ "Not quite."
+        assert result =~ "A case must match"
+      end
+
+      test "buttons are disabled once picked", %{variant: variant} do
+        assert count(card_html(variant: variant), "#c-check button[disabled]") == 0
+        assert count(card_html(variant: variant, picked: 2), "#c-check button[disabled]") == 4
+      end
+
+      test "a fallback card shows the write-it-down line and the Standard session badge",
+           %{variant: variant} do
+        doc =
+          card_html(
+            variant: variant,
+            card: fallback_card(),
+            result: %Result{status: :fallback, reason: :overloaded}
+          )
+
+        assert text(doc, "#c-reflect") =~ "Before you log it, write down one thing you learned."
+        assert count(doc, "#c-check") == 0
+        assert count(doc, "button[phx-click=pick_choice]") == 0
+        assert count(doc, "#c-doc") == 0
+
+        [badge] = doc |> LazyHTML.query("#c-badge") |> Enum.to_list()
+        assert LazyHTML.attribute(badge, "data-status") == ["fallback"]
+        assert LazyHTML.text(badge) =~ "Standard session"
+        assert LazyHTML.text(badge) =~ "AI is overloaded"
+      end
+
+      test "loading shows the skeleton", %{variant: variant} do
+        doc = card_html(variant: variant, state: :loading, card: nil, slot: nil, result: nil)
+
+        assert count(doc, "#c-skeleton[aria-hidden=true]") == 1
+        assert LazyHTML.attribute(LazyHTML.query(doc, "section#c"), "aria-busy") == ["true"]
+        assert text(doc, "#c-badge[role=status]") =~ "Writing this session"
+        assert count(doc, "#c-idea, #c-task, #c-check, #c-topic") == 0
+      end
+
+      test "while the cards load, a known topic keeps its lines", %{variant: variant} do
+        doc = card_html(variant: variant, state: :loading, card: nil, result: nil)
+
+        assert count(doc, "#c-skeleton") == 1
+        assert text(doc, "#c-topic") =~ "Topic 3 of 12 · Pattern matching"
+        assert text(doc, "#c-session") =~ "Session 2 of 7 · practise"
+      end
+
+      test "a doc link shows only when it passes the allow-list", %{variant: variant} do
+        card = %{sample_card() | doc_url: "https://example.com/elixir"}
+        assert count(card_html(variant: variant, card: card), "#c-doc") == 0
+      end
+
+      test "the topic's tally shows once it has answers", %{variant: variant} do
+        assert count(card_html(variant: variant), "#c-tally") == 0
+
+        doc = card_html(variant: variant, tally: %{right: 1, answered: 2})
+        assert text(doc, "#c-tally") =~ "1 of 2 right"
+      end
+    end
+  end
+
+  describe "session_card/1 kinds and badges" do
+    test "each kind has the learner's word for it" do
+      for {kind, word} <- [try: "try it", practise: "practise", use: "use it"] do
+        doc = card_html(slot: %{sample_slot() | kind: kind})
+        assert text(doc, "#c-session") =~ "· #{word}"
+      end
+    end
+
+    test "a stored card's badge never calls it an answer" do
+      doc = card_html(result: %Result{status: :cached})
+
+      assert text(doc, "#c-badge") =~ "Saved card"
+      refute text(doc, "#c-badge") =~ "answer"
+    end
+  end
+
+  defp card_html(overrides) do
+    assigns =
+      Map.merge(
+        %{
+          id: "c",
+          step_id: "step-1",
+          result: %Result{status: :ai},
+          slot: sample_slot(),
+          topic_title: "Pattern matching",
+          topic_count: 12,
+          card: sample_card()
+        },
+        Map.new(overrides)
+      )
+
+    html(&UformComponents.session_card/1, assigns)
+  end
+
+  defp text(doc, selector), do: doc |> LazyHTML.query(selector) |> LazyHTML.text() |> squish()
+  defp count(doc, selector), do: doc |> LazyHTML.query(selector) |> Enum.count()
+  defp squish(text), do: text |> String.replace(~r/\s+/u, " ") |> String.trim()
+
+  defp sample_slot,
+    do: %{topic: 2, card: 1, batch: 0, in_batch: 1, kind: :practise, topic_sessions: 7, total: 84}
+
+  defp sample_card do
+    %TopicCards.Card{
+      kind: :practise,
+      idea: "A `case` tries each pattern in order and runs the first one that matches.",
+      task:
+        "Write a function that takes `{:ok, value}` or `{:error, reason}` and returns a sentence.",
+      doc_url: "https://hexdocs.pm/elixir/pattern-matching.html",
+      check: %TopicCards.Card.Check{
+        question: "What happens when no clause of a `case` matches?",
+        choices: [
+          "It returns `nil`",
+          "It raises a `CaseClauseError`",
+          "It runs the last clause",
+          "It returns the input"
+        ],
+        answer: 1,
+        why: "A `case` must match: with no matching clause it raises."
+      }
+    }
+  end
+
+  defp fallback_card do
+    %TopicCards.Card{
+      kind: :practise,
+      idea: "Read and write patterns that pull values out of tuples and maps.",
+      task: "Spend this session on Pattern matching, using a trusted guide for Elixir.",
+      doc_url: "",
+      check: nil
+    }
   end
 end

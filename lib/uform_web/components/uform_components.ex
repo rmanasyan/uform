@@ -1560,6 +1560,686 @@ defmodule UformWeb.UformComponents do
   defp from_name("experience", _names), do: gettext("your experience")
   defp from_name(key, names), do: Map.get(names, key, key)
 
+  ## Session cards
+
+  @doc """
+  One session's card: where the session sits in its topic ("Topic 3 of 12 ·
+  Pattern matching", "Session 2 of 7 · practise"), the idea, a hands-on task
+  with a docs link when `Uform.Coach.DocLinks.allowed?/1` passes it, and a
+  quick check that answers at once.
+
+  `slot` is `Uform.Planning.Syllabus.locate/2`'s slot, `topic_title` and
+  `topic_count` name the topic and count the step's topics, and `card` is a
+  `Uform.Coach.TopicCards` card. `result` is the `Uform.Coach.Result` the card
+  came from, for the badge: a fallback reads "Standard session" with its
+  reason, a stored card "Saved card" (never "answer", beside a quiz). `tally`
+  is the topic's answers so far ("1 of 2 right"), shown once there is one.
+
+  Each choice is a `<button>` (`<id>-choice-<index>`) that sends `pick_choice`
+  with the step, topic, card and index as `phx-value-*`. Once `picked` holds
+  an index the check is a record, not a control: every button is `disabled`
+  (so a second pick can't be sent) and keeps its words legible, the pick is
+  marked `data-state="right"` or `"wrong"`, the right answer `"missed"` when
+  the pick wasn't it, and each says so to screen readers. `<id>-result` is a
+  status region from the first render, so "Right." or "Not quite." and the
+  reason are announced when they fill it. The marks and the line arrive as
+  transitions, so they move when a pick lands, never when a page opens on an
+  answered card, and reduced motion zeroes them. A card without a check (the
+  standard session) asks the learner to write one thing down instead.
+
+  `state={:loading}` (or no `card` yet) draws a skeleton in the card's shape
+  under a loading badge that names what it waits on (`loading_label`), and
+  keeps the topic's lines when `slot` is known. All text is the model's, so it
+  is escaped and code spans are set by `coach_text/1`. `class` is the zone's
+  spacing. `variant` picks one of three looks for review in the style guide:
+  `"a"` compact on the coach's tint, `"b"` the idea and task side by side with
+  the check as chips, `"c"` a numbered ribbon of the topic's sessions with
+  stacked full-width choices.
+  """
+  attr :id, :string, required: true
+  attr :step_id, :string, required: true
+  attr :state, :atom, default: :ready, values: [:loading, :ready]
+  attr :result, :any, default: nil, doc: "the `Result` the card came from, for its badge"
+  attr :slot, :map, default: nil, doc: "`Syllabus.locate/2`'s slot"
+  attr :topic_title, :string, default: nil
+  attr :topic_count, :integer, default: nil
+  attr :card, :any, default: nil, doc: "a `TopicCards` card"
+  attr :picked, :integer, default: nil, doc: "the learner's pick: an index into the choices"
+  attr :tally, :map, default: %{right: 0, answered: 0}, doc: "the topic's answers so far"
+  attr :loading_label, :string, default: "Writing this session"
+  attr :variant, :string, default: "a", values: ~w(a b c)
+  attr :class, :any, default: nil
+
+  def session_card(assigns) do
+    assigns = assign(assigns, session_view(assigns))
+
+    case assigns.variant do
+      "b" -> session_card_b(assigns)
+      "c" -> session_card_c(assigns)
+      _ -> session_card_a(assigns)
+    end
+  end
+
+  # "a": a compact block on the coach's tint, like the coach notes beside it;
+  # the choices sit in two columns from sm.
+  defp session_card_a(assigns) do
+    ~H"""
+    <section
+      id={@id}
+      data-step-id={@step_id}
+      data-variant="a"
+      aria-labelledby={@topic_line && "#{@id}-topic"}
+      aria-label={!@topic_line && gettext("This session")}
+      aria-busy={to_string(@loading?)}
+      class={["bg-ai-soft text-ai-soft-ink", @class]}
+    >
+      <div class="flex min-h-8 items-center max-sm:min-h-11">
+        <.session_badge id={"#{@id}-badge"} badge={@badge} />
+      </div>
+      <.session_lines
+        id={@id}
+        topic_line={@topic_line}
+        session_line={@session_line}
+        tint
+        class="mt-2"
+        title_class="text-base font-medium"
+        session_class="text-sm"
+      />
+      <%= if @loading? do %>
+        <.session_skeleton id={"#{@id}-skeleton"} variant="a" />
+      <% else %>
+        <div class="mt-3 max-w-[60ch] space-y-3 text-sm">
+          <div id={"#{@id}-idea"}>
+            <h4 class="font-medium">{gettext("The idea")}</h4>
+            <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@card.idea)} /></p>
+          </div>
+          <div id={"#{@id}-task"}>
+            <h4 class="font-medium">{gettext("Your task")}</h4>
+            <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@card.task)} /></p>
+            <.session_doc :if={@doc} id={"#{@id}-doc"} doc={@doc} tint />
+          </div>
+        </div>
+        <div :if={@check} id={"#{@id}-check"} class="mt-4 text-sm">
+          <.check_head id={@id} tally={@tally} />
+          <p id={"#{@id}-question"} class="mt-1 max-w-[60ch] text-pretty">
+            <.coach_text text={@check.question} />
+          </p>
+          <div
+            role="group"
+            aria-labelledby={"#{@id}-question"}
+            class="mt-2.5 grid gap-2 sm:grid-cols-2"
+          >
+            <.session_choice
+              :for={choice <- @choices}
+              id={"#{@id}-choice-#{choice.n}"}
+              choice={choice}
+              step_id={@step_id}
+              slot={@slot}
+              variant="a"
+            />
+          </div>
+          <.check_result id={"#{@id}-result"} check={@check} picked={@picked} right?={@right?} tint />
+        </div>
+        <.session_reflect :if={!@check} id={"#{@id}-reflect"} class="mt-4" />
+      <% end %>
+    </section>
+    """
+  end
+
+  # "b": on the surface, the idea and the task side by side between
+  # hairlines (stacked on phones), the check under them as a row of chips.
+  defp session_card_b(assigns) do
+    ~H"""
+    <section
+      id={@id}
+      data-step-id={@step_id}
+      data-variant="b"
+      aria-labelledby={@topic_line && "#{@id}-topic"}
+      aria-label={!@topic_line && gettext("This session")}
+      aria-busy={to_string(@loading?)}
+      class={["bg-surface text-ink", @class]}
+    >
+      <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <.session_lines
+          id={@id}
+          topic_line={@topic_line}
+          session_line={@session_line}
+          class="min-w-0"
+          title_class="text-base font-medium text-ink"
+          session_class="mt-0.5 text-sm text-ink-muted"
+        />
+        <.session_badge id={"#{@id}-badge"} badge={@badge} class="sm:mt-0.5" />
+      </div>
+      <%= if @loading? do %>
+        <.session_skeleton id={"#{@id}-skeleton"} variant="b" />
+      <% else %>
+        <div class="mt-4 grid border-y border-line text-sm sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div id={"#{@id}-idea"} class="py-3 sm:pr-5">
+            <h4 class="font-medium text-ink">{gettext("The idea")}</h4>
+            <p class="mt-1 text-ink-muted text-pretty">
+              <.coach_text text={CoachText.sentence(@card.idea)} />
+            </p>
+          </div>
+          <div id={"#{@id}-task"} class="border-t border-line py-3 sm:border-t-0 sm:border-l sm:pl-5">
+            <h4 class="font-medium text-ink">{gettext("Your task")}</h4>
+            <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@card.task)} /></p>
+            <.session_doc :if={@doc} id={"#{@id}-doc"} doc={@doc} />
+          </div>
+        </div>
+        <div :if={@check} id={"#{@id}-check"} class="mt-4 text-sm">
+          <.check_head id={@id} tally={@tally} tally_class="text-ink-muted" />
+          <p id={"#{@id}-question"} class="mt-1 max-w-[60ch] text-pretty">
+            <.coach_text text={@check.question} />
+          </p>
+          <div role="group" aria-labelledby={"#{@id}-question"} class="mt-2.5 flex flex-wrap gap-2">
+            <.session_choice
+              :for={choice <- @choices}
+              id={"#{@id}-choice-#{choice.n}"}
+              choice={choice}
+              step_id={@step_id}
+              slot={@slot}
+              variant="b"
+            />
+          </div>
+          <.check_result id={"#{@id}-result"} check={@check} picked={@picked} right?={@right?} />
+        </div>
+        <.session_reflect :if={!@check} id={"#{@id}-reflect"} class="mt-4 text-ink-muted" />
+      <% end %>
+    </section>
+    """
+  end
+
+  # "c": on the surface, a numbered ribbon of the topic's sessions over the
+  # topic, the check under a hairline as stacked full-width choices, each
+  # lettered so it can be named.
+  defp session_card_c(assigns) do
+    ~H"""
+    <section
+      id={@id}
+      data-step-id={@step_id}
+      data-variant="c"
+      aria-labelledby={@topic_line && "#{@id}-topic"}
+      aria-label={!@topic_line && gettext("This session")}
+      aria-busy={to_string(@loading?)}
+      class={["bg-surface text-ink", @class]}
+    >
+      <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11">
+        <p :if={@session_line} id={"#{@id}-session"} class="text-sm text-ink-muted">
+          {@session_line}
+        </p>
+        <div :if={!@session_line} class="skeleton h-4 w-40" aria-hidden="true" />
+        <.session_badge id={"#{@id}-badge"} badge={@badge} />
+      </div>
+      <.session_ribbon :if={@slot} slot={@slot} class="mt-2" />
+      <div :if={!@slot} class="skeleton mt-2 h-6 w-full" aria-hidden="true" />
+      <h3
+        :if={@topic_line}
+        id={"#{@id}-topic"}
+        class="mt-4 text-base font-medium text-ink text-pretty"
+      >
+        {@topic_line}
+      </h3>
+      <div :if={!@topic_line} class="skeleton mt-4 h-5 w-64 max-w-full" aria-hidden="true" />
+      <%= if @loading? do %>
+        <.session_skeleton id={"#{@id}-skeleton"} variant="c" />
+      <% else %>
+        <div class="mt-2 max-w-[60ch] space-y-3 text-sm">
+          <div id={"#{@id}-idea"}>
+            <h4 class="font-medium text-ink">{gettext("The idea")}</h4>
+            <p class="mt-1 text-ink-muted text-pretty">
+              <.coach_text text={CoachText.sentence(@card.idea)} />
+            </p>
+          </div>
+          <div id={"#{@id}-task"}>
+            <h4 class="font-medium text-ink">{gettext("Your task")}</h4>
+            <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@card.task)} /></p>
+            <.session_doc :if={@doc} id={"#{@id}-doc"} doc={@doc} />
+          </div>
+        </div>
+        <div :if={@check} id={"#{@id}-check"} class="mt-5 border-t border-line pt-4 text-sm">
+          <.check_head id={@id} tally={@tally} tally_class="text-ink-muted" />
+          <p id={"#{@id}-question"} class="mt-1 max-w-[60ch] text-pretty">
+            <.coach_text text={@check.question} />
+          </p>
+          <div role="group" aria-labelledby={"#{@id}-question"} class="mt-3 grid gap-2">
+            <.session_choice
+              :for={choice <- @choices}
+              id={"#{@id}-choice-#{choice.n}"}
+              choice={choice}
+              step_id={@step_id}
+              slot={@slot}
+              variant="c"
+            />
+          </div>
+          <.check_result id={"#{@id}-result"} check={@check} picked={@picked} right?={@right?} />
+        </div>
+        <.session_reflect
+          :if={!@check}
+          id={"#{@id}-reflect"}
+          class="mt-5 border-t border-line pt-4 text-ink-muted"
+        />
+      <% end %>
+    </section>
+    """
+  end
+
+  # What every variant shows, worked out once: the badge, the two position
+  # lines, the docs link, the choices with their states and the tally.
+  defp session_view(assigns) do
+    %{card: card, slot: slot} = assigns
+    loading? = assigns.state == :loading or is_nil(card)
+    check = if loading?, do: nil, else: card.check
+    picked = valid_pick(check, assigns.picked)
+
+    [
+      loading?: loading?,
+      check: check,
+      picked: picked,
+      right?: picked != nil and picked == check.answer,
+      choices: session_choices(check, picked),
+      badge: session_badge_view(assigns.result, loading?, assigns.loading_label),
+      topic_line: slot && topic_line(slot, assigns.topic_title, assigns.topic_count),
+      session_line: slot && session_line(slot),
+      doc: if(loading?, do: nil, else: doc_view(card.doc_url)),
+      tally: tally_text(assigns.tally)
+    ]
+  end
+
+  # A pick that points at no choice (or a card with no check) counts as none.
+  defp valid_pick(%{choices: choices}, picked)
+       when is_integer(picked) and picked >= 0 and picked < length(choices),
+       do: picked
+
+  defp valid_pick(_check, _picked), do: nil
+
+  defp session_choices(nil, _picked), do: []
+
+  defp session_choices(check, picked) do
+    for {text, n} <- Enum.with_index(check.choices) do
+      %{n: n, text: text, state: choice_state(n, picked, check.answer)}
+    end
+  end
+
+  # nil before a pick; then :right (picked, right), :wrong (picked, not
+  # right), :missed (the right answer, not picked) or :rest.
+  defp choice_state(_n, nil, _answer), do: nil
+  defp choice_state(n, n, n), do: :right
+  defp choice_state(n, n, _answer), do: :wrong
+  defp choice_state(n, _picked, n), do: :missed
+  defp choice_state(_n, _picked, _answer), do: :rest
+
+  defp session_badge_view(_result, true, label),
+    do: %{status: :loading, label: label, reason: nil}
+
+  defp session_badge_view(%Result{status: status, reason: reason}, false, _label),
+    do: %{status: status, label: badge_label(status), reason: reason && CoachText.reason(reason)}
+
+  defp session_badge_view(_result, false, _label), do: nil
+
+  defp badge_label(:fallback), do: gettext("Standard session")
+  defp badge_label(:cached), do: gettext("Saved card")
+  defp badge_label(_ai), do: nil
+
+  defp topic_line(%{topic: topic}, title, count) do
+    position =
+      if is_integer(count),
+        do: gettext("Topic %{n} of %{count}", n: topic + 1, count: count),
+        else: gettext("Topic %{n}", n: topic + 1)
+
+    if title in [nil, ""], do: position, else: "#{position} · #{title}"
+  end
+
+  defp session_line(%{card: card, topic_sessions: sessions, kind: kind}) do
+    gettext("Session %{n} of %{count}", n: card + 1, count: sessions) <> " · " <> kind_word(kind)
+  end
+
+  defp kind_word(:try), do: gettext("try it")
+  defp kind_word(:use), do: gettext("use it")
+  defp kind_word(_practise), do: gettext("practise")
+
+  defp doc_view(url) do
+    if DocLinks.allowed?(url) do
+      url = String.trim(url)
+      %{url: url, host: URI.parse(url).host}
+    end
+  end
+
+  defp tally_text(%{right: right, answered: answered}) when is_integer(answered) and answered > 0,
+    do: gettext("%{right} of %{answered} right", right: right, answered: answered)
+
+  defp tally_text(_tally), do: nil
+
+  attr :id, :string, required: true
+  attr :badge, :map, default: nil
+  attr :class, :any, default: nil
+
+  defp session_badge(assigns) do
+    ~H"""
+    <div :if={@badge} class={@class}>
+      <.ai_badge id={@id} status={@badge.status} label={@badge.label} reason={@badge.reason} />
+    </div>
+    """
+  end
+
+  # The topic line (the card's head) over the session line, or their
+  # placeholders while the topic list itself is still on its way.
+  attr :id, :string, required: true
+  attr :topic_line, :string, default: nil
+  attr :session_line, :string, default: nil
+  attr :tint, :boolean, default: false
+  attr :class, :any, default: nil
+  attr :title_class, :any, default: nil
+  attr :session_class, :any, default: nil
+
+  defp session_lines(assigns) do
+    ~H"""
+    <div :if={@topic_line} class={@class}>
+      <h3 id={"#{@id}-topic"} class={["text-pretty", @title_class]}>{@topic_line}</h3>
+      <p id={"#{@id}-session"} class={@session_class}>{@session_line}</p>
+    </div>
+    <div :if={!@topic_line} class={["space-y-2", @class]} aria-hidden="true">
+      <div class={["skeleton h-5 w-56 max-w-full", @tint && "skeleton-on-tint"]} />
+      <div class={["skeleton h-4 w-32", @tint && "skeleton-on-tint"]} />
+    </div>
+    """
+  end
+
+  # The topic's sessions in order, the current one in bright amber and those
+  # before it in the soft amber of time studied. Up to 12 sessions it is a
+  # strip of numbered cells, each at most 2.5rem wide, so a short topic stays
+  # a compact strip from the left edge; a longer topic is a thin bar per
+  # session across the width. The session line says the same in words, so
+  # the ribbon is hidden from screen readers.
+  attr :slot, :map, required: true
+  attr :class, :any, default: nil
+
+  defp session_ribbon(assigns) do
+    assigns = assign(assigns, :numbered?, assigns.slot.topic_sessions <= 12)
+
+    ~H"""
+    <ol
+      class={["flex", if(@numbered?, do: "gap-1", else: "gap-0.5"), @class]}
+      aria-hidden="true"
+      data-ribbon={if(@numbered?, do: "numbered", else: "bars")}
+    >
+      <li
+        :for={{n, at} <- ribbon_cells(@slot)}
+        class={[
+          "min-w-0 flex-1 rounded-chip",
+          @numbered? &&
+            "flex h-6 max-w-10 items-center justify-center border text-xs font-medium tabular-nums",
+          @numbered? && at == :done && "border-transparent bg-sun-soft text-sun-soft-ink",
+          @numbered? && at == :current && "border-primary bg-sun text-sun-ink",
+          @numbered? && at == :next && "border-line text-ink-faint",
+          !@numbered? && "h-1.5",
+          !@numbered? && at == :done && "bg-sun",
+          !@numbered? && at == :current && "bg-primary",
+          !@numbered? && at == :next && "bg-line"
+        ]}
+      >
+        {if(@numbered?, do: n)}
+      </li>
+    </ol>
+    """
+  end
+
+  defp ribbon_cells(%{card: card, topic_sessions: sessions}) do
+    for i <- 0..(sessions - 1)//1 do
+      at =
+        cond do
+          i < card -> :done
+          i == card -> :current
+          true -> :next
+        end
+
+      {i + 1, at}
+    end
+  end
+
+  attr :id, :string, required: true
+  attr :doc, :map, required: true
+  attr :tint, :boolean, default: false
+
+  defp session_doc(assigns) do
+    ~H"""
+    <a
+      id={@id}
+      href={@doc.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      class={[
+        "mt-1.5 inline-flex items-center gap-1 font-medium max-sm:min-h-11",
+        if(@tint,
+          do:
+            "underline decoration-current/40 underline-offset-2 transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current",
+          else: "link"
+        )
+      ]}
+    >
+      {gettext("Read on %{host}", host: @doc.host)}
+      <.icon name="hero-arrow-top-right-on-square-mini" class="size-4 shrink-0" />
+      <span class="sr-only">({gettext("opens in a new tab")})</span>
+    </a>
+    """
+  end
+
+  # "Quick check" with the topic's tally at the row's end.
+  attr :id, :string, required: true
+  attr :tally, :string, default: nil
+  attr :tally_class, :any, default: nil
+
+  defp check_head(assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+      <h4 class="font-medium">{gettext("Quick check")}</h4>
+      <p :if={@tally} id={"#{@id}-tally"} class={["tabular-nums", @tally_class]}>{@tally}</p>
+    </div>
+    """
+  end
+
+  # One choice. Before a pick, a control on the surface; once answered, a
+  # record: the pick and the right answer in their status colours with a mark,
+  # the rest quieter but legible, all disabled so nothing is sent twice.
+  attr :id, :string, required: true
+  attr :choice, :map, required: true
+  attr :step_id, :string, required: true
+  attr :slot, :map, required: true
+  attr :variant, :string, required: true
+
+  defp session_choice(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      phx-click="pick_choice"
+      phx-value-step={@step_id}
+      phx-value-topic={@slot.topic}
+      phx-value-card={@slot.card}
+      phx-value-index={@choice.n}
+      disabled={@choice.state != nil}
+      data-state={@choice.state in [:right, :wrong, :missed] && @choice.state}
+      class={[
+        "press border text-left text-sm",
+        "transition-[background-color,border-color,color,transform] duration-(--motion-fast) ease-out-soft",
+        "disabled:cursor-default phx-click-loading:cursor-progress",
+        choice_shape(@variant),
+        choice_tone(@choice.state)
+      ]}
+    >
+      <span
+        :if={@variant == "c"}
+        class={[
+          "flex size-6 shrink-0 items-center justify-center rounded-chip border text-xs font-medium",
+          if(@choice.state in [nil, :rest], do: "border-line-strong", else: "border-current/40")
+        ]}
+        aria-hidden="true"
+      >
+        <.choice_mark state={@choice.state} fallback={<<?A + @choice.n>>} />
+      </span>
+      <span class="min-w-0 flex-1 text-pretty">
+        <.coach_text text={@choice.text} />
+        <span :if={choice_said(@choice.state)} class="sr-only">({choice_said(@choice.state)})</span>
+      </span>
+      <.spinner class="size-4 phx-click-loading:inline-block" />
+      <.choice_mark :if={@variant != "c"} state={@choice.state} />
+    </button>
+    """
+  end
+
+  attr :state, :atom, default: nil
+  attr :fallback, :string, default: nil, doc: "shown when there's no mark (variant c's letter)"
+
+  defp choice_mark(assigns) do
+    ~H"""
+    <%= case @state do %>
+      <% :wrong -> %>
+        <.icon name="hero-x-mark-mini" class="size-4 shrink-0" />
+      <% state when state in [:right, :missed] -> %>
+        <.icon name="hero-check-mini" class="size-4 shrink-0" />
+      <% _ -> %>
+        {@fallback}
+    <% end %>
+    """
+  end
+
+  defp choice_shape("a"),
+    do:
+      "flex min-h-10 w-full items-center justify-between gap-2 rounded-control px-3 py-2 max-sm:min-h-11"
+
+  defp choice_shape("b"),
+    do:
+      "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-chip px-2.5 py-1 max-sm:min-h-11"
+
+  defp choice_shape("c"),
+    do: "flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2"
+
+  defp choice_tone(nil), do: "border-line-strong bg-surface text-ink enabled:hover:bg-sunk"
+  defp choice_tone(:right), do: "border-ok bg-ok-soft text-ok-soft-ink"
+  defp choice_tone(:wrong), do: "border-danger bg-danger-soft text-danger-soft-ink"
+  defp choice_tone(:missed), do: "border-ok bg-surface text-ok"
+  defp choice_tone(:rest), do: "border-line bg-surface text-ink-muted"
+
+  defp choice_said(:right), do: gettext("your pick, right")
+  defp choice_said(:wrong), do: gettext("your pick, not right")
+  defp choice_said(:missed), do: gettext("the right answer")
+  defp choice_said(_state), do: nil
+
+  # The status region is there from the first render, empty until the pick,
+  # so what fills it is announced. Its line is there too, so the pick only
+  # changes its classes: the line fades and rises in as a transition, which
+  # runs when the pick lands and never when a page opens on an answered card
+  # (no reveal on load); reduced motion zeroes it. On the tint its words keep
+  # the tint's ink and the mark carries the colour; on the surface the lead
+  # word takes it.
+  attr :id, :string, required: true
+  attr :check, :any, required: true
+  attr :picked, :integer, default: nil
+  attr :right?, :boolean, default: false
+  attr :tint, :boolean, default: false
+
+  defp check_result(assigns) do
+    ~H"""
+    <div id={@id} role="status" aria-atomic="true">
+      <p class={[
+        "flex max-w-[60ch] gap-2 text-pretty",
+        "transition-[opacity,translate] duration-(--motion-base) ease-out-soft",
+        if(@picked != nil, do: "mt-3 translate-y-0 opacity-100", else: "translate-y-1 opacity-0")
+      ]}>
+        <%= if @picked != nil do %>
+          <.icon
+            name={if(@right?, do: "hero-check-circle-mini", else: "hero-x-circle-mini")}
+            class={["mt-0.5 size-4 shrink-0", if(@right?, do: "text-ok", else: "text-danger")]}
+          />
+          <span>
+            <span class={["font-medium", !@tint && if(@right?, do: "text-ok", else: "text-danger")]}>
+              {if(@right?, do: gettext("Right."), else: gettext("Not quite."))}
+            </span>
+            <.coach_text text={CoachText.sentence(@check.why)} />
+          </span>
+        <% end %>
+      </p>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :class, :any, default: nil
+
+  defp session_reflect(assigns) do
+    ~H"""
+    <p id={@id} class={["flex gap-2 text-sm text-pretty", @class]}>
+      <.icon name="hero-pencil-square-mini" class="mt-0.5 size-4 shrink-0" />
+      {gettext("Before you log it, write down one thing you learned.")}
+    </p>
+    """
+  end
+
+  # The card's body while it loads, in each variant's shape: the idea, the
+  # task, then the question and its choices.
+  attr :id, :string, required: true
+  attr :variant, :string, required: true
+
+  defp session_skeleton(%{variant: "a"} = assigns) do
+    ~H"""
+    <div id={@id} class="mt-3 space-y-4" aria-hidden="true">
+      <div :for={widths <- [~w(w-20 w-full w-3/5), ~w(w-20 w-full w-4/5 w-2/5)]} class="space-y-2">
+        <div :for={w <- widths} class={["skeleton skeleton-on-tint h-4 max-w-[60ch]", w]} />
+      </div>
+      <div class="space-y-2">
+        <div class="skeleton skeleton-on-tint h-4 w-24" />
+        <div class="skeleton skeleton-on-tint h-4 w-3/4 max-w-[60ch]" />
+        <div class="grid gap-2 pt-0.5 sm:grid-cols-2">
+          <div :for={_ <- 1..4} class="skeleton skeleton-on-tint h-10 max-sm:h-11" />
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp session_skeleton(%{variant: "b"} = assigns) do
+    ~H"""
+    <div id={@id} class="mt-4" aria-hidden="true">
+      <div class="grid border-y border-line sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div class="space-y-2 py-3 sm:pr-5">
+          <div :for={w <- ~w(w-20 w-full w-3/5)} class={["skeleton h-4", w]} />
+        </div>
+        <div class="space-y-2 border-t border-line py-3 sm:border-t-0 sm:border-l sm:pl-5">
+          <div :for={w <- ~w(w-20 w-full w-full w-2/5)} class={["skeleton h-4", w]} />
+        </div>
+      </div>
+      <div class="mt-4 space-y-2">
+        <div class="skeleton h-4 w-24" />
+        <div class="skeleton h-4 w-3/4 max-w-[60ch]" />
+        <div class="flex flex-wrap gap-2 pt-0.5">
+          <div
+            :for={w <- ~w(w-28 w-40 w-32 w-24)}
+            class={["skeleton h-8 max-sm:h-11", w]}
+          />
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp session_skeleton(%{variant: "c"} = assigns) do
+    ~H"""
+    <div id={@id} class="mt-2" aria-hidden="true">
+      <div class="space-y-3">
+        <div :for={widths <- [~w(w-20 w-full w-3/5), ~w(w-20 w-full w-4/5)]} class="space-y-2">
+          <div :for={w <- widths} class={["skeleton h-4 max-w-[60ch]", w]} />
+        </div>
+      </div>
+      <div class="mt-5 space-y-2 border-t border-line pt-4">
+        <div class="skeleton h-4 w-24" />
+        <div class="skeleton h-4 w-3/4 max-w-[60ch]" />
+        <div class="grid gap-2 pt-1">
+          <div :for={_ <- 1..4} class="skeleton h-11" />
+        </div>
+      </div>
+    </div>
+    """
+  end
+
   ## Replans
 
   @doc """
