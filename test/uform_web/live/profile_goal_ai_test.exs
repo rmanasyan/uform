@@ -106,6 +106,59 @@ defmodule UformWeb.ProfileGoalAiTest do
     assert %{active_goal: %{source: :template}} = Profiles.get_profile(scope)
   end
 
+  test "a saved goal that only shares the template's title is not the template", %{
+    conn: conn,
+    scope: scope
+  } do
+    # an adopted AI reading titled like the template, with skills of its own
+    path_fixture(scope, ~D[2026-12-07])
+
+    {:ok, _goal} =
+      Profiles.set_goal(
+        scope,
+        %{kind: :role, title: "Elixir Backend Developer", description: "Elixir", source: :ai},
+        [%Target{key: "elixir", level: 4, importance: :core, origin: :ai}]
+      )
+
+    script_llm(self(), %{interpret_goal: fn _ -> error(:timeout) end})
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "I want to be an Elixir backend developer")
+    render_async(view)
+
+    # the keyword reading is the template, a real change from the saved goal
+    refute has_element?(view, "#proposal-saved")
+    assert has_element?(view, "#goal-proposal-option[checked]")
+  end
+
+  test "a proposal picked when its template is saved elsewhere is the saved goal", %{
+    conn: conn,
+    scope: scope
+  } do
+    profile_fixture(scope)
+    goal_fixture(scope, "devops-engineer")
+    {:ok, _v1} = Paths.generate(scope, ~D[2026-12-07])
+    script_llm(self(), %{interpret_goal: fn _ -> error(:timeout) end})
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "I want to be an Elixir backend developer")
+    render_async(view)
+    assert has_element?(view, "#goal-proposal-option[checked]")
+
+    # another tab saves the template the proposal is
+    goal_fixture(scope, "elixir-backend-developer")
+    {:ok, _v2} = Paths.generate(scope, ~D[2026-12-07])
+
+    assert has_element?(view, "#proposal-saved")
+    assert has_element?(view, "#goal-elixir-backend-developer[checked]")
+    assert has_element?(view, "#save-goal[disabled]")
+
+    # nor can a crafted pick bring the radio's choice back
+    render_change(view, "pick_goal", %{"goal" => "proposal"})
+    assert has_element?(view, "#goal-elixir-backend-developer[checked]")
+    assert has_element?(view, "#save-goal[disabled]")
+  end
+
   test "unknown terms link to Gaps in edit mode", %{conn: conn, scope: scope} do
     path_fixture(scope, ~D[2026-12-07])
     script_llm(self())

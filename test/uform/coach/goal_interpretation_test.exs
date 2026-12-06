@@ -153,7 +153,7 @@ defmodule Uform.Coach.GoalInterpretationTest do
              GoalInterpretation.to_targets(gi, :keywords)
   end
 
-  describe "template?/2" do
+  describe "matches_template?/2" do
     setup do
       {:ok, template} = Catalog.goal_template(Catalog.dev(), "devops-engineer")
 
@@ -168,31 +168,41 @@ defmodule Uform.Coach.GoalInterpretationTest do
       %{template: template, gi: gi}
     end
 
-    test "is true for the template's title (any case) and its skills at its levels", %{
+    test "is true for the template's title (any case) and its skills, levels and importance", %{
       template: template,
       gi: gi
     } do
-      assert GoalInterpretation.template?(gi, template)
-      assert GoalInterpretation.template?(%{gi | title: " devops engineer "}, template)
-      assert GoalInterpretation.template?(%{gi | skills: Enum.reverse(gi.skills)}, template)
+      assert GoalInterpretation.matches_template?(gi, template)
+      assert GoalInterpretation.matches_template?(%{gi | title: " devops engineer "}, template)
+
+      assert GoalInterpretation.matches_template?(
+               %{gi | skills: Enum.reverse(gi.skills)},
+               template
+             )
     end
 
-    test "is false for another title, another level, or a skill more or less", %{
+    test "is false for another title, level or importance, or a skill more or less", %{
       template: template,
       gi: gi
     } do
       [first | rest] = gi.skills
       extra = %{first | key: "elixir"}
 
-      refute GoalInterpretation.template?(%{gi | title: "Platform Engineer"}, template)
+      refute GoalInterpretation.matches_template?(%{gi | title: "Platform Engineer"}, template)
 
-      refute GoalInterpretation.template?(
+      refute GoalInterpretation.matches_template?(
                %{gi | skills: [%{first | target_level: 4} | rest]},
                template
              )
 
-      refute GoalInterpretation.template?(%{gi | skills: rest}, template)
-      refute GoalInterpretation.template?(%{gi | skills: [extra | gi.skills]}, template)
+      # importance orders the plan and decides what a tight budget drops
+      refute GoalInterpretation.matches_template?(
+               %{gi | skills: [%{first | importance: :recommended} | rest]},
+               template
+             )
+
+      refute GoalInterpretation.matches_template?(%{gi | skills: rest}, template)
+      refute GoalInterpretation.matches_template?(%{gi | skills: [extra | gi.skills]}, template)
     end
   end
 

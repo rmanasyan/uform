@@ -94,6 +94,7 @@ defmodule UformWeb.ProfileLive do
       proposal: nil,
       proposal_text: "",
       proposal_picked?: false,
+      proposal_saved?: false,
       goal_picks: 0,
       asked_at: 0
     )
@@ -224,7 +225,7 @@ defmodule UformWeb.ProfileLive do
 
   defp reload_profile(socket) do
     profile = Profiles.get_profile(socket.assigns.current_scope)
-    socket |> assign_profile(profile) |> assign_form(socket.assigns.params)
+    socket |> assign_profile(profile) |> assign_form(socket.assigns.params) |> sync_proposal()
   end
 
   defp assign_form(socket, params) do
@@ -328,6 +329,10 @@ defmodule UformWeb.ProfileLive do
 
   defp merge_skills(skills, _rows), do: skills
 
+  # A proposal that is the saved goal has no radio, so it can't be picked.
+  defp put_goal(%{assigns: %{proposal_saved?: true}} = socket, %{"goal" => "proposal"}),
+    do: socket
+
   defp put_goal(socket, %{"goal" => "proposal"}) do
     case socket.assigns.proposal do
       %Result{value: value} when not is_nil(value) ->
@@ -386,33 +391,49 @@ defmodule UformWeb.ProfileLive do
   # answer that is the saved template (the learner described the goal they
   # have) picks the saved goal instead, so the step has nothing unsaved.
   defp put_proposal(socket, %Result{value: nil} = result),
-    do: socket |> assign(proposal: result) |> unpick_proposal()
+    do: socket |> assign(proposal: result) |> unpick_proposal() |> sync_proposal()
 
   defp put_proposal(%{assigns: %{goal_picks: picks, asked_at: asked}} = socket, result)
        when picks != asked,
-       do: assign(socket, proposal: result)
+       do: socket |> assign(proposal: result) |> sync_proposal()
 
-  defp put_proposal(%{assigns: %{saved_goal_key: saved}} = socket, %Result{} = result) do
-    if saved_goal?(result, saved) do
-      socket
-      |> assign(proposal: result, proposal_picked?: false, goal_error?: false)
-      |> assign_goal(saved)
-    else
-      socket
-      |> assign(proposal: result, proposal_picked?: true, goal_error?: false)
-      |> assign_goal(nil)
-    end
+  defp put_proposal(socket, %Result{} = result) do
+    socket = socket |> assign(proposal: result, goal_error?: false) |> sync_proposal()
+
+    {picked?, goal} =
+      if socket.assigns.proposal_saved?,
+        do: {false, socket.assigns.saved_goal_key},
+        else: {true, nil}
+
+    socket |> assign(proposal_picked?: picked?) |> assign_goal(goal)
   end
 
-  # Whether a reading is the saved goal's template itself.
-  defp saved_goal?(%Result{value: %GoalInterpretation{} = reading}, key) when is_binary(key) do
+  # Whether the proposal is the saved goal, kept with the pick whenever either
+  # changes: a proposal that is (or, saved from another tab, becomes) the
+  # saved goal can't stay picked, so the saved goal is the pick again.
+  defp sync_proposal(%{assigns: assigns} = socket) do
+    saved? = saved_goal?(assigns.proposal, assigns.profile, assigns.saved_goal_key)
+    socket = assign(socket, proposal_saved?: saved?)
+
+    if saved? and assigns.proposal_picked?, do: unpick_proposal(socket), else: socket
+  end
+
+  # Whether a reading is the saved goal: the saved goal is a template (not an
+  # adopted reading that only shares its title) and the reading is that
+  # template itself.
+  defp saved_goal?(
+         %Result{value: %GoalInterpretation{} = reading},
+         %Profile{active_goal: %Goal{source: :template}},
+         key
+       )
+       when is_binary(key) do
     case Catalog.goal_template(Catalog.dev(), key) do
-      {:ok, template} -> GoalInterpretation.template?(reading, template)
+      {:ok, template} -> GoalInterpretation.matches_template?(reading, template)
       :error -> false
     end
   end
 
-  defp saved_goal?(_proposal, _key), do: false
+  defp saved_goal?(_proposal, _profile, _key), do: false
 
   # The proposal that was picked is gone (asked again, nothing matched, the
   # call failed): unless the learner picked a template since, the saved goal
@@ -429,6 +450,7 @@ defmodule UformWeb.ProfileLive do
       proposal: nil,
       proposal_text: "",
       proposal_picked?: false,
+      proposal_saved?: false,
       goal_picks: 0,
       asked_at: 0
     )
@@ -711,7 +733,7 @@ defmodule UformWeb.ProfileLive do
             describe_form={@describe_form}
             proposal={@proposal}
             proposal_picked?={@proposal_picked?}
-            proposal_saved?={saved_goal?(@proposal, @saved_goal_key)}
+            proposal_saved?={@proposal_saved?}
             names={@names}
             unsaved?={@unsaved?}
             replannable?={@replannable?}
@@ -1169,22 +1191,12 @@ defmodule UformWeb.ProfileLive do
 
   # The saved goal's own template: nothing to pick, so no radio; the badge
   # still says where the reading came from.
-  defp goal_proposal(%{saved?: true, proposal: %Result{value: value}} = assigns) do
-    assigns =
-      assign(assigns,
-        value: value,
-        reason: assigns.proposal.reason && CoachText.reason(assigns.proposal.reason)
-      )
-
+  defp goal_proposal(%{saved?: true} = assigns) do
     ~H"""
     <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
-      <%= if @proposal.status == :ai do %>
-        <.ai_badge status={:ai} />
-      <% else %>
-        <.ai_badge status={:fallback} label="Matched by keywords" reason={@reason} />
-      <% end %>
+      <.proposal_badge proposal={@proposal} />
       <p id="proposal-saved" class="mt-3 text-sm text-pretty">
-        <span class="font-medium">{@value.title}</span>
+        <span class="font-medium">{@proposal.value.title}</span>
         is already your goal, so there's nothing to change.
       </p>
     </div>
@@ -1209,7 +1221,6 @@ defmodule UformWeb.ProfileLive do
         known: length(rows) - to_learn,
         keywords?: keywords?,
         kind: Map.fetch!(@kind_names, value.kind),
-        reason: assigns.proposal.reason && CoachText.reason(assigns.proposal.reason),
         matched: keywords? && keyword_source(value)
       )
 
@@ -1233,11 +1244,7 @@ defmodule UformWeb.ProfileLive do
         />
         <span class="min-w-0 flex-1 font-medium wrap-break-word">Use this goal: {@value.title}</span>
         <span class="text-sm">{@kind}</span>
-        <%= if @proposal.status == :ai do %>
-          <.ai_badge status={:ai} />
-        <% else %>
-          <.ai_badge status={:fallback} label="Matched by keywords" reason={@reason} />
-        <% end %>
+        <.proposal_badge proposal={@proposal} />
       </label>
       <div class="px-4 pt-3 pb-4 sm:px-5">
         <p :if={@matched} id="proposal-matched" class="text-sm text-pretty wrap-break-word">
@@ -1285,6 +1292,24 @@ defmodule UformWeb.ProfileLive do
         </p>
       </div>
     </div>
+    """
+  end
+
+  attr :proposal, Result, required: true
+
+  # Where a reading came from: the AI, or the keyword match with why the AI
+  # gave none.
+  defp proposal_badge(assigns) do
+    ~H"""
+    <%= if @proposal.status == :ai do %>
+      <.ai_badge status={:ai} />
+    <% else %>
+      <.ai_badge
+        status={:fallback}
+        label="Matched by keywords"
+        reason={@proposal.reason && CoachText.reason(@proposal.reason)}
+      />
+    <% end %>
     """
   end
 

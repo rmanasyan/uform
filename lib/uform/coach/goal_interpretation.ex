@@ -89,14 +89,15 @@ defmodule Uform.Coach.GoalInterpretation do
 
   @doc """
   Whether the reading is `template` itself: its title (trimmed, any case)
-  and exactly its skills at its levels. Adopting such a reading would only
+  and exactly its skills at its levels and importance, which order the plan
+  and decide what a tight budget drops. Adopting such a reading would only
   swap the template for an equal goal of its own.
   """
-  @spec template?(t(), GoalTemplate.t()) :: boolean()
-  def template?(%__MODULE__{title: title, skills: skills}, %GoalTemplate{} = template) do
-    same_title? = normalize(title) == normalize(template.title)
-    levels = MapSet.new(skills, &{&1.key, &1.target_level})
-    same_title? and levels == MapSet.new(template.targets, &{&1.key, &1.level})
+  @spec matches_template?(t(), GoalTemplate.t()) :: boolean()
+  def matches_template?(%__MODULE__{title: title, skills: skills}, %GoalTemplate{} = template) do
+    normalize(title) == normalize(template.title) and
+      MapSet.new(skills, &{&1.key, &1.target_level, &1.importance}) ==
+        MapSet.new(template.targets, &{&1.key, &1.level, &1.importance})
   end
 
   defp normalize(title), do: title |> String.trim() |> String.downcase()
