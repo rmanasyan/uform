@@ -69,6 +69,43 @@ defmodule Uform.Paths do
     )
   end
 
+  @doc "A step of the active path, whatever its status. Another user's step is `:not_found`."
+  @spec get_step(Scope.t(), Ecto.UUID.t()) :: {:ok, PathStep.t()} | {:error, :not_found}
+  def get_step(%Scope{} = scope, step_id),
+    do: fetch_step(scope, step_id, [:pending, :done, :skipped])
+
+  @doc """
+  Merges `attrs` (string keys, JSON-safe) into a step's `coach` map. Notes are
+  not a plan change, so nothing is broadcast.
+  """
+  @spec put_step_coach(Scope.t(), Ecto.UUID.t(), map()) ::
+          {:ok, PathStep.t()} | {:error, :not_found}
+  def put_step_coach(%Scope{} = scope, step_id, %{} = attrs) do
+    with {:ok, step} <- get_step(scope, step_id) do
+      step
+      |> Ecto.Changeset.change(coach: Map.merge(step.coach || %{}, attrs))
+      |> Repo.update()
+    end
+  end
+
+  @doc """
+  What the learner knows now: the profile's levels raised by the active path's
+  settled steps, keeping skills at level 1 or more. Empty without a profile.
+  """
+  @spec known_levels(Scope.t()) :: %{String.t() => 1..4}
+  def known_levels(%Scope{} = scope) do
+    case Profiles.get_profile(scope) do
+      nil ->
+        %{}
+
+      profile ->
+        profile.skills
+        |> Map.new(&{&1.skill_key, &1.level})
+        |> raise_levels(settled_steps(active_path(scope)))
+        |> Map.filter(fn {_key, level} -> level >= 1 end)
+    end
+  end
+
   @doc """
   The user's path versions, newest first, without their steps: each has its
   `version`, `status`, `diff` (nil for version 1) and `inserted_at`, for a

@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_transfer_notes",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"carries_over\": [{\"from\": \"reactjs\", \"note\": \"Components, props and state map onto LiveView's function components, assigns and re-rendering.\"}, {\"from\": \"javascript\", \"note\": \"You already think in events and async updates, which is how LiveView handles clicks and messages.\"}], \"differs\": [\"State lives on the server in the LiveView process, not in the browser.\", \"Events go over a websocket and the server sends back a minimal diff, not a virtual DOM.\"], \"pitfalls\": [\"Keeping UI-only state on the server when a client hook or CSS would do.\", \"Putting large lists in assigns instead of using streams.\"], \"adjust\": {\"action\": \"shorten\", \"pct\": 20, \"reason\": \"Your React experience covers component thinking, so you can skim the first half.\"}, \"micro_task\": \"Build a counter LiveView with one button, then add a second counter and note how each is its own process.\", \"doc_links\": [{\"title\": \"Phoenix LiveView docs\", \"url\": \"https://hexdocs.pm/phoenix_live_view\"}]}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 1800,
+    "output_tokens": 700
+  }
+}

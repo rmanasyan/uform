@@ -6,7 +6,8 @@ defmodule Uform.Coach.Fallback do
   text and the goal template whose title shares the most words with it.
   """
 
-  alias Uform.Coach.GoalInterpretation
+  alias Uform.Coach.{GoalInterpretation, TransferNotes}
+  alias Uform.Paths.PathStep
   alias Uform.Skills.{GoalTemplate, Graph}
 
   @stopwords ~w(a an and the build deploy ship developer engineer stack app service)
@@ -26,6 +27,39 @@ defmodule Uform.Coach.Fallback do
       nil when matched == [] -> :no_match
       nil -> {:ok, from_skills(text, matched)}
     end
+  end
+
+  @doc """
+  Standard notes for a step when the model gave none: the affinities into the
+  step's skill whose source the learner knows (strongest first, at most 3),
+  no differences, pitfalls or links, keep as the adjustment, and a generic
+  micro-task as long as a session.
+  """
+  @spec transfer_notes(PathStep.t(), Graph.t(), %{String.t() => non_neg_integer()}, pos_integer()) ::
+          TransferNotes.t()
+  def transfer_notes(%PathStep{} = step, %Graph{} = graph, levels, session_minutes) do
+    carries =
+      graph.affinities
+      |> Map.get(step.skill_key, [])
+      |> Enum.filter(&(Map.get(levels, &1.from, 0) >= 1))
+      |> Enum.sort_by(& &1.factor, :desc)
+      |> Enum.take(3)
+      |> Enum.map(&struct!(TransferNotes.CarriesOver, from: &1.from, note: &1.note))
+
+    %TransferNotes{
+      carries_over: carries,
+      differs: [],
+      pitfalls: [],
+      adjust: %TransferNotes.Adjust{
+        action: :keep,
+        pct: 0,
+        reason: "These are standard notes; the coach could not tailor them."
+      },
+      micro_task:
+        "Spend #{session_minutes} minutes on the official #{step.name} getting-started guide, " <>
+          "then write down one thing that works differently from what you know.",
+      doc_links: []
+    }
   end
 
   defp matched_skills(lower, graph) do

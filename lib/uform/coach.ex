@@ -10,9 +10,11 @@ defmodule Uform.Coach do
   """
 
   alias Uform.Accounts.Scope
-  alias Uform.Coach.{Fallback, GoalInterpretation, Requests, Result}
+  alias Uform.Coach.{Fallback, GoalInterpretation, Requests, Result, TransferNotes}
   alias Uform.LLM
   alias Uform.LLM.{Error, Request, Response}
+  alias Uform.Paths
+  alias Uform.Paths.PathStep
   alias Uform.Profiles
   alias Uform.Profiles.Goal
   alias Uform.Skills.Catalog
@@ -93,6 +95,79 @@ defmodule Uform.Coach do
     }
 
     Profiles.set_goal(scope, attrs, GoalInterpretation.to_targets(gi, origin))
+  end
+
+  @doc """
+  Writes the notes for one step of the active path. It always asks. An answer
+  is stored on the step (`coach`) and returned as `:ai`. A failure returns the
+  step's stored notes as `:cached` with the reason, else the standard notes as
+  `:fallback`; fallbacks are never stored. Another user's step is `:not_found`.
+  """
+  @spec transfer_notes(Scope.t(), Ecto.UUID.t()) :: {:ok, Result.t()} | {:error, :not_found}
+  def transfer_notes(%Scope{} = scope, step_id) do
+    with {:ok, step} <- Paths.get_step(scope, step_id) do
+      graph = Profiles.graph(scope)
+      levels = Paths.known_levels(scope)
+      profile = Profiles.get_profile(scope)
+
+      context = %{
+        goal_title: profile.active_goal.title,
+        session_minutes: profile.session_minutes
+      }
+
+      names = Map.new(graph.skills, fn {key, skill} -> {key, skill.name} end)
+
+      case ask(scope, Requests.transfer_notes(step, names, levels, context)) do
+        {:ok, %Response{value: %TransferNotes{} = notes, model: model}} ->
+          store = %{
+            "notes" => TransferNotes.to_map(notes),
+            "model" => model,
+            "at" => DateTime.utc_now() |> DateTime.to_iso8601()
+          }
+
+          {:ok, _} = Paths.put_step_coach(scope, step.id, store)
+          {:ok, %Result{status: :ai, value: notes, model: model}}
+
+        {:error, %Error{reason: reason}} ->
+          {:ok, notes_without_answer(scope, step, graph, reason)}
+      end
+    end
+  end
+
+  @doc """
+  The stored notes of a step as a `:cached` result (no reason), or `nil` when
+  it has none. Pure.
+  """
+  @spec cached_notes(PathStep.t()) :: Result.t() | nil
+  def cached_notes(%PathStep{coach: %{"notes" => %{} = notes} = coach}) do
+    %Result{status: :cached, value: TransferNotes.load(notes), model: coach["model"]}
+  end
+
+  def cached_notes(%PathStep{}), do: nil
+
+  @doc """
+  What to show when the model gave nothing for a step (also when its task
+  crashed): the stored notes as `:cached`, else the standard notes as
+  `:fallback`, both with `reason`. Makes no call.
+  """
+  @spec transfer_notes_fallback(Scope.t(), Ecto.UUID.t(), Error.reason()) ::
+          {:ok, Result.t()} | {:error, :not_found}
+  def transfer_notes_fallback(%Scope{} = scope, step_id, reason) do
+    with {:ok, step} <- Paths.get_step(scope, step_id) do
+      {:ok, notes_without_answer(scope, step, Profiles.graph(scope), reason)}
+    end
+  end
+
+  defp notes_without_answer(scope, step, graph, reason) do
+    case cached_notes(step) do
+      %Result{} = cached ->
+        %Result{cached | reason: reason}
+
+      nil ->
+        session = Profiles.get_profile(scope).session_minutes
+        value = Fallback.transfer_notes(step, graph, Paths.known_levels(scope), session)
+        %Result{status: :fallback, value: value, reason: reason}
+    end
   end
 
   defp keyword_result(graph, text, reason) do

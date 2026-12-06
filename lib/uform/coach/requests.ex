@@ -4,8 +4,9 @@ defmodule Uform.Coach.Requests do
   and the parser that validates the answer. Pure.
   """
 
-  alias Uform.Coach.{GoalInterpretation, Prompts}
+  alias Uform.Coach.{GoalInterpretation, Prompts, TransferNotes}
   alias Uform.LLM.Request
+  alias Uform.Paths.PathStep
   alias Uform.Skills.Graph
 
   @doc "The request that reads a free-text goal (2048 tokens, low effort)."
@@ -21,6 +22,30 @@ defmodule Uform.Coach.Requests do
       max_tokens: 2048,
       effort: :low,
       parse: &GoalInterpretation.parse(&1, graph)
+    }
+  end
+
+  @doc """
+  The request that writes the notes for one path step (3000 tokens, low
+  effort). `names` maps skill keys to display names, `levels` is what the
+  learner knows, and `context` carries the goal title and session length.
+  """
+  @spec transfer_notes(PathStep.t(), %{String.t() => String.t()}, %{String.t() => 1..4}, %{
+          goal_title: String.t(),
+          session_minutes: pos_integer()
+        }) :: Request.t()
+  def transfer_notes(%PathStep{} = step, names, levels, context) do
+    %{system: system, prompt: prompt} = Prompts.transfer_notes(step, names, levels, context)
+    known = levels |> Map.keys() |> Enum.sort()
+
+    %Request{
+      kind: :transfer_notes,
+      system: system,
+      prompt: prompt,
+      schema: TransferNotes.json_schema(known),
+      max_tokens: 3000,
+      effort: :low,
+      parse: &TransferNotes.parse(&1, known)
     }
   end
 end
