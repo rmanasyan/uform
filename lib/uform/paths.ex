@@ -184,8 +184,11 @@ defmodule Uform.Paths do
   new path stores a JSON-safe `diff`:
   `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
   "delta_minutes" => n, "delta_finish_days" => n | nil,
-  "budget_changed" => boolean}`. `finish_on` and `total_minutes` come from
-  the schedule at the profile's pace.
+  "budget_changed" => boolean}`. A `"removed"` entry for a step that was
+  done in the old version, which only a skill map's goal drops, also has
+  `"was" => "done"`; diffs stored before it existed never dropped one.
+  `finish_on` and `total_minutes` come from the schedule at the profile's
+  pace.
 
   The deltas compare what is left to study in each version (logged time
   applied to both, see the module doc), both scheduled from `today` with the
@@ -274,7 +277,8 @@ defmodule Uform.Paths do
   # the same (current) availability. The new plan carries the old version's
   # settled steps, so the same logged minutes (and settled-step ceilings)
   # apply to both. A settled step the new plan didn't carry (a skill map
-  # keeps only its own) is removed too; it counts no minutes.
+  # keeps only its own) is removed too; it counts no minutes, and a done one
+  # is marked `"was" => "done"`.
   defp encode_diff(old, plan, availability, budget, today) do
     logged = logged_minutes(old)
     carried = MapSet.new(plan.steps, &Step.id/1)
@@ -301,7 +305,16 @@ defmodule Uform.Paths do
       finish_from(new_pending, availability, today)
     )
     |> diff_to_map()
+    |> Map.update!("removed", &mark_done(&1, dropped))
     |> Map.put("budget_changed", old.budget_snapshot != budget)
+  end
+
+  defp mark_done(removed, dropped) do
+    done = for %Step{status: :done} = step <- dropped, into: MapSet.new(), do: Step.id(step)
+
+    Enum.map(removed, fn %{"key" => key, "to" => to} = entry ->
+      if MapSet.member?(done, {key, to}), do: Map.put(entry, "was", "done"), else: entry
+    end)
   end
 
   @doc """

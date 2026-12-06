@@ -36,7 +36,10 @@ defmodule UformWeb.Dev.StyleguideLive do
 
   @sample_diff %{
     "added" => [%{"key" => "graphql", "to" => 2}],
-    "removed" => [%{"key" => "docker", "to" => 2}, %{"key" => "linux", "to" => 2}],
+    "removed" => [
+      %{"key" => "docker", "to" => 2},
+      %{"key" => "linux", "to" => 2, "was" => "done"}
+    ],
     "moved" => [%{"key" => "ecto", "to" => 3}],
     "delta_minutes" => -270,
     "delta_finish_days" => -9
@@ -593,7 +596,7 @@ defmodule UformWeb.Dev.StyleguideLive do
                 <p class="text-sm text-ink-muted">Under 30 min, so uform skips it</p>
               </:item>
             </.timeline>
-            <.diff_list diff={@diff} names={@names} />
+            <.diff_list diff={@diff} names={@names} previous_version={2} />
             <.timeline id="sg-versions">
               <:item id="v3" state={:active}>
                 <p class="text-ink">

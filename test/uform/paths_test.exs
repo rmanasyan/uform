@@ -657,6 +657,14 @@ defmodule Uform.PathsTest do
       for step <- [first, second | pending(v1)],
           do: assert({step.skill_key, step.to_level} in removed)
 
+      # only the done step is marked: the skipped and pending ones weren't done
+      was = Map.new(v2.diff["removed"], &{{&1["key"], &1["to"]}, &1["was"]})
+      assert was[{first.skill_key, first.to_level}] == "done"
+      assert was[{second.skill_key, second.to_level}] == nil
+
+      for step <- pending(v1) -- [first, second],
+          do: assert(was[{step.skill_key, step.to_level}] == nil)
+
       # and stay in the old version's history
       old = LearningPath |> Repo.get!(v1.id) |> Repo.preload(:steps)
       assert %PathStep{status: :done} = Enum.find(old.steps, &(&1.id == first.id))

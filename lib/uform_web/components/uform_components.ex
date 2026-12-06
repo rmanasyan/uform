@@ -1578,10 +1578,16 @@ defmodule UformWeb.UformComponents do
   estimates. A note says when the version was planned with a changed week.
   Diffs stored before `"budget_changed"` existed lack the key and render
   without the note. `names` maps skill keys to display names.
+
+  A removed step marked `"was" => "done"` (a done step a skill map's goal
+  left behind) carries a tag, "done, kept in version N" with
+  `previous_version` as N, and `data-was="done"` on its row. Entries
+  without the mark render as before.
   """
   attr :id, :string, default: nil
   attr :diff, :map, required: true
   attr :names, :map, default: %{}
+  attr :previous_version, :integer, default: nil, doc: "the version before this diff's"
   attr :class, :any, default: nil
 
   def diff_list(assigns) do
@@ -1621,6 +1627,7 @@ defmodule UformWeb.UformComponents do
         <ul class="mt-1 w-fit max-w-full min-w-56 overflow-hidden rounded-chip">
           <li
             :for={item <- group.items}
+            data-was={group.key == "removed" && item["was"] == "done" && "done"}
             class={["flex items-baseline gap-2 py-1 pr-3 pl-2", group.row]}
           >
             <%= if group.sign == :moved do %>
@@ -1634,6 +1641,11 @@ defmodule UformWeb.UformComponents do
               <span class="font-medium">{Map.get(@names, item["key"], item["key"])}</span>
               {gettext("to")} {Format.level_name(item["to"])}
             </span>
+            <.tag :if={group.key == "removed" and item["was"] == "done"} class="ml-auto self-center">
+              {if @previous_version,
+                do: gettext("done, kept in version %{n}", n: @previous_version),
+                else: gettext("done")}
+            </.tag>
           </li>
         </ul>
       </div>
