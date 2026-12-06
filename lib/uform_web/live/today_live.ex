@@ -175,24 +175,31 @@ defmodule UformWeb.TodayLive do
          assign(socket, readiness: settle_error(%{readiness | drafts: typed_answers(params)}))}
 
   # Ask again on a fallback: the questions again, or the grade again for the
-  # same answers. The phase changes at once, so a second press does nothing.
+  # same answers. The fallback stays on screen with Ask again busy; `retrying`
+  # makes a second press do nothing.
   def handle_event(
         "retry_readiness",
         _params,
-        %{assigns: %{readiness: %{phase: :self_check, step_id: id}}} = socket
+        %{assigns: %{readiness: %{phase: :self_check, retrying: false, step_id: id} = r}} = socket
       ),
-      do: {:noreply, start_questions(socket, id)}
+      do: {:noreply, retry_questions(socket, r, id)}
 
   def handle_event(
         "retry_readiness",
         _params,
         %{
           assigns: %{
-            readiness: %{phase: :graded, grade: %Result{status: :fallback}, answers: answers} = r
+            readiness:
+              %{
+                phase: :graded,
+                retrying: false,
+                grade: %Result{status: :fallback},
+                answers: answers
+              } = r
           }
         } = socket
       ),
-      do: {:noreply, start_grade(socket, r, answers)}
+      do: {:noreply, retry_grade(socket, r, answers)}
 
   def handle_event(
         "submit_answers",
@@ -310,8 +317,35 @@ defmodule UformWeb.TodayLive do
     )
   end
 
+  defp retry_questions(socket, readiness, id) do
+    scope = socket.assigns.current_scope
+
+    socket
+    |> assign(readiness: %{readiness | retrying: true})
+    |> start_async({:readiness, :questions}, fn -> {id, Coach.readiness_questions(scope, id)} end,
+      supervisor: Uform.TaskSupervisor
+    )
+  end
+
+  defp retry_grade(
+         socket,
+         %{step_id: id, questions: %Readiness{} = questions} = readiness,
+         answers
+       ) do
+    scope = socket.assigns.current_scope
+
+    socket
+    |> assign(readiness: %{readiness | retrying: true})
+    |> start_async(
+      {:readiness, :grade},
+      fn -> {id, Coach.grade_readiness(scope, id, questions, answers)} end,
+      supervisor: Uform.TaskSupervisor
+    )
+  end
+
   defp new_readiness(id) do
     %{
+      retrying: false,
       step_id: id,
       open?: true,
       phase: :asking,
@@ -377,7 +411,8 @@ defmodule UformWeb.TodayLive do
 
   defp questions_arrived(socket, id, %Result{} = result) do
     case socket.assigns.readiness do
-      %{step_id: ^id, phase: :asking} = readiness ->
+      %{step_id: ^id, phase: phase, retrying: retrying} = readiness
+      when phase == :asking or (phase == :self_check and retrying) ->
         readiness =
           case result do
             %Result{status: :ai, value: %Readiness{} = questions} ->
@@ -387,7 +422,10 @@ defmodule UformWeb.TodayLive do
               %{readiness | phase: :self_check, result: result, self_check: lines}
           end
 
-        socket |> assign(readiness: settle_closed(readiness)) |> focus_readiness()
+        # a retry that fails again keeps focus on Ask again
+        socket
+        |> assign(readiness: settle_closed(%{readiness | retrying: false}))
+        |> focus_unless_failed_again(phase, result)
 
       _closed_or_moved_on ->
         socket
@@ -396,14 +434,23 @@ defmodule UformWeb.TodayLive do
 
   defp grade_arrived(socket, id, %Result{} = result) do
     case socket.assigns.readiness do
-      %{step_id: ^id, phase: :grading} = readiness ->
+      %{step_id: ^id, phase: phase, retrying: retrying} = readiness
+      when phase == :grading or (phase == :graded and retrying) ->
         socket
-        |> assign(readiness: settle_closed(%{readiness | phase: :graded, grade: result}))
-        |> focus_readiness()
+        |> assign(
+          readiness: settle_closed(%{readiness | phase: :graded, grade: result, retrying: false})
+        )
+        |> focus_unless_failed_again(phase, result)
 
       _closed_or_moved_on ->
         socket
     end
+  end
+
+  defp focus_unless_failed_again(socket, phase, result) do
+    if phase in [:self_check, :graded] and result.status == :fallback,
+      do: socket,
+      else: focus_readiness(socket)
   end
 
   defp readiness_gone(%{assigns: %{readiness: %{step_id: id}}} = socket, id),
@@ -417,7 +464,7 @@ defmodule UformWeb.TodayLive do
   defp hide_readiness(%{phase: :self_check}), do: nil
 
   defp hide_readiness(%{phase: :graded, grade: %Result{status: :fallback}} = readiness),
-    do: %{readiness | open?: false, phase: :answering, grade: nil, answers: nil}
+    do: %{readiness | open?: false, phase: :answering, grade: nil, answers: nil, retrying: false}
 
   defp hide_readiness(readiness), do: %{readiness | open?: false}
 
@@ -451,10 +498,10 @@ defmodule UformWeb.TodayLive do
   defp readiness_focus(%{phase: :asking}), do: %{to: "#readiness-loading"}
   defp readiness_focus(%{phase: :answering}), do: %{to: "#answer-1", end: true}
   defp readiness_focus(%{phase: :grading}), do: %{to: "#submit-answers"}
-  defp readiness_focus(%{phase: :self_check}), do: %{to: "#readiness-self-check"}
+  defp readiness_focus(%{phase: :self_check}), do: %{to: "#readiness-fallback"}
 
   defp readiness_focus(%{phase: :graded, grade: %Result{status: :fallback}}),
-    do: %{to: "#readiness-compare"}
+    do: %{to: "#readiness-fallback"}
 
   defp readiness_focus(%{phase: :graded, grade: result}),
     do: %{to: if(pass?(result), do: "#readiness-mark-done", else: "#readiness-keep-studying")}
@@ -1061,20 +1108,18 @@ defmodule UformWeb.TodayLive do
 
   defp readiness_self_check(assigns) do
     ~H"""
-    <div id="readiness-self-check-note" class="mb-4 space-y-2">
-      <.readiness_fallback_head reason={@readiness.result.reason} />
-      <p class="text-sm text-ink-muted text-pretty">
-        The coach couldn't write questions. Can you do each of these on {@step.name} without help?
-      </p>
+    <div id="readiness-fallback" tabindex="-1" class="outline-none">
+      <div id="readiness-self-check-note" class="mb-4 space-y-2">
+        <.readiness_fallback_head reason={@readiness.result.reason} busy?={@readiness.retrying} />
+        <p class="text-sm text-ink-muted text-pretty">
+          The coach couldn't write questions. Can you do each of these on {@step.name} without help?
+        </p>
+      </div>
+      <ol id="readiness-self-check" class="list-decimal space-y-2 pl-5 text-ink text-pretty">
+        <li :for={line <- @readiness.self_check}>{line}</li>
+      </ol>
+      <.readiness_actions primary={:mark_done} />
     </div>
-    <ol
-      id="readiness-self-check"
-      tabindex="-1"
-      class="list-decimal space-y-2 pl-5 text-ink text-pretty outline-none"
-    >
-      <li :for={line <- @readiness.self_check}>{line}</li>
-    </ol>
-    <.readiness_actions primary={:mark_done} />
     """
   end
 
@@ -1107,45 +1152,49 @@ defmodule UformWeb.TodayLive do
             pass={grade.pass}
           />
         <% %Result{} = fallback -> %>
-          <.readiness_fallback_head reason={fallback.reason} />
-          <p class="mt-3 text-sm text-ink-muted text-pretty">
-            The coach couldn't grade your answers. Compare each with what a good answer covers, then decide.
-          </p>
-          <ol
-            id="readiness-compare"
-            tabindex="-1"
-            class="mt-3 list-decimal divide-y divide-line border-y border-line pl-5 outline-none"
-          >
-            <li
-              :for={{question, n} <- Enum.with_index(@readiness.questions.questions, 1)}
-              id={"compare-#{n}"}
-              class="py-3"
+          <div id="readiness-fallback" tabindex="-1" class="outline-none">
+            <.readiness_fallback_head reason={fallback.reason} busy?={@readiness.retrying} />
+            <p class="mt-3 text-sm text-ink-muted text-pretty">
+              The coach couldn't grade your answers. Compare each with what a good answer covers, then decide.
+            </p>
+            <ol
+              id="readiness-compare"
+              class="mt-3 list-decimal divide-y divide-line border-y border-line pl-5"
             >
-              <p class="font-medium text-ink text-pretty"><.coach_text text={question.prompt} /></p>
-              <div class="mt-2 grid gap-3 text-sm sm:grid-cols-2">
-                <div>
-                  <p class="text-ink-muted">Your answer</p>
-                  <%!-- one line: pre-line would keep the template's newline --%>
-                  <p
-                    id={"compare-#{n}-answer"}
-                    class="mt-0.5 text-ink whitespace-pre-line wrap-break-word"
-                    phx-no-format
-                  >{blank_answer(Enum.at(@readiness.answers, n - 1))}</p>
+              <li
+                :for={{question, n} <- Enum.with_index(@readiness.questions.questions, 1)}
+                id={"compare-#{n}"}
+                class="py-3"
+              >
+                <p class="font-medium text-ink text-pretty"><.coach_text text={question.prompt} /></p>
+                <div class="mt-2 grid gap-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <p class="text-ink-muted">Your answer</p>
+                    <%!-- one line: pre-line would keep the template's newline --%>
+                    <p
+                      id={"compare-#{n}-answer"}
+                      class="mt-0.5 text-ink whitespace-pre-line wrap-break-word"
+                      phx-no-format
+                    >{blank_answer(Enum.at(@readiness.answers, n - 1))}</p>
+                  </div>
+                  <div>
+                    <p class="text-ink-muted">Look for</p>
+                    <p class="mt-0.5 text-ink text-pretty">
+                      <.coach_text text={question.look_for} />
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p class="text-ink-muted">Look for</p>
-                  <p class="mt-0.5 text-ink text-pretty"><.coach_text text={question.look_for} /></p>
-                </div>
-              </div>
-            </li>
-          </ol>
-          <.readiness_actions primary={:mark_done} />
+              </li>
+            </ol>
+            <.readiness_actions primary={:mark_done} />
+          </div>
       <% end %>
     </div>
     """
   end
 
   attr :reason, :atom, required: true
+  attr :busy?, :boolean, default: false
 
   # The "Self-check" badge with its reason and Ask again, as the coach notes have it.
   defp readiness_fallback_head(assigns) do
@@ -1163,10 +1212,15 @@ defmodule UformWeb.TodayLive do
         size="sm"
         phx-click="retry_readiness"
         aria-label="Ask again: readiness check"
+        aria-busy={to_string(@busy?)}
         data-busy-server
-        class="sm:-mr-3"
+        class={["sm:-mr-3", @busy? && "cursor-progress"]}
       >
-        Ask again
+        <.icon
+          :if={@busy?}
+          name="hero-arrow-path-mini"
+          class="size-4 shrink-0 motion-safe:animate-spin"
+        /> Ask again
       </.button>
     </div>
     """

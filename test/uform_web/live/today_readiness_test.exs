@@ -323,7 +323,7 @@ defmodule UformWeb.TodayReadinessTest do
       assert calls(:readiness_questions) == 1
 
       # not Mark done: Enter on a fresh sheet must not complete the step
-      assert_push_event(view, "focus", %{to: "#readiness-self-check"})
+      assert_push_event(view, "focus", %{to: "#readiness-fallback"})
 
       render_click(view, "close_readiness", %{})
       script_llm(self())
@@ -356,7 +356,7 @@ defmodule UformWeb.TodayReadinessTest do
       assert has_element?(view, "#readiness-compare")
       assert calls(:readiness_questions) == 1
       assert calls(:readiness_grade) == 1
-      assert_push_event(view, "focus", %{to: "#readiness-compare"})
+      assert_push_event(view, "focus", %{to: "#readiness-fallback"})
 
       test_pid = self()
 
@@ -426,5 +426,62 @@ defmodule UformWeb.TodayReadinessTest do
     view |> form("#readiness-form", @answers) |> render_change()
     refute has_element?(view, "[aria-invalid]")
     refute has_element?(view, "#answer-1-error-0")
+  end
+
+  describe "Ask again keeps the fallback on screen" do
+    test "the self-check stays, with Ask again busy, until the retry answers", %{conn: conn} do
+      script_llm(self(), %{readiness_questions: fn _ -> error(:timeout) end})
+      view = open_check(conn)
+      assert calls(:readiness_questions) == 1
+
+      script_llm(self(), %{
+        readiness_questions: fn _ ->
+          receive do
+            :go -> error(:overloaded)
+          end
+        end
+      })
+
+      view |> element("#readiness-retry") |> render_click()
+      assert_receive {:llm_call, :readiness_questions, pid}
+
+      assert has_element?(view, "#readiness-fallback #readiness-self-check")
+      assert has_element?(view, "#readiness-retry[aria-busy=true][data-busy-server]")
+      refute has_element?(view, "#readiness-loading")
+
+      # a second press while it runs asks nothing
+      render_click(view, "retry_readiness", %{})
+      send(pid, :go)
+      render_async(view)
+
+      assert has_element?(view, "#readiness-badge", "AI is overloaded")
+      assert has_element?(view, "#readiness-retry[aria-busy=false]")
+      refute_received {:llm_call, :readiness_questions, _}
+    end
+
+    test "a failed grade stays on screen while it retries", %{conn: conn} do
+      script_llm(self(), %{readiness_grade: fn _ -> error(:timeout) end})
+      view = open_check(conn)
+      submit_answers(view)
+      assert calls(:readiness_grade) == 1
+
+      script_llm(self(), %{
+        readiness_grade: fn _ ->
+          receive do
+            :go -> error(:overloaded)
+          end
+        end
+      })
+
+      view |> element("#readiness-retry") |> render_click()
+      assert_receive {:llm_call, :readiness_grade, pid}
+      assert has_element?(view, "#readiness-compare")
+      assert has_element?(view, "#readiness-retry[aria-busy=true]")
+
+      send(pid, :go)
+      render_async(view)
+      assert has_element?(view, "#readiness-badge", "AI is overloaded")
+      assert has_element?(view, "#readiness-retry[aria-busy=false]")
+    end
   end
 end
