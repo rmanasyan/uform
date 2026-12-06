@@ -4,6 +4,7 @@ defmodule Uform.PathsCoachTest do
   import Uform.AccountsFixtures
   import Uform.ProfilesFixtures
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias Uform.Accounts.Scope
   alias Uform.Paths
 
@@ -53,6 +54,58 @@ defmodule Uform.PathsCoachTest do
   test "put_step_coach/3 rejects another user's step", %{path: path} do
     other = Scope.for_user(user_fixture())
     assert Paths.put_step_coach(other, hd(path.steps).id, %{"x" => 1}) == {:error, :not_found}
+  end
+
+  describe "put_step_coach_in/4" do
+    test "sets one nested key and keeps the rest of the coach map", %{scope: scope, path: path} do
+      step = hd(path.steps)
+      {:ok, _} = Paths.put_step_coach(scope, step.id, %{"notes" => %{"a" => 1}})
+
+      assert {:ok, %{coach: coach}} =
+               Paths.put_step_coach_in(scope, step.id, ["cards", "0.0"], %{"cards" => []})
+
+      assert coach["notes"] == %{"a" => 1}
+      assert coach["cards"] == %{"0.0" => %{"cards" => []}}
+
+      assert {:ok, %{coach: coach}} =
+               Paths.put_step_coach_in(scope, step.id, ["cards", "0.1"], %{"cards" => [1]})
+
+      assert coach["cards"] == %{"0.0" => %{"cards" => []}, "0.1" => %{"cards" => [1]}}
+      assert coach["notes"] == %{"a" => 1}
+    end
+
+    test "sets a top-level key of any JSON type", %{scope: scope, path: path} do
+      step = hd(path.steps)
+
+      assert {:ok, %{coach: %{"n" => 3}}} = Paths.put_step_coach_in(scope, step.id, ["n"], 3)
+
+      assert {:ok, %{coach: %{"n" => 3, "list" => [%{"t" => "x"}]}}} =
+               Paths.put_step_coach_in(scope, step.id, ["list"], [%{"t" => "x"}])
+    end
+
+    test "two concurrent writes to different batches both land", %{scope: scope, path: path} do
+      step = hd(path.steps)
+      parent = self()
+
+      tasks =
+        for key <- ["1.0", "1.1"] do
+          Task.async(fn ->
+            Sandbox.allow(Uform.Repo, parent, self())
+            Paths.put_step_coach_in(scope, step.id, ["cards", key], %{"k" => key})
+          end)
+        end
+
+      assert [{:ok, _}, {:ok, _}] = Task.await_many(tasks)
+      assert {:ok, %{coach: %{"cards" => cards}}} = Paths.get_step(scope, step.id)
+      assert Map.keys(cards) |> Enum.sort() == ["1.0", "1.1"]
+    end
+
+    test "is not_found for another user's step and a malformed id", %{scope: scope, path: path} do
+      other = Scope.for_user(user_fixture())
+
+      assert Paths.put_step_coach_in(other, hd(path.steps).id, ["x"], 1) == {:error, :not_found}
+      assert Paths.put_step_coach_in(scope, "nope", ["x"], 1) == {:error, :not_found}
+    end
   end
 
   test "known_levels/1 is the profile levels at 1 or more", %{scope: scope} do

@@ -88,6 +88,68 @@ defmodule Uform.Paths do
     end
   end
 
+  @doc """
+  Atomically sets one nested value of a step's `coach` map, so two coach
+  answers that land at the same moment cannot overwrite each other.
+
+  `path` is `[top]` (replaces `coach[top]`) or `[top, key]` (sets
+  `coach[top][key]`, keeping its siblings). `value` is any JSON-safe term.
+  One `UPDATE`, scoped like `get_step/2`; nothing is broadcast.
+  """
+  @spec put_step_coach_in(Scope.t(), Ecto.UUID.t(), [String.t()], term()) ::
+          {:ok, PathStep.t()} | {:error, :not_found}
+  def put_step_coach_in(%Scope{user: user}, step_id, path, value)
+      when length(path) in [1, 2] do
+    json = Jason.encode!(value)
+
+    with {:ok, id} <- Ecto.UUID.cast(step_id),
+         {1, [step]} <- Repo.update_all(coach_write(id, user.id, path, json), []) do
+      {:ok, step}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp coach_write(id, user_id, path, json) do
+    base =
+      from s in PathStep,
+        join: p in assoc(s, :path),
+        join: pr in assoc(p, :profile),
+        where: s.id == ^id and pr.user_id == ^user_id and p.status == :active,
+        select: s
+
+    case path do
+      [top] ->
+        update(base, [s],
+          set: [
+            coach:
+              fragment(
+                "jsonb_set(coalesce(?, '{}'::jsonb), ARRAY[?::text], ?::text::jsonb)",
+                s.coach,
+                ^top,
+                ^json
+              )
+          ]
+        )
+
+      [top, key] ->
+        update(base, [s],
+          set: [
+            coach:
+              fragment(
+                "jsonb_set(coalesce(?, '{}'::jsonb), ARRAY[?::text], coalesce(? -> ?::text, '{}'::jsonb) || jsonb_build_object(?::text, ?::text::jsonb))",
+                s.coach,
+                ^top,
+                s.coach,
+                ^top,
+                ^key,
+                ^json
+              )
+          ]
+        )
+    end
+  end
+
   @doc "One version of the user's paths, whatever its status. Another user's version is `:not_found`."
   @spec get_version(Scope.t(), Ecto.UUID.t()) :: {:ok, LearningPath.t()} | {:error, :not_found}
   def get_version(%Scope{user: user}, path_id) do
