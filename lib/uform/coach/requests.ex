@@ -21,7 +21,7 @@ defmodule Uform.Coach.Requests do
       schema: GoalInterpretation.json_schema(graph),
       max_tokens: 2048,
       effort: :low,
-      parse: &GoalInterpretation.parse(&1, graph)
+      parse: &GoalInterpretation.parse(&1, graph, text)
     }
   end
 

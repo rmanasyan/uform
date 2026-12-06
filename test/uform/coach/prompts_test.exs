@@ -31,6 +31,13 @@ defmodule Uform.Coach.PromptsTest do
     assert system =~ "catalog"
   end
 
+  test "the system prompt asks for kind (with its values) and title" do
+    %{system: system} = Prompts.interpret_goal("x", @graph)
+    assert system =~ "kind"
+    assert system =~ "title"
+    for kind <- ~w(role project stack), do: assert(system =~ kind)
+  end
+
   test "the request carries the PRD's limits and the schema" do
     request = Requests.interpret_goal("learn elixir", @graph)
     assert request.kind == :interpret_goal

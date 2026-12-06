@@ -19,6 +19,7 @@ defmodule Uform.Coach.GoalInterpretation do
   @importances [:core, :recommended]
   @max_skills 15
   @max_terms 5
+  @max_title 120
 
   @primary_key false
   embedded_schema do
@@ -73,17 +74,23 @@ defmodule Uform.Coach.GoalInterpretation do
     }
   end
 
-  @doc "Clamps and validates the decoded answer against `graph`."
-  @spec parse(map(), Graph.t()) :: {:ok, t()} | {:error, Ecto.Changeset.t()}
-  def parse(%{} = json, %Graph{} = graph) do
+  @doc """
+  Clamps and validates the decoded answer against `graph`. When the answer's
+  title is blank and `goal_text` is given, the title is the learner's goal text
+  clamped to the title limit; without `goal_text` a blank title is an error.
+  """
+  @spec parse(map(), Graph.t(), String.t() | nil) :: {:ok, t()} | {:error, Ecto.Changeset.t()}
+  def parse(json, graph, goal_text \\ nil)
+
+  def parse(%{} = json, %Graph{} = graph, goal_text) do
     %__MODULE__{}
-    |> cast(clamp(json), [:kind, :title, :unknown_terms])
+    |> cast(json |> clamp() |> title_fallback(goal_text), [:kind, :title, :unknown_terms])
     |> validate_required([:kind, :title])
     |> cast_embed(:skills, required: true, with: &skill_changeset(&1, &2, graph))
     |> apply_action(:validate)
   end
 
-  def parse(_other, %Graph{}) do
+  def parse(_other, %Graph{}, _goal_text) do
     {:error, %__MODULE__{} |> change() |> add_error(:base, "is not an object")}
   end
 
@@ -106,11 +113,16 @@ defmodule Uform.Coach.GoalInterpretation do
   defp clamp(json) do
     %{
       "kind" => json["kind"],
-      "title" => json["title"] |> text() |> cut(120),
+      "title" => json["title"] |> text() |> cut(@max_title),
       "unknown_terms" => terms(json["unknown_terms"]),
       "skills" => skills(json["skills"])
     }
   end
+
+  defp title_fallback(%{"title" => ""} = params, goal_text) when is_binary(goal_text),
+    do: %{params | "title" => goal_text |> text() |> cut(@max_title)}
+
+  defp title_fallback(params, _goal_text), do: params
 
   defp skills(list) when is_list(list) do
     list

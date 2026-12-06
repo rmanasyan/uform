@@ -135,4 +135,30 @@ defmodule Uform.Coach.GoalInterpretationTest do
     assert [%Target{key: "elixir", level: 2, importance: :core, origin: :keywords}] =
              GoalInterpretation.to_targets(gi, :keywords)
   end
+
+  describe "a blank title with the goal text" do
+    test "becomes the goal text" do
+      assert {:ok, gi} =
+               GoalInterpretation.parse(json(%{"title" => "  "}), @graph, "  Learn Elixir  ")
+
+      assert gi.title == "Learn Elixir"
+    end
+
+    test "is clamped to the title limit" do
+      long = String.duplicate("word ", 60)
+      assert {:ok, gi} = GoalInterpretation.parse(json(%{"title" => ""}), @graph, long)
+      assert String.length(gi.title) <= 120
+    end
+
+    test "a real title is kept" do
+      assert {:ok, gi} = GoalInterpretation.parse(json(%{"title" => "Mine"}), @graph, "other")
+      assert gi.title == "Mine"
+    end
+
+    test "the request's parse supplies the goal text" do
+      request = Uform.Coach.Requests.interpret_goal("Learn Elixir", @graph)
+      assert {:ok, gi} = request.parse.(json(%{"title" => ""}))
+      assert gi.title == "Learn Elixir"
+    end
+  end
 end

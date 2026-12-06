@@ -17,6 +17,9 @@ defmodule Uform.Coach.Prompts do
     system = """
     You turn a learner's goal into skills from a fixed catalog.
     Use catalog keys only, exactly as listed; never invent a key.
+    Say what kind of goal it is in kind: "role" (a job), "project" (something to build) or \
+    "stack" (a set of technologies to learn).
+    Give the goal a short title of at most 60 characters, in the learner's own terms.
     Pick the skills the goal needs, each with a target level from 1 (aware) to 4 (expert) and \
     whether it is core or recommended, and a short reason.
     Put terms from the goal that you can't map to a catalog skill in unknown_terms.
