@@ -4,7 +4,9 @@ defmodule UformWeb.DomainLive do
   names the field, the coach drafts the skills it takes
   (`Uform.Coach.draft_domain_pack/2`, in an async task that can run up to a
   minute), and the learner edits the draft and sees it planned on their own
-  week as they go. It isn't a tab (`active={nil}`).
+  week as they go. It sits under Profile (`active={:profile}`), whose goal
+  step links here. When the goal is already a skill map, a note above the
+  topic says so, with a link to Path.
 
   Drafting checks the topic first (`Uform.Coach.check_topic/1`), so bad
   text gets an inline error and no call, and a press while a draft runs is
@@ -55,6 +57,7 @@ defmodule UformWeb.DomainLive do
   alias Uform.Coach
   alias Uform.Coach.Result
   alias Uform.{Paths, Profiles}
+  alias Uform.Profiles.Goal
   alias Uform.Skills.Pack
   alias UformWeb.{CoachText, CoreComponents, GraphLayout, PlanText, SkillGraph}
 
@@ -70,6 +73,7 @@ defmodule UformWeb.DomainLive do
         status: :loading,
         pace: nil,
         goal_title: nil,
+        goal_map?: false,
         draft: nil,
         draft_topic: nil,
         confirm_redraft: nil,
@@ -98,11 +102,15 @@ defmodule UformWeb.DomainLive do
   defp assign_profile(socket) do
     case Profiles.get_profile(socket.assigns.current_scope) do
       nil ->
-        assign(socket, status: :no_profile, pace: nil, goal_title: nil)
+        assign(socket, status: :no_profile, pace: nil, goal_title: nil, goal_map?: false)
 
-      profile ->
-        goal_title = profile.active_goal && profile.active_goal.title
-        assign(socket, status: :ready, pace: profile.pace, goal_title: goal_title)
+      %{active_goal: goal} = profile ->
+        assign(socket,
+          status: :ready,
+          pace: profile.pace,
+          goal_title: goal && goal.title,
+          goal_map?: match?(%Goal{source: :pack}, goal)
+        )
     end
   end
 
@@ -456,7 +464,7 @@ defmodule UformWeb.DomainLive do
       flash={@flash}
       current_scope={@current_scope}
       chaos={@chaos}
-      active={nil}
+      active={:profile}
       width="medium"
     >
       <.header>
@@ -475,6 +483,14 @@ defmodule UformWeb.DomainLive do
             uform plans a skill map on your week, so tell it about you first.
           </.setup_needed>
         <% :ready -> %>
+          <p
+            :if={@goal_map?}
+            id="current-map"
+            class="mb-6 max-w-xl rounded-card bg-sunk px-4 py-3 text-sm text-ink-muted wrap-break-word"
+          >
+            Your goal is the skill map <span class="font-medium text-ink">{@goal_title}</span>.
+            <.text_link id="current-map-path" navigate={~p"/path"}>See your path</.text_link>
+          </p>
           <.topic_form form={@topic_form} loading?={@draft == :loading} has_map?={@has_map?} />
           <p id="draft-announce" role="status" class="sr-only">{@announce}</p>
 
@@ -933,7 +949,7 @@ defmodule UformWeb.DomainLive do
         "flex items-center justify-between gap-3 rounded-card border border-line bg-surface px-4 py-2.5 shadow-float"
       ]}
     >
-      <p class={["min-w-0 text-sm text-ink", @stale? && "opacity-75"]}>
+      <p class={["min-w-0 text-sm text-ink", @stale? && "opacity-90"]}>
         <.reading minutes={@total_minutes} />
         of study<span :if={@finish_on}>, finish <.reading text={Format.date(@finish_on, @today)} /></span>
       </p>
@@ -1000,7 +1016,7 @@ defmodule UformWeb.DomainLive do
         data-stale={to_string(@stale?)}
         class={[
           "transition-opacity duration-(--motion-fast) ease-out-soft",
-          @stale? && "opacity-75"
+          @stale? && "opacity-90"
         ]}
       >
         <dl class="mt-3 grid grid-cols-2 border-y border-line sm:grid-cols-[1fr_1fr_1.25fr]">
@@ -1079,7 +1095,7 @@ defmodule UformWeb.DomainLive do
             <% !@adoptable? -> %>
               Give every skill a name and hours first.
             <% @goal_title -> %>
-              Replaces your goal now, <span class="font-medium text-ink">{@goal_title}</span>,
+              Replaces your current goal, <span class="font-medium text-ink">{@goal_title}</span>,
               and plans your path from these skills.
             <% true -> %>
               Saves these skills as your goal and plans your path from them.

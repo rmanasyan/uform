@@ -158,9 +158,9 @@ defmodule UformWeb.DomainLiveTest do
       assert_push_event(view, "focus", %{to: "#pack-skill-10-name", reveal: "#pack-skill-10"})
       assert view |> element("#pack-finish") |> render() == finish
       assert has_element?(view, "#pack-preview-stale", "Waiting on the new skill")
-      # dimmed no further than 75%, so the muted labels keep AA contrast
-      assert has_element?(view, "#pack-preview [data-stale=true].opacity-75")
-      assert has_element?(view, "#pack-summary-bar p.opacity-75")
+      # dimmed no further than 90%, so the muted labels and units keep AA contrast
+      assert has_element?(view, "#pack-preview [data-stale=true].opacity-90")
+      assert has_element?(view, "#pack-summary-bar p.opacity-90")
     end
 
     test "a blank topic shows the inline error, and no call is made", %{conn: conn} do
@@ -487,7 +487,12 @@ defmodule UformWeb.DomainLiveTest do
       # one primary: the topic's button went secondary when the map came
       assert has_element?(view, "#adopt-pack.bg-primary:not([disabled])", "Make it my goal")
       refute has_element?(view, "#draft-pack.bg-primary")
-      assert has_element?(view, "#adopt-hint", "Elixir Backend Developer")
+
+      assert has_element?(
+               view,
+               "#adopt-hint",
+               "Replaces your current goal, Elixir Backend Developer,"
+             )
 
       {:ok, path, _html} =
         view |> element("#adopt-pack") |> render_click() |> follow_redirect(conn, ~p"/path")
@@ -588,6 +593,30 @@ defmodule UformWeb.DomainLiveTest do
       refute has_element?(view, "#goal-form input[type=radio][checked]")
       # nothing unsaved: the map stays the goal
       assert has_element?(view, "#save-goal[disabled]")
+      # the describe box holds to the skill map's topic width
+      assert has_element?(view, "#describe-goal-form.max-w-xl")
+    end
+
+    test "once the goal is a skill map, the page says so, under Profile's tab", %{
+      conn: conn,
+      scope: scope
+    } do
+      goal_fixture(scope)
+      {:ok, view, _html} = live(conn, ~p"/domain")
+      refute has_element?(view, "#current-map")
+      assert has_element?(view, "nav a[href='/profile'][aria-current=page]")
+
+      pack = %Pack{
+        title: "Sourdough baking",
+        skills: [%Pack.Skill{id: "row-1", name: "Shaping a loaf", level: 1, hours: 2}]
+      }
+
+      {:ok, _goal} = Profiles.adopt_pack(scope, pack)
+      {:ok, view, _html} = live(conn, ~p"/domain")
+
+      assert has_element?(view, "#current-map", "Your goal is the skill map Sourdough baking.")
+      assert has_element?(view, "#current-map-path[href='/path']", "See your path")
+      assert has_element?(view, "#topic-form")
     end
   end
 

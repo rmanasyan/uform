@@ -1074,6 +1074,7 @@ defmodule UformWeb.ProfileLive do
           id="describe-goal-form"
           phx-change="describe_change"
           phx-submit="interpret_goal"
+          class="max-w-xl"
         >
           <.input
             field={@describe_form[:text]}
