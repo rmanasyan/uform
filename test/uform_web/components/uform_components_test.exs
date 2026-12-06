@@ -9,6 +9,45 @@ defmodule UformWeb.UformComponentsTest do
   defp html(component, assigns),
     do: render_component(component, assigns) |> LazyHTML.from_fragment()
 
+  describe "ask_again/1" do
+    defp button(assigns) do
+      doc = html(&UformComponents.ask_again/1, assigns)
+      [button] = doc |> LazyHTML.query("button") |> Enum.to_list()
+      classes = button |> LazyHTML.attribute("class") |> List.first() |> String.split()
+      {button, classes}
+    end
+
+    test "sends its event with its value, labelled, in the AI tint" do
+      {button, class} =
+        button(id: "r", event: "retry", "phx-value-id": "s1", "aria-label": "Ask again: SQL")
+
+      assert LazyHTML.attribute(button, "phx-click") == ["retry"]
+      assert LazyHTML.attribute(button, "phx-value-id") == ["s1"]
+      assert LazyHTML.attribute(button, "aria-label") == ["Ask again: SQL"]
+      assert LazyHTML.attribute(button, "aria-busy") == ["false"]
+      assert LazyHTML.text(button) =~ "Ask again"
+      assert "text-ai-soft-ink!" in class
+      refute "cursor-progress" in class
+    end
+
+    test "while busy it keeps its colour, turns its arrow and says so" do
+      {button, class} = button(id: "r", event: "retry", busy?: true)
+
+      assert LazyHTML.attribute(button, "aria-busy") == ["true"]
+      assert LazyHTML.attribute(button, "data-busy-server") != []
+      # the button's own click spinner stays hidden: the server says when it's done
+      assert button |> LazyHTML.query(".hero-arrow-path-mini:not(.hidden)") |> Enum.count() == 1
+      assert "cursor-progress" in class
+      assert "text-ai-soft-ink!" in class
+    end
+
+    test "the plain tone is the quiet ghost" do
+      {_button, class} = button(id: "r", event: "retry", tone: :plain)
+      refute "text-ai-soft-ink!" in class
+      assert "text-ink-muted" in class
+    end
+  end
+
   describe "estimate_bar/1" do
     test "shows the estimate, the struck baseline and the transfer saving" do
       doc =

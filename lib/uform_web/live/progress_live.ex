@@ -391,30 +391,16 @@ defmodule UformWeb.ProgressLive do
               reason={reason && CoachText.reason(reason)}
             />
         <% end %>
-        <.button
+        <.ask_again
           :if={@retry?}
           id={"#{@id}-refresh"}
-          variant="ghost"
-          size="sm"
-          phx-click="refresh_explanation"
+          event="refresh_explanation"
           phx-value-id={@version_id}
-          aria-busy={to_string(@busy?)}
+          busy?={@busy?}
+          tone={if(@standard?, do: :plain, else: :ai)}
           aria-label={gettext("Ask again: version %{n}", n: @version)}
-          data-busy-server
-          class={[
-            "ml-auto sm:-mr-3",
-            !@standard? &&
-              "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink!",
-            @busy? && "cursor-progress"
-          ]}
-        >
-          <.icon
-            :if={@busy?}
-            name="hero-arrow-path-mini"
-            class="size-4 shrink-0 motion-safe:animate-spin"
-          />
-          {gettext("Ask again")}
-        </.button>
+          class="ml-auto"
+        />
       </div>
       <%!-- the answer's shape: about three lines, five on a phone --%>
       <div :if={@shown == nil} class="mt-2 max-w-[54ch] space-y-2" aria-hidden="true">

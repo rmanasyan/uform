@@ -87,6 +87,11 @@ defmodule UformWeb.Dev.StyleguideLive do
   def handle_event("close_sheet", _params, socket),
     do: {:noreply, assign(socket, sheet_open?: false)}
 
+  # The samples' Ask again buttons ask nothing here.
+  def handle_event(event, _params, socket)
+      when event in ~w(refresh_notes retry_readiness refresh_explanation),
+      do: {:noreply, socket}
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -469,6 +474,32 @@ defmodule UformWeb.Dev.StyleguideLive do
               names={@note_names}
               class="rounded-card p-4"
             />
+          </div>
+          <p class="mt-8 mb-4 max-w-prose text-sm text-ink-muted">
+            Every coach answer has the same Ask again (<code>ask_again/1</code>). It keeps the
+            coach's tint on the plain sheet too, as at the head of the readiness self-check; only a
+            standard summary, which the coach didn't write, takes the quiet tone.
+          </p>
+          <div class="grid max-w-5xl gap-6 md:grid-cols-2">
+            <div
+              id="sg-ask-again-readiness"
+              class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-card border border-line bg-surface p-4 max-sm:min-h-11 max-sm:gap-x-7"
+            >
+              <.ai_badge status={:fallback} label="Self-check" reason="AI is unavailable" />
+              <.ask_again id="sg-ask-again-ai" event="retry_readiness" class="max-sm:-ml-4" />
+            </div>
+            <div
+              id="sg-ask-again-standard"
+              class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-line bg-surface p-4 max-sm:min-h-11"
+            >
+              <.ai_badge status={:fallback} label="Standard summary" reason="AI took too long" />
+              <.ask_again
+                id="sg-ask-again-plain"
+                event="refresh_explanation"
+                tone={:plain}
+                class="ml-auto"
+              />
+            </div>
           </div>
         </.guide_section>
 

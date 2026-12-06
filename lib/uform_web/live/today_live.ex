@@ -1077,32 +1077,24 @@ defmodule UformWeb.TodayLive do
   attr :reason, :atom, required: true
   attr :busy?, :boolean, default: false
 
-  # The "Self-check" badge with its reason and Ask again, as the coach notes have it.
+  # The "Self-check" badge with its reason and Ask again, as the coach notes
+  # have them: the coach's control in its tint, though the sheet is plain.
   defp readiness_fallback_head(assigns) do
     ~H"""
-    <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11">
+    <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7">
       <.ai_badge
         id="readiness-badge"
         status={:fallback}
         label="Self-check"
         reason={CoachText.reason(@reason)}
       />
-      <.button
+      <.ask_again
         id="readiness-retry"
-        variant="ghost"
-        size="sm"
-        phx-click="retry_readiness"
+        event="retry_readiness"
+        busy?={@busy?}
         aria-label="Ask again: readiness check"
-        aria-busy={to_string(@busy?)}
-        data-busy-server
-        class={["sm:-mr-3", @busy? && "cursor-progress"]}
-      >
-        <.icon
-          :if={@busy?}
-          name="hero-arrow-path-mini"
-          class="size-4 shrink-0 motion-safe:animate-spin"
-        /> Ask again
-      </.button>
+        class="max-sm:-ml-4"
+      />
     </div>
     """
   end

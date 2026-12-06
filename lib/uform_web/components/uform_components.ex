@@ -1254,6 +1254,54 @@ defmodule UformWeb.UformComponents do
   end
 
   @doc """
+  "Ask again" for a coach answer: a small ghost button that sends `event`,
+  with any `phx-value-*` and `aria-label` passed through. While `busy?` it
+  keeps its colour with a turning arrow and `aria-busy`, so focus stays on it
+  (`data-busy-server`: the server, not a click, says when it's done).
+
+  `tone={:ai}` (the default) sets it in the AI tint's ink with a tinted
+  hover, which is what makes it read as a button on the coach's tint and on
+  the plain sheet beside a coach badge; `:plain` is the quiet ghost, for a
+  standard summary. `class` places it; on phones, where it wraps under its
+  badge, pull it back by its padding (`max-sm:-ml-4`) and widen the row's gap
+  as much (`max-sm:gap-x-7`), so its label starts on the badge's edge.
+  """
+  attr :id, :string, required: true
+  attr :event, :string, required: true
+  attr :busy?, :boolean, default: false
+  attr :tone, :atom, values: [:ai, :plain], default: :ai
+  attr :class, :any, default: nil
+  attr :rest, :global
+
+  def ask_again(assigns) do
+    ~H"""
+    <.button
+      id={@id}
+      variant="ghost"
+      size="sm"
+      phx-click={@event}
+      aria-busy={to_string(@busy?)}
+      data-busy-server
+      class={[
+        "sm:-mr-3",
+        @tone == :ai &&
+          "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink!",
+        @busy? && "cursor-progress",
+        @class
+      ]}
+      {@rest}
+    >
+      <.icon
+        :if={@busy?}
+        name="hero-arrow-path-mini"
+        class="size-4 shrink-0 motion-safe:animate-spin"
+      />
+      {gettext("Ask again")}
+    </.button>
+    """
+  end
+
+  @doc """
   The coach's transfer notes for one step, on the AI tint, in a compact form:
   a status badge and "Ask again", the suggestion (`UformWeb.CoachText.adjust/3`,
   led by the step's hours), the micro-task and the first thing that carries
@@ -1298,28 +1346,15 @@ defmodule UformWeb.UformComponents do
            badge's edge. --%>
       <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7">
         <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} />
-        <.button
+        <.ask_again
           :if={@result != :loading}
           id={"#{@id}-refresh"}
-          variant="ghost"
-          size="sm"
-          phx-click="refresh_notes"
+          event="refresh_notes"
           phx-value-id={@step_id}
-          aria-busy={to_string(@busy?)}
+          busy?={@busy?}
           aria-label={@step_name && gettext("Ask again: %{name}", name: @step_name)}
-          data-busy-server
-          class={[
-            "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink! max-sm:-ml-4 sm:-mr-3",
-            @busy? && "cursor-progress"
-          ]}
-        >
-          <.icon
-            :if={@busy?}
-            name="hero-arrow-path-mini"
-            class="size-4 shrink-0 motion-safe:animate-spin"
-          />
-          {gettext("Ask again")}
-        </.button>
+          class="max-sm:-ml-4"
+        />
       </div>
       <%!-- the compact answer's shape: the suggestion, then two short blocks --%>
       <div :if={@busy? and @notes == nil} class="mt-3 max-w-[54ch] space-y-4" aria-hidden="true">
