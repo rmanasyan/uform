@@ -75,6 +75,8 @@ defmodule UformWeb.M3FlowsTest do
     assert has_element?(today, "#budget")
 
     {:ok, progress, _html} = conn |> recycle() |> live(~p"/progress")
+    # the replan's explanation is asked for on mount; let it finish
+    render_async(progress)
     assert has_element?(progress, "#done-steps")
 
     assert progress

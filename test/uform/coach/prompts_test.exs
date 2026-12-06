@@ -46,4 +46,53 @@ defmodule Uform.Coach.PromptsTest do
     assert request.schema["required"] |> Enum.sort() == ~w(kind skills title unknown_terms)
     assert is_function(request.parse, 1)
   end
+
+  describe "explain_replan/3" do
+    @names %{"docker" => "Docker", "sql" => "SQL"}
+    @context %{goal_title: "Backend", version: 2}
+
+    test "leaves out groups with nothing in them" do
+      diff = %{
+        "added" => [],
+        "removed" => [%{"key" => "docker", "to" => 2}],
+        "moved" => [],
+        "delta_minutes" => -432,
+        "delta_finish_days" => -11
+      }
+
+      %{prompt: prompt} = Prompts.explain_replan(diff, @names, @context)
+      assert prompt =~ "Removed skills: Docker"
+      refute prompt =~ "Added skills"
+      refute prompt =~ "Moved in the order"
+      refute prompt =~ "none"
+      refute prompt =~ "week or deadline"
+    end
+
+    test "gives the figures as the caller formatted them" do
+      diff = %{"added" => [], "removed" => [], "moved" => [], "delta_minutes" => -432}
+      figures = %{study: "−7.2 h", finish: "11 days sooner"}
+
+      %{prompt: prompt} =
+        Prompts.explain_replan(diff, @names, Map.put(@context, :figures, figures))
+
+      assert prompt =~ "Study time: −7.2 h"
+      assert prompt =~ "Finish date: 11 days sooner"
+      refute prompt =~ "432"
+    end
+
+    test "without figures it falls back to the raw numbers" do
+      diff = %{"delta_minutes" => 90, "delta_finish_days" => 2, "budget_changed" => true}
+      %{prompt: prompt} = Prompts.explain_replan(diff, @names, @context)
+      assert prompt =~ "+90 minutes"
+      assert prompt =~ "2 days later"
+      assert prompt =~ "week or deadline changed"
+    end
+
+    test "the system prompt asks what it means, not a recap, and not what didn't change" do
+      %{system: system} = Prompts.explain_replan(%{}, @names, @context)
+      assert system =~ "Don't recap"
+      assert system =~ "Don't mention anything that didn't change"
+      assert system =~ "2 to 4"
+    end
+  end
 end

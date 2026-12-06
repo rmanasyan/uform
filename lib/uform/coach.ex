@@ -175,21 +175,28 @@ defmodule Uform.Coach do
   An answer is stored on the version (`coach`) and returned as `:ai`. A failure
   returns the stored explanation as `:cached` with the reason, else `fallback`
   (the caller's sentences, built from the diff) as `:fallback`; fallbacks are
-  never stored. A version with no diff, or another user's, is `:not_found`.
+  never stored. `figures` are the study time and finish change as the app
+  words them, for the prompt (see `UformWeb.PlanText.replan_figures/1`). A version with no diff, or another user's, is `:not_found`.
   """
-  @spec explain_replan(Scope.t(), Ecto.UUID.t(), [String.t()]) ::
+  @spec explain_replan(Scope.t(), Ecto.UUID.t(), [String.t()], map()) ::
           {:ok, Result.t()} | {:error, :not_found}
-  def explain_replan(%Scope{} = scope, path_id, fallback) when is_list(fallback) do
+  def explain_replan(%Scope{} = scope, path_id, fallback, figures \\ %{})
+      when is_list(fallback) do
     case Paths.get_version(scope, path_id) do
-      {:ok, %LearningPath{diff: %{} = diff} = path} -> explain(scope, path, diff, fallback)
-      {:ok, %LearningPath{}} -> {:error, :not_found}
-      {:error, :not_found} -> {:error, :not_found}
+      {:ok, %LearningPath{diff: %{} = diff} = path} ->
+        explain(scope, path, diff, fallback, figures)
+
+      {:ok, %LearningPath{}} ->
+        {:error, :not_found}
+
+      {:error, :not_found} ->
+        {:error, :not_found}
     end
   end
 
-  defp explain(scope, path, diff, fallback) do
+  defp explain(scope, path, diff, fallback, figures) do
     names = scope |> Profiles.graph() |> Map.fetch!(:skills) |> skill_names()
-    context = %{goal_title: goal_title(scope), version: path.version}
+    context = %{goal_title: goal_title(scope), version: path.version, figures: figures}
 
     case ask(scope, Requests.explain_replan(diff, names, context)) do
       {:ok, %Response{value: %ReplanExplanation{sentences: sentences}, model: model}} ->

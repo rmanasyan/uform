@@ -259,7 +259,7 @@ defmodule UformWeb.PlanText do
 
       iex> diff = %{"added" => [%{"key" => "docker", "to" => 2}], "removed" => [], "moved" => [], "delta_minutes" => 60, "delta_finish_days" => 0}
       iex> UformWeb.PlanText.replan_sentences(diff, %{"docker" => "Docker"})
-      ["This version adds Docker.", "That's 1 h more study, and the finish date stays the same."]
+      ["This version adds Docker.", "That's 1\u00A0h more study, and the finish date stays the same."]
   """
   @spec replan_sentences(map(), %{String.t() => String.t()}) :: [String.t()]
   def replan_sentences(diff, names) do
@@ -291,6 +291,33 @@ defmodule UformWeb.PlanText do
     end
   end
 
+  # A number joined to its unit with a no-break space, so a line never ends
+  # between "7.2" and "h".
+  defp tight(text), do: String.replace(text, " ", "\u00A0")
+
+  @doc """
+  The study time and finish change of a stored `diff` as the app words them
+  (`%{study: "−7.2 h", finish: "11 days sooner"}`), for the coach's prompt. A
+  figure that didn't change is `nil`.
+
+  ## Examples
+
+      iex> UformWeb.PlanText.replan_figures(%{"delta_minutes" => -90, "delta_finish_days" => -2})
+      %{study: "−1.5 h", finish: "2 days sooner"}
+      iex> UformWeb.PlanText.replan_figures(%{"delta_minutes" => 0, "delta_finish_days" => 0})
+      %{study: nil, finish: nil}
+  """
+  @spec replan_figures(map()) :: %{study: String.t() | nil, finish: String.t() | nil}
+  def replan_figures(diff) do
+    minutes = diff["delta_minutes"]
+    days = diff["delta_finish_days"]
+
+    %{
+      study: if(is_integer(minutes) and minutes != 0, do: Format.signed_duration(minutes)),
+      finish: if(is_integer(days) and days != 0, do: Format.days_shift(days))
+    }
+  end
+
   defp diff_names(items, names),
     do: for(%{"key" => key} <- List.wrap(items), do: skill_name(names, key))
 
@@ -304,16 +331,16 @@ defmodule UformWeb.PlanText do
   end
 
   defp study_phrase(minutes) when is_integer(minutes) and minutes > 0,
-    do: "#{Format.duration(minutes)} more study"
+    do: "#{tight(Format.duration(minutes))} more study"
 
   defp study_phrase(minutes) when is_integer(minutes) and minutes < 0,
-    do: "#{Format.duration(-minutes)} less study"
+    do: "#{tight(Format.duration(-minutes))} less study"
 
   defp study_phrase(_none), do: nil
 
   defp finish_phrase(days) do
     case Format.days_shift_parts(days) do
-      {:days, count, direction} -> "finish moves #{count} #{direction}"
+      {:days, count, direction} -> "finish moves #{tight(count)} #{direction}"
       {:text, "same finish date"} -> "finish date stays the same"
       {:text, _none} -> nil
     end

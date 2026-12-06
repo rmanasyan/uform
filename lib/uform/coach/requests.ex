@@ -54,8 +54,9 @@ defmodule Uform.Coach.Requests do
   version's stored diff map, `names` maps skill keys to display names.
   """
   @spec explain_replan(map(), %{String.t() => String.t()}, %{
-          goal_title: String.t(),
-          version: pos_integer()
+          required(:goal_title) => String.t(),
+          required(:version) => pos_integer(),
+          optional(:figures) => map()
         }) :: Request.t()
   def explain_replan(diff, names, context) do
     %{system: system, prompt: prompt} = Prompts.explain_replan(diff, names, context)

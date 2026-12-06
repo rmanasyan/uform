@@ -233,7 +233,7 @@ defmodule UformWeb.PlanTextTest do
     test "names what was added and dropped, then the hours and the finish date" do
       assert PlanText.replan_sentences(@diff, @replan_names) == [
                "This version adds Docker and drops SQL.",
-               "That's 4.5 h more study, and the finish moves 3 days later."
+               "That's 4.5\u00A0h more study, and the finish moves 3\u00A0days later."
              ]
     end
 
@@ -246,7 +246,7 @@ defmodule UformWeb.PlanTextTest do
              ) ==
                [
                  "This version drops Docker.",
-                 "That's 1.5 h less study, and the finish moves 1 day sooner."
+                 "That's 1.5\u00A0h less study, and the finish moves 1\u00A0day sooner."
                ]
     end
 
@@ -287,7 +287,22 @@ defmodule UformWeb.PlanTextTest do
       }
 
       assert PlanText.replan_sentences(diff, @replan_names) ==
-               ["Same steps in the same order.", "That's 30 min more study."]
+               ["Same steps in the same order.", "That's 30\u00A0min more study."]
+    end
+
+    test "numbers are joined to their units with no-break spaces" do
+      [_, second] = PlanText.replan_sentences(@diff, @replan_names)
+      assert second =~ "4.5\u00A0h"
+      assert second =~ "3\u00A0days"
+      refute second =~ "4.5 h"
+      refute second =~ "3 days"
+    end
+
+    test "replan_figures words the changes the way the app does" do
+      assert PlanText.replan_figures(@diff) == %{study: "+4.5 h", finish: "3 days later"}
+
+      assert PlanText.replan_figures(%{"delta_minutes" => 0, "delta_finish_days" => nil}) ==
+               %{study: nil, finish: nil}
     end
 
     test "an unknown key shows as itself" do

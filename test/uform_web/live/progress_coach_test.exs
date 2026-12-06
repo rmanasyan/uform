@@ -165,4 +165,162 @@ defmodule UformWeb.ProgressCoachTest do
     refute has_element?(view, "[id^=replan-explanation]")
     refute_received {:llm_call, :explain_replan, _}
   end
+
+  describe "the standard summary and retry" do
+    test "the summary is plain text beside its badge, not an AI block", %{
+      conn: conn,
+      scope: scope
+    } do
+      replanned(scope)
+      script_llm(self(), %{explain_replan: fn _ -> error(:timeout) end})
+
+      {:ok, view, _html} = live(conn, ~p"/progress")
+      render_async(view)
+
+      assert has_element?(view, "#replan-explanation-text.text-ink-muted")
+      refute has_element?(view, "#replan-explanation.bg-ai-soft")
+      assert has_element?(view, "#replan-explanation-refresh", "Ask again")
+
+      assert has_element?(
+               view,
+               ~s|#replan-explanation-refresh[aria-label="Ask again: version 2"]|
+             )
+    end
+
+    test "Ask again keeps the summary shown while it runs, then shows the answer", %{
+      conn: conn,
+      scope: scope
+    } do
+      replanned(scope)
+      counter = start_supervised!({Agent, fn -> 0 end})
+
+      script_llm(self(), %{
+        explain_replan: fn _ ->
+          if Agent.get_and_update(counter, &{&1, &1 + 1}) == 0 do
+            error(:timeout)
+          else
+            receive do
+              :go -> {:ok, response(:explain_replan)}
+            end
+          end
+        end
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/progress")
+      render_async(view)
+      assert_received {:llm_call, :explain_replan, _}
+      assert has_element?(view, "#replan-explanation [data-status=fallback]")
+
+      view |> element("#replan-explanation-refresh") |> render_click()
+      # a second press mid-call changes nothing
+      view |> element("#replan-explanation-refresh") |> render_click()
+      assert_receive {:llm_call, :explain_replan, pid}
+
+      assert has_element?(view, "#replan-explanation[aria-busy=true]")
+      assert has_element?(view, "#replan-explanation-refresh[aria-busy=true][data-busy-server]")
+      assert has_element?(view, "#replan-explanation-text", "Docker")
+
+      send(pid, :go)
+      render_async(view)
+
+      assert has_element?(view, "#replan-explanation [data-status=ai]")
+      refute has_element?(view, "#replan-explanation-refresh")
+      assert has_element?(view, "#replan-explanation.bg-ai-soft")
+      refute_received {:llm_call, :explain_replan, _}
+    end
+
+    test "a saved answer with a reason can be asked again, a fresh one cannot", %{
+      conn: conn,
+      scope: scope
+    } do
+      v2 = replanned(scope)
+
+      {:ok, _} =
+        Paths.put_path_coach(scope, v2.id, %{"explanation" => ["Saved."], "model" => "m"})
+
+      script_llm(self(), %{explain_replan: fn _ -> error(:overloaded) end})
+
+      {:ok, view, _html} = live(conn, ~p"/progress")
+      refute has_element?(view, "#replan-explanation-refresh")
+
+      render_hook(view, "refresh_explanation", %{"id" => v2.id})
+
+      render_async(view)
+
+      assert has_element?(view, "#replan-explanation [data-status=cached]", "AI is overloaded")
+      assert has_element?(view, "#replan-explanation-text", "Saved.")
+      assert has_element?(view, "#replan-explanation-refresh")
+    end
+
+    test "an id that isn't the active version is ignored", %{conn: conn, scope: scope} do
+      replanned(scope)
+      script_llm(self())
+      {:ok, view, _html} = live(conn, ~p"/progress")
+      render_async(view)
+      assert_received {:llm_call, :explain_replan, _}
+
+      [v1] = Enum.filter(Paths.list_versions(scope), &(&1.version == 1))
+      render_hook(view, "refresh_explanation", %{"id" => v1.id})
+      render_hook(view, "refresh_explanation", %{"id" => Ecto.UUID.generate()})
+      render_hook(view, "refresh_explanation", %{})
+      render_hook(view, "refresh_explanation", %{"id" => 5})
+      assert has_element?(view, "#replan-explanation [data-status=ai]")
+      refute_received {:llm_call, :explain_replan, _}
+    end
+  end
+
+  test "the loading box has the answer's shape, and the container is a polite live region", %{
+    conn: conn,
+    scope: scope
+  } do
+    replanned(scope)
+
+    script_llm(self(), %{
+      explain_replan: fn _ ->
+        receive do
+          :go -> {:ok, response(:explain_replan)}
+        end
+      end
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/progress")
+    assert_receive {:llm_call, :explain_replan, pid}
+    assert has_element?(view, "#replan-explanation[aria-live=polite] .skeleton.sm\\:hidden")
+    assert has_element?(view, "#replan-explanation .max-w-\\[54ch\\]")
+    send(pid, :go)
+    render_async(view)
+    refute has_element?(view, "#replan-explanation .skeleton")
+  end
+
+  test "sentences are joined without a trailing space", %{conn: conn, scope: scope} do
+    v2 = replanned(scope)
+
+    {:ok, _} =
+      Paths.put_path_coach(scope, v2.id, %{"explanation" => ["One.", "Two."], "model" => "m"})
+
+    script_llm(self())
+
+    {:ok, view, _html} = live(conn, ~p"/progress")
+    html = view |> element("#replan-explanation-text") |> render()
+    text = html |> LazyHTML.from_fragment() |> LazyHTML.text()
+    # exactly one space between the sentences, none after the last
+    assert text == "One. Two."
+  end
+
+  test "a replan clears the superseded version's live state", %{conn: conn, scope: scope} do
+    replanned(scope)
+    script_llm(self(), %{explain_replan: fn _ -> error(:timeout) end})
+
+    {:ok, view, _html} = live(conn, ~p"/progress")
+    render_async(view)
+    assert has_element?(view, "#version-2 #replan-explanation [data-status=fallback]")
+
+    {:ok, _} = Profiles.exclude_goal_skill(scope, "sql")
+    {:ok, v3} = Paths.generate(scope, Date.utc_today())
+    assert v3.version == 3
+    render_async(view)
+
+    assert has_element?(view, "#version-3 #replan-explanation")
+    refute has_element?(view, "#version-2 [id^=replan-explanation]")
+  end
 end

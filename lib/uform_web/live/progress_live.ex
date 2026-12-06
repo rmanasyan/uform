@@ -28,6 +28,23 @@ defmodule UformWeb.ProgressLive do
   def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, load(socket)}
   def handle_info({:path_changed, _path_id}, socket), do: {:noreply, load(socket)}
 
+  # Asks again for the active version only: the id held in assigns decides,
+  # the param just has to agree with it. A call already running changes nothing.
+  @impl true
+  def handle_event("refresh_explanation", %{"id" => id}, socket) when is_binary(id) do
+    case active_version(socket) do
+      %LearningPath{id: ^id} = version ->
+        if notes_loading?(socket.assigns.explanations[id]),
+          do: {:noreply, socket},
+          else: {:noreply, start_explanation(socket, version)}
+
+      _other ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("refresh_explanation", _params, socket), do: {:noreply, socket}
+
   @impl true
   def handle_async({:explain, id}, {:ok, {:ok, %Result{} = result}}, socket),
     do: {:noreply, update(socket, :explanations, &Map.put(&1, id, result))}
@@ -80,14 +97,18 @@ defmodule UformWeb.ProgressLive do
   # for, so a reload mid-call changes nothing), else the stored one, else one
   # call. A version without a diff has nothing to explain.
   defp ensure_explanation(socket) do
-    case Enum.find(socket.assigns.versions, &(&1.status == :active and is_map(&1.diff))) do
+    case active_version(socket) do
       %LearningPath{} = version -> explain_version(socket, version)
       nil -> socket
     end
   end
 
+  # The active version, when it has a diff to explain.
+  defp active_version(socket),
+    do: Enum.find(socket.assigns.versions, &(&1.status == :active and is_map(&1.diff)))
+
   defp explain_version(socket, %LearningPath{id: id} = version) do
-    %{explanations: explanations, current_scope: scope} = socket.assigns
+    explanations = socket.assigns.explanations
 
     cond do
       is_map_key(explanations, id) ->
@@ -97,14 +118,21 @@ defmodule UformWeb.ProgressLive do
         assign(socket, explanations: Map.put(explanations, id, cached))
 
       true ->
-        fallback = fallback_sentences(version, socket)
-
-        socket
-        |> assign(explanations: Map.put(explanations, id, :loading))
-        |> start_async({:explain, id}, fn -> Coach.explain_replan(scope, id, fallback) end,
-          supervisor: Uform.TaskSupervisor
-        )
+        start_explanation(socket, version)
     end
+  end
+
+  # One call: what is shown stays under it (`{:loading, previous}`).
+  defp start_explanation(socket, %LearningPath{id: id} = version) do
+    scope = socket.assigns.current_scope
+    fallback = fallback_sentences(version, socket)
+    figures = PlanText.replan_figures(version.diff)
+
+    socket
+    |> update(:explanations, &Map.put(&1, id, notes_asking(&1[id])))
+    |> start_async({:explain, id}, fn -> Coach.explain_replan(scope, id, fallback, figures) end,
+      supervisor: Uform.TaskSupervisor
+    )
   end
 
   defp fallback_sentences(version, socket),
@@ -290,6 +318,9 @@ defmodule UformWeb.ProgressLive do
                 else: "replan-explanation-#{version.version}"
               )
             }
+            version_id={version.id}
+            version={version.version}
+            active?={version.status == :active}
             result={explanation(version, @explanations)}
           />
           <.diff_list :if={version.diff} diff={version.diff} names={@names} class="mt-2" />
@@ -303,55 +334,128 @@ defmodule UformWeb.ProgressLive do
   end
 
   # What to show for a version's explanation: the live state for the active
-  # one, the stored answer for the others (nothing when there is none).
-  defp explanation(version, explanations),
+  # one, the stored answer for the others (nothing when there is none), so a
+  # replan never leaves a stale fallback or spinner on the version it replaced.
+  defp explanation(%LearningPath{status: :active} = version, explanations),
     do: Map.get(explanations, version.id) || Coach.cached_explanation(version)
 
-  # The coach's account of a replan, on the AI tint: a badge, then 1-4
-  # sentences, or a skeleton the size of them while the first call runs.
+  defp explanation(version, _explanations), do: Coach.cached_explanation(version)
+
+  # The coach's account of a replan. An AI or saved answer sits on the AI
+  # tint; the standard summary (the diff in words) is plain muted text beside
+  # its badge. While the first call runs a skeleton the size of an answer
+  # shows; asking again keeps the previous text. Only the active version
+  # (`:active?`) can ask again.
   attr :id, :string, required: true
-  attr :result, :any, required: true, doc: "a `Result` or `:loading`"
+  attr :version_id, :string, required: true
+  attr :version, :integer, required: true
+  attr :active?, :boolean, required: true
+  attr :result, :any, required: true, doc: "a `Result`, `:loading` or `{:loading, Result}`"
 
   defp replan_explanation(assigns) do
+    {shown, busy?} =
+      case assigns.result do
+        :loading -> {nil, true}
+        {:loading, %Result{} = previous} -> {previous, true}
+        %Result{} = result -> {result, false}
+      end
+
     assigns =
       assign(assigns,
-        loading?: assigns.result == :loading,
-        sentences: if(match?(%Result{}, assigns.result), do: assigns.result.value, else: [])
+        shown: shown,
+        busy?: busy?,
+        standard?: match?(%Result{status: :fallback}, shown),
+        retry?: assigns.active? and retry?(shown)
       )
 
     ~H"""
     <div
       id={@id}
-      aria-busy={to_string(@loading?)}
-      class="mt-2 rounded-card bg-ai-soft px-3 py-2.5 text-sm text-ai-soft-ink"
+      aria-busy={to_string(@busy?)}
+      aria-live={@active? && "polite"}
+      class={[
+        "mt-2 text-sm",
+        !@standard? && "rounded-card bg-ai-soft px-3 py-2.5 text-ai-soft-ink"
+      ]}
     >
-      <%= case @result do %>
-        <% :loading -> %>
-          <.ai_badge id={"#{@id}-badge"} status={:loading} />
-          <div class="mt-2.5 space-y-2" aria-hidden="true">
-            <div class="skeleton skeleton-on-tint h-4 w-full" />
-            <div class="skeleton skeleton-on-tint h-4 w-4/5" />
-          </div>
-        <% %Result{status: :fallback, reason: reason} -> %>
-          <.ai_badge
-            id={"#{@id}-badge"}
-            status={:fallback}
-            reason={reason && CoachText.reason(reason)}
-            label="Standard summary"
-          />
-        <% %Result{status: status, reason: reason} -> %>
-          <.ai_badge
-            id={"#{@id}-badge"}
-            status={status}
-            reason={reason && CoachText.reason(reason)}
-          />
-      <% end %>
-      <p :if={!@loading?} class="mt-2 max-w-[54ch] text-pretty">
-        <%= for sentence <- @sentences do %>
-          <.coach_text text={CoachText.sentence(sentence)} />{" "}
+      <%!-- as tall with or without "Ask again", so the row never moves --%>
+      <div class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 max-sm:min-h-11">
+        <%= case @shown do %>
+          <% nil -> %>
+            <.ai_badge id={"#{@id}-badge"} status={:loading} />
+          <% %Result{status: :fallback, reason: reason} = result -> %>
+            <.ai_badge
+              id={"#{@id}-badge"}
+              status={if(@busy?, do: :loading, else: :fallback)}
+              reason={reason && CoachText.reason(reason)}
+              label={if(@busy?, do: nil, else: "Standard summary")}
+            />
+            <p id={"#{@id}-text"} class="min-w-0 text-pretty text-ink-muted">
+              <.sentences list={result.value} />
+            </p>
+          <% %Result{status: status, reason: reason} -> %>
+            <.ai_badge
+              id={"#{@id}-badge"}
+              status={if(@busy?, do: :loading, else: status)}
+              reason={reason && CoachText.reason(reason)}
+            />
         <% end %>
+        <.button
+          :if={@retry?}
+          id={"#{@id}-refresh"}
+          variant="ghost"
+          size="sm"
+          phx-click="refresh_explanation"
+          phx-value-id={@version_id}
+          aria-busy={to_string(@busy?)}
+          aria-label={gettext("Ask again: version %{n}", n: @version)}
+          data-busy-server
+          class={[
+            "ml-auto sm:-mr-3",
+            !@standard? &&
+              "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink!",
+            @busy? && "cursor-progress"
+          ]}
+        >
+          <.icon
+            :if={@busy?}
+            name="hero-arrow-path-mini"
+            class="size-4 shrink-0 motion-safe:animate-spin"
+          />
+          {gettext("Ask again")}
+        </.button>
+      </div>
+      <%!-- the answer's shape: about three lines, five on a phone --%>
+      <div :if={@shown == nil} class="mt-2 max-w-[54ch] space-y-2" aria-hidden="true">
+        <div class="skeleton skeleton-on-tint h-4 w-full" />
+        <div class="skeleton skeleton-on-tint h-4 w-full" />
+        <div class="skeleton skeleton-on-tint h-4 w-3/5" />
+        <div class="skeleton skeleton-on-tint h-4 w-full sm:hidden" />
+        <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
+      </div>
+      <p
+        :if={@shown && !@standard?}
+        id={"#{@id}-text"}
+        class="mt-2 max-w-[54ch] text-pretty"
+      >
+        <.sentences list={@shown.value} />
       </p>
     </div>
+    """
+  end
+
+  # A saved answer that came back with a reason, or the standard summary:
+  # the cases where asking again can help.
+  defp retry?(%Result{status: :fallback}), do: true
+  defp retry?(%Result{status: :cached, reason: reason}), do: reason != nil
+  defp retry?(_other), do: false
+
+  # Sentences joined by one space, none after the last.
+  attr :list, :list, required: true
+
+  defp sentences(assigns) do
+    ~H"""
+    <.coach_text text={Enum.map_join(@list, " ", &CoachText.sentence/1)} />
     """
   end
 
