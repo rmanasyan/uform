@@ -74,6 +74,7 @@ defmodule UformWeb.Router do
       live "/gaps", GapsLive, :index
       live "/progress", ProgressLive, :index
       live "/profile", ProfileLive, :edit
+      live "/domain", DomainLive, :index
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
     end
