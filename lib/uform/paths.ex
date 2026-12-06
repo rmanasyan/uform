@@ -35,7 +35,7 @@ defmodule Uform.Paths do
   alias Uform.Accounts.Scope
   alias Uform.Paths.{LearningPath, PathStep, Progress, StudySession}
   alias Uform.Planning
-  alias Uform.Planning.{Replanner, Scheduler, Step}
+  alias Uform.Planning.{Diff, Replanner, Scheduler, Step}
   alias Uform.Profiles
   alias Uform.Repo
 
@@ -200,21 +200,30 @@ defmodule Uform.Paths do
       for %Step{status: :pending} = step <- plan.steps,
           do: %{step | minutes: max(step.minutes - logged_for(logged, step.key), 0)}
 
-    diff =
-      Replanner.diff(
-        old_pending,
-        new_pending,
-        finish_from(old_pending, availability, today),
-        finish_from(new_pending, availability, today)
-      )
+    old_pending
+    |> Replanner.diff(
+      new_pending,
+      finish_from(old_pending, availability, today),
+      finish_from(new_pending, availability, today)
+    )
+    |> diff_to_map()
+    |> Map.put("budget_changed", old.budget_snapshot != budget)
+  end
 
+  @doc """
+  A `Uform.Planning.Diff` as the JSON-safe map a path stores in `diff`
+  (without `"budget_changed"`, which only a stored replan knows):
+  `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
+  "delta_minutes" => n, "delta_finish_days" => n | nil}`.
+  """
+  @spec diff_to_map(Diff.t()) :: %{String.t() => term()}
+  def diff_to_map(%Diff{} = diff) do
     %{
       "added" => encode_ids(diff.added),
       "removed" => encode_ids(diff.removed),
       "moved" => encode_ids(diff.moved),
       "delta_minutes" => diff.delta_minutes,
-      "delta_finish_days" => diff.delta_finish_days,
-      "budget_changed" => old.budget_snapshot != budget
+      "delta_finish_days" => diff.delta_finish_days
     }
   end
 

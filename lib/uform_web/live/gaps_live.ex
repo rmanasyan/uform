@@ -392,19 +392,6 @@ defmodule UformWeb.GapsLive do
 
   ## Text
 
-  defp skills_word(1), do: "skill"
-  defp skills_word(_n), do: "skills"
-
-  # Years of experience scale every estimate alike, so the list says it once.
-  defp experience_factor(gaps, steps) do
-    Enum.find_value(gaps, fn gap ->
-      case steps[gap.key] do
-        %{experience_factor: factor} when factor != 1.0 -> factor
-        _other -> nil
-      end
-    end)
-  end
-
   defp builds_on_line(names, [_one] = keys),
     do: PlanText.join(names_of(names, keys)) <> " builds on it"
 
@@ -516,7 +503,11 @@ defmodule UformWeb.GapsLive do
     gaps = assigns.for_goal ++ assigns.needed_first
 
     assigns =
-      assign(assigns, count: length(gaps), experience: experience_factor(gaps, assigns.steps))
+      assign(assigns,
+        count: length(gaps),
+        # years of experience scale every estimate alike, so the list says it once
+        experience: PlanText.experience_factor(Enum.map(gaps, &assigns.steps[&1.key]))
+      )
 
     ~H"""
     <section id="to-learn" aria-labelledby="to-learn-title">
@@ -532,7 +523,7 @@ defmodule UformWeb.GapsLive do
         </.button>
       </div>
       <p :if={@count > 0} id="to-learn-total" class="mt-1 text-sm text-ink-muted text-pretty">
-        <.reading text={to_string(@count)} class="text-ink" /> {skills_word(@count)},
+        <.reading text={to_string(@count)} class="text-ink" /> {Format.noun(@count, "skill")},
         <.reading minutes={@total_minutes} class="text-ink" /> of study in all.
         <span :if={@experience}>
           Estimates include <.experience_note factor={@experience} />.
@@ -736,13 +727,7 @@ defmodule UformWeb.GapsLive do
               <.known_name name={PlanText.skill_name(@names, step.key)} origin={@origins[step.key]} />
               <.level_change from={step.from} to={step.to} class="mt-1" />
               <p class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
-                <.why_skipped
-                  reason={PlanText.skipped_reason(step, @names)}
-                  discount={step.discount}
-                  transfer_from={
-                    step.transfer_from && PlanText.skill_name(@names, step.transfer_from)
-                  }
-                />
+                <.why_skipped reason={PlanText.skipped_reason_parts(step, @names)} />
               </p>
               <p :if={step.transfer_note} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
                 {step.transfer_note}

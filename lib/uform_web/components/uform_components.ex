@@ -448,16 +448,11 @@ defmodule UformWeb.UformComponents do
   end
 
   defp reading_value(%{minutes: minutes, fixed: fixed}) when is_integer(minutes) do
-    [value, unit] = String.split(duration_text(minutes, fixed), " ", parts: 2)
+    [value, unit] = String.split(Format.duration(minutes, fixed: fixed), " ", parts: 2)
     {value, unit}
   end
 
   defp reading_value(%{text: text}) when is_binary(text), do: {text, nil}
-
-  defp duration_text(minutes, true) when minutes >= 60,
-    do: :erlang.float_to_binary(round(minutes / 6) / 10, decimals: 1) <> " h"
-
-  defp duration_text(minutes, _fixed), do: Format.duration(minutes)
 
   # {class, text} runs: plain text (no class), the last whole digit and the
   # point closed up in tracking-point, and every space in the body face.
@@ -580,14 +575,15 @@ defmodule UformWeb.UformComponents do
   # A run of text whose figures are readings. Each part is {text, face}
   # (`:figure`, `:saving` in cool, or plain `:text`); the spaces live inside
   # the texts, so the run reads as one phrase ("11.4 h left of 11.8 h") to a
-  # screen reader and to tests.
+  # screen reader and to tests. `figure_class` colours the plain figures.
   attr :parts, :list, required: true
   attr :class, :any, default: nil
+  attr :figure_class, :any, default: nil
   attr :rest, :global
 
   defp phrase(assigns) do
     ~H"""
-    <span class={@class} {@rest} phx-no-format><%= for {text, face} <- @parts do %><%= if face == :text do %>{text}<% else %><.reading text={text} class={face == :saving && "text-cool"} /><% end %><% end %></span>
+    <span class={@class} {@rest} phx-no-format><%= for {text, face} <- @parts do %><%= if face == :text do %>{text}<% else %><.reading text={text} class={if face == :saving, do: "text-cool", else: @figure_class} /><% end %><% end %></span>
     """
   end
 
@@ -650,9 +646,9 @@ defmodule UformWeb.UformComponents do
   `:done` (an ok check; it keeps its reading but no bar, note or reasons)
   or `:skipped`. A skipped step takes no study time, so it shows no level
   change, reading or bar: it says why it was skipped instead
-  (`skip_reason`, e.g. from `UformWeb.PlanText.skipped_reason/2`, or "Not
-  scheduled" without one; a transfer's saving and skill keep their colours)
-  and keeps its transfer note.
+  (`skip_reason`, e.g. from `UformWeb.PlanText.skipped_reason_parts/2`, or
+  "Not scheduled" without one; a transfer's saving and skill keep their
+  colours) and keeps its transfer note.
 
   A row (`lead` false) is one line of a ledger from `sm`: the name and the
   level change, and in a right-hand column the reading, the struck baseline
@@ -684,7 +680,11 @@ defmodule UformWeb.UformComponents do
   attr :importance, :atom, default: :core
   attr :origin, :atom, default: :kit
   attr :state, :atom, default: :pending, values: [:current, :pending, :done, :skipped]
-  attr :skip_reason, :string, default: nil, doc: "why a skipped step is skipped"
+
+  attr :skip_reason, :any,
+    default: nil,
+    doc: "why a skipped step is skipped: `PlanText.skipped_reason_parts/2`, or a sentence"
+
   attr :lead, :boolean, default: false, doc: "the screen's one lead step, at display size"
   attr :fold, :boolean, default: false, doc: "the note and reasons behind a disclosure"
   attr :frame, :boolean, default: true, doc: "draw the step as its own card"
@@ -761,11 +761,7 @@ defmodule UformWeb.UformComponents do
             />
           </div>
           <p :if={@state == :skipped} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
-            <.why_skipped
-              reason={@skip_reason}
-              discount={@discount}
-              transfer_from={@transfer_from}
-            />
+            <.why_skipped reason={@skip_reason} />
           </p>
           <.level_change :if={@lead} from={@from} to={@to} class="mt-1" />
         </div>
@@ -906,15 +902,18 @@ defmodule UformWeb.UformComponents do
   @doc """
   The baseline a reading replaces, struck through in the faint ink, as a
   reading. Read aloud: "instead of 14 h". A ledger row puts it beside its
-  reading, in the hours column.
+  reading, in the hours column. `fixed` keeps one decimal on every hour
+  count, as its reading does; `class` is the size and replaces `text-sm`.
   """
   attr :minutes, :integer, required: true
+  attr :fixed, :boolean, default: false
+  attr :class, :any, default: "text-sm", doc: "the size utility; replaces text-sm"
 
   def struck(assigns) do
     ~H"""
-    <span class="text-sm text-ink-faint">
+    <span class={["text-ink-faint", @class]}>
       <span class="sr-only">{gettext("instead of")}</span>
-      <.reading minutes={@minutes} class="line-through decoration-ink-faint" />
+      <.reading minutes={@minutes} fixed={@fixed} class="line-through decoration-ink-faint" />
     </span>
     """
   end
@@ -958,42 +957,28 @@ defmodule UformWeb.UformComponents do
   end
 
   @doc """
-  Why a step is skipped, in the words of `UformWeb.PlanText.skipped_reason/2`.
-  A reason that opens with its transfer ("−50% from React.js leaves under
-  30 min.") keeps the saving in cool and the skill in amber; any other
-  reason is plain text, and none reads "Not scheduled".
+  Why a step is skipped, from `UformWeb.PlanText.skipped_reason_parts/2`:
+  a transfer (`{:transfer, discount, skill, rest}`, "−50% from React.js
+  leaves under 30 min.") keeps the saving in cool and the skill in amber;
+  any other reason (`{:text, sentence}`, or a plain sentence) is plain
+  text, and none reads "Not scheduled".
   """
-  attr :reason, :string, default: nil
-  attr :discount, :float, default: 0.0
-  attr :transfer_from, :string, default: nil, doc: "display name of the source skill"
+  attr :reason, :any,
+    default: nil,
+    doc: "`{:transfer, discount, from, rest}`, `{:text, sentence}`, a sentence or nil"
 
   def why_skipped(assigns) do
-    transfer = transfer_parts(assigns.discount, assigns.transfer_from)
-    assigns = assign(assigns, :split, skip_parts(assigns.reason, transfer))
-
     ~H"""
-    <%= case @split do %>
-      <% {parts, rest} -> %>
-        <.phrase parts={parts} class="text-primary" />{rest}
-      <% nil -> %>
-        {@reason || gettext("Not scheduled")}
+    <%= case @reason do %>
+      <% {:transfer, discount, from, rest} -> %>
+        <.phrase parts={transfer_parts(discount, from)} class="text-primary" />{rest}
+      <% {:text, text} -> %>
+        {text}
+      <% text -> %>
+        {text || gettext("Not scheduled")}
     <% end %>
     """
   end
-
-  # A skipped step's reason that opens with its transfer ("−50% from
-  # React.js leaves under 30 min."), split so the saving and the skill keep
-  # their colours: {transfer parts, the rest}, or nil.
-  defp skip_parts(reason, [_ | _] = transfer) when is_binary(reason) do
-    lead = Enum.map_join(transfer, fn {text, _face} -> text end)
-
-    case String.split(reason, lead, parts: 2) do
-      ["", rest] -> {transfer, rest}
-      _other -> nil
-    end
-  end
-
-  defp skip_parts(_reason, _transfer), do: nil
 
   ## Budget and progress
 
@@ -1217,18 +1202,22 @@ defmodule UformWeb.UformComponents do
           (items = Map.get(assigns.diff, key, [])) != [],
           do: %{key: key, title: title, sign: sign, row: row, items: items}
 
+    minutes = assigns.diff["delta_minutes"]
+
     assigns =
       assign(assigns,
         groups: groups,
-        hours: hours_change(assigns.diff["delta_minutes"]),
-        finish: finish_change(assigns.diff["delta_finish_days"])
+        hours_moved?: is_integer(minutes) and minutes != 0,
+        change:
+          hours_change(minutes) ++
+            [{", ", :text} | finish_change(assigns.diff["delta_finish_days"])]
       )
 
     ~H"""
     <div id={@id} class={["space-y-2.5 text-sm", @class]}>
-      <p class="text-ink-muted" phx-no-format><%= case @hours do %><% {:figure, text} -> %><.reading text={text} class="text-ink" /> {gettext("of study")}<% {:text, text} -> %>{text}<% end %>, <%= case @finish do %><% {:figure, lead, figure, rest} -> %>{lead}<.reading text={figure} class="text-ink" />{rest}<% {:text, text} -> %>{text}<% end %></p>
+      <p class="text-ink-muted"><.phrase parts={@change} figure_class="text-ink" /></p>
       <p :if={@groups == []} class="text-ink-muted">
-        {if match?({:figure, _}, @hours),
+        {if @hours_moved?,
           do: gettext("Same steps in the same order; their estimates changed."),
           else: gettext("Same steps in the same order.")}
       </p>
@@ -1260,24 +1249,26 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  # The change in study time: a signed reading ("+1.5 h" of study), or "no
-  # change" in words.
+  # The change in study time as phrase parts: a signed reading ("+1.5 h" of
+  # study), or "no change" in words.
   defp hours_change(minutes) when is_integer(minutes) and minutes != 0,
-    do: {:figure, Format.signed_duration(minutes)}
+    do: [{Format.signed_duration(minutes), :figure}, {" " <> gettext("of study"), :text}]
 
   defp hours_change(_minutes),
-    do: {:text, Format.signed_duration(0) <> " " <> gettext("in study time")}
+    do: [{Format.signed_duration(0) <> " " <> gettext("in study time"), :text}]
 
-  # The change in finish date as `Format.days_shift/1` says it, its figure
-  # ("16 days") apart from the words so it can be a reading: "finish 16
-  # days sooner", "same finish date", "no finish date".
-  defp finish_change(days) when is_integer(days) and days > 0,
-    do: {:figure, gettext("finish") <> " ", Format.days(days), " " <> gettext("later")}
+  # The change in finish date as phrase parts, in `Format.days_shift_parts/1`'s
+  # words with the count a reading: "finish 16 days sooner", "same finish
+  # date", "no finish date".
+  defp finish_change(days) do
+    case Format.days_shift_parts(days) do
+      {:days, count, direction} ->
+        [{gettext("finish") <> " ", :text}, {count, :figure}, {" " <> direction, :text}]
 
-  defp finish_change(days) when is_integer(days) and days < 0,
-    do: {:figure, gettext("finish") <> " ", Format.days(-days), " " <> gettext("sooner")}
-
-  defp finish_change(days), do: {:text, Format.days_shift(days)}
+      {:text, text} ->
+        [{text, :text}]
+    end
+  end
 
   ## Timeline
 

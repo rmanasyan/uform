@@ -13,8 +13,8 @@ defmodule UformWeb.PathComponents do
   One stored step of the path: name, level change, estimate bar (with the
   time already studied when `remaining` is given), transfer saving and
   note, and why it's in the plan. A skipped step says why it was skipped
-  (`UformWeb.PlanText.skipped_reason/2`: you skipped it, or it's under the
-  planner's threshold). `names` maps skill keys to names (see
+  (`UformWeb.PlanText.skipped_reason_parts/2`: you skipped it, or it's under
+  the planner's threshold). `names` maps skill keys to names (see
   `UformWeb.PlanText.names/1`); `position` overrides the stored one, for a
   list numbered without skipped steps. `frame={false}` draws it as a row
   inside a surface that already frames it, `lead` as a screen's one lead
@@ -74,7 +74,7 @@ defmodule UformWeb.PathComponents do
     """
   end
 
-  defp skip_reason(:skipped, step, names), do: PlanText.skipped_reason(step, names)
+  defp skip_reason(:skipped, step, names), do: PlanText.skipped_reason_parts(step, names)
   defp skip_reason(_state, _step, _names), do: nil
 
   defp progress(_step, nil), do: 0

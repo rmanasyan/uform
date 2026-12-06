@@ -28,9 +28,7 @@ defmodule UformWeb.TransferComponentsTest do
   test "why_skipped/1 keeps a leading transfer's colours and the rest of the reason" do
     doc =
       doc(&UformComponents.why_skipped/1,
-        reason: "−50% from React.js leaves under 30 min.",
-        discount: 0.5,
-        transfer_from: "React.js"
+        reason: {:transfer, 0.5, "React.js", " leaves under 30 min."}
       )
 
     assert doc |> LazyHTML.query(".text-cool") |> Enum.count() == 1
@@ -40,6 +38,9 @@ defmodule UformWeb.TransferComponentsTest do
   test "why_skipped/1 shows any other reason as it is, or says it isn't scheduled" do
     assert doc(&UformComponents.why_skipped/1, reason: "You skipped it.") |> LazyHTML.text() =~
              "You skipped it."
+
+    assert doc(&UformComponents.why_skipped/1, reason: {:text, "You skipped it."})
+           |> LazyHTML.text() =~ "You skipped it."
 
     assert doc(&UformComponents.why_skipped/1, []) |> LazyHTML.text() =~ "Not scheduled"
   end

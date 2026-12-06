@@ -5,7 +5,8 @@ defmodule Uform.Demo do
   first screen of the demo is a living path rather than an empty form.
 
   Used by `POST /demo` for guests and by `priv/repo/seeds.exs` for the dev
-  user.
+  user. The landing page draws its hero and panels from `landing/1`, the same
+  persona's plan without a database.
   """
 
   import Ecto.Query, only: [from: 2]
@@ -15,10 +16,20 @@ defmodule Uform.Demo do
   alias Uform.Paths
   alias Uform.Paths.{LearningPath, PathStep}
   alias Uform.Planning
-  alias Uform.Planning.Outcome
+  alias Uform.Planning.{Outcome, Plan, Replanner, Schedule, Step}
   alias Uform.Profiles
   alias Uform.Repo
   alias Uform.Skills.{Catalog, Graph}
+
+  # The landing hero's slice of Alex's path: a prerequisite chain (Phoenix
+  # needs Elixir, Phoenix LiveView needs Phoenix) ending in the step that
+  # React shortens the most, which opens to its transfer reading.
+  @hero_keys ~w(elixir phoenix liveview)
+  @lead_key "liveview"
+
+  # The skill the landing page's "change course" panel drops: optional for
+  # the goal, so dropping it is a change a learner would really make.
+  @dropped ["docker"]
 
   @doc """
   Creates a guest and seeds it with persona Alex as of `today`. Shared by
@@ -73,6 +84,102 @@ defmodule Uform.Demo do
       from: today,
       excluded: MapSet.new(excluded)
     })
+  end
+
+  @doc """
+  What the landing page shows of Alex's plan as of `today`: `plan/1`, and
+  the same plan with one optional skill dropped. Every figure and the order
+  are the planner's, so the page can't drift from the demo.
+
+    * `hero`: the path's total minutes and step count, its slice of steps in
+      the planner's order (`{:step, step}` rows, with each run of steps left
+      out between them as one `{:gap, steps}` row), the key of the step that
+      opens to its transfer reading, and the first skipped step;
+    * `transfers`: every step a known skill shortens, biggest saving first;
+    * `goal` and `known`: the goal's title, and the skills the savings come
+      from with Alex's levels (`{key, level}`, highest first);
+    * `week`: the study days, the sessions a day and their length, the
+      minutes a day and the finish date at Alex's pace;
+    * `change`: the keys dropped and what dropping them changes, as the map
+      a path stores (`Uform.Paths.diff_to_map/1`).
+  """
+  @spec landing(Date.t()) :: {:ok, map()} | {:error, {:cycle, [String.t()]}}
+  def landing(%Date{} = today) do
+    with {:ok, outcome} <- plan(today),
+         {:ok, dropped} <- plan(today, @dropped) do
+      {:ok, landing(outcome, dropped, today)}
+    end
+  end
+
+  defp landing(%Outcome{plan: plan} = outcome, %Outcome{} = dropped, today) do
+    alex = Personas.alex()
+    {:ok, template} = Catalog.goal_template(Catalog.dev(), alex.goal_template)
+    pace = alex.availability.pace
+    schedule = schedule(outcome, pace)
+
+    %{
+      today: today,
+      hero: %{
+        total_minutes: plan.total_minutes,
+        step_count: length(plan.steps),
+        rows: hero_rows(plan.steps),
+        lead: @lead_key,
+        skipped: List.first(plan.skipped)
+      },
+      transfers:
+        plan.steps |> Enum.filter(& &1.transfer_from) |> Enum.sort_by(& &1.discount, :desc),
+      goal: template.title,
+      known: known(plan, alex.levels),
+      week: %{
+        study_days: alex.availability.study_days,
+        sessions: div(schedule.daily_minutes, alex.availability.session_minutes),
+        session_minutes: alex.availability.session_minutes,
+        daily_minutes: schedule.daily_minutes,
+        finish_on: schedule.finish_on
+      },
+      change: change(outcome, dropped, pace)
+    }
+  end
+
+  # The hero's steps in path order, each run of steps between two of them as
+  # one `{:gap, steps}` row. Steps before the first and after the last are
+  # left out without a row: the total and the step count say so.
+  defp hero_rows(steps) do
+    steps
+    |> Enum.drop_while(&(not hero_step?(&1)))
+    |> Enum.reverse()
+    |> Enum.drop_while(&(not hero_step?(&1)))
+    |> Enum.reverse()
+    |> Enum.chunk_by(&hero_step?/1)
+    |> Enum.flat_map(fn [first | _] = run ->
+      if hero_step?(first), do: Enum.map(run, &{:step, &1}), else: [{:gap, run}]
+    end)
+  end
+
+  defp hero_step?(%Step{key: key}), do: key in @hero_keys
+
+  # The skills the plan's savings come from, with Alex's levels, highest first.
+  defp known(%Plan{} = plan, levels) do
+    for(%Step{transfer_from: key} <- plan.steps ++ plan.skipped, key, uniq: true, do: key)
+    |> Enum.map(&{&1, Map.get(levels, &1, 0)})
+    |> Enum.sort_by(fn {_key, level} -> level end, :desc)
+  end
+
+  defp change(%Outcome{} = outcome, %Outcome{} = dropped, pace) do
+    diff =
+      Replanner.diff(
+        outcome.plan.steps,
+        dropped.plan.steps,
+        schedule(outcome, pace).finish_on,
+        schedule(dropped, pace).finish_on
+      )
+
+    %{dropped: for({key, _to} <- diff.removed, do: key), diff: Paths.diff_to_map(diff)}
+  end
+
+  defp schedule(%Outcome{paces: paces}, pace) do
+    {:ok, %Schedule{} = schedule} = Map.fetch!(paces, pace)
+    schedule
   end
 
   defp profile_attrs(alex) do

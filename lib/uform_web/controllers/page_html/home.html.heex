@@ -76,8 +76,11 @@
                 <%= if step.key == @page.hero.lead do %>
                   <div class="min-w-0 flex-1 pb-1">
                     <h3 class="text-lg text-ink">{step.name}</h3>
-                    <p :if={needs(step, @page.names)} class="text-sm text-ink-muted">
-                      {needs(step, @page.names)}
+                    <p
+                      :for={need <- List.wrap(needs(step, @names))}
+                      class="text-sm text-ink-muted"
+                    >
+                      {need}
                     </p>
                     <%!-- The transfer reading: the estimate at display size,
                          the struck baseline above it, and what took the time
@@ -89,18 +92,16 @@
                         class="text-5xl tracking-tighter text-ink"
                         unit_class="text-2xl tracking-normal text-ink-muted"
                       />
-                      <span class="text-xl text-ink-faint">
-                        <span class="sr-only">instead of</span>
-                        <.reading
-                          minutes={step.base_minutes}
-                          fixed
-                          class="line-through decoration-ink-faint"
-                        />
-                      </span>
+                      <.struck minutes={step.base_minutes} fixed class="text-xl" />
                     </p>
                     <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                      <span :if={step.transfer_from} phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@page.names, step.transfer_from)}</span></span>
-                      <span :if={experience(step)} class="text-ink-muted" phx-no-format><span class="font-mono tabular-nums">{experience(step)}</span> for experience</span>
+                      <.transfer_phrase
+                        discount={step.discount}
+                        from={
+                          step.transfer_from && PlanText.skill_name(@names, step.transfer_from)
+                        }
+                      />
+                      <.experience_note factor={step.experience_factor} class="text-ink-muted" />
                     </p>
                     <.estimate_bar
                       minutes={step.minutes}
@@ -116,14 +117,18 @@
                     <p class="text-right text-sm">
                       <.reading minutes={step.minutes} fixed class="text-ink" />
                     </p>
-                    <p :if={needs(step, @page.names)} class="text-sm text-ink-muted">
-                      {needs(step, @page.names)}
-                    </p>
                     <p
-                      :if={step.transfer_from}
-                      class="col-start-2 text-right text-sm"
-                      phx-no-format
-                    ><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@page.names, step.transfer_from)}</span></p>
+                      :for={need <- List.wrap(needs(step, @names))}
+                      class="text-sm text-ink-muted"
+                    >
+                      {need}
+                    </p>
+                    <p :if={step.transfer_from} class="col-start-2 text-right text-sm">
+                      <.transfer_phrase
+                        discount={step.discount}
+                        from={PlanText.skill_name(@names, step.transfer_from)}
+                      />
+                    </p>
                   </div>
                 <% end %>
               </li>
@@ -142,13 +147,9 @@
         </span>
         <div class="min-w-0 flex-1">
           <h3 class="text-lg text-ink-muted">{@page.hero.skipped.name}</h3>
-          <%= if @page.hero.skipped.transfer_from && @page.hero.skipped.discount > 0 do %>
-            <p class="text-sm text-ink-muted" phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(@page.hero.skipped.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@page.names, @page.hero.skipped.transfer_from)}</span> leaves under {skip_below()}.</p>
-          <% else %>
-            <p class="text-sm text-ink-muted">
-              {PlanText.skipped_reason(@page.hero.skipped, @page.names)}
-            </p>
-          <% end %>
+          <p class="text-sm text-ink-muted">
+            <.why_skipped reason={PlanText.skipped_reason_parts(@page.hero.skipped, @names)} />
+          </p>
         </div>
       </div>
     </figure>
@@ -166,7 +167,10 @@
           <li :for={step <- @page.transfers} id={"bento-transfer-#{step.key}"}>
             <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
               <span class="font-medium text-ink">{step.name}</span>
-              <span phx-no-format><span class="font-mono tabular-nums text-cool">{Format.discount(step.discount)}</span> <span class="text-primary">from {PlanText.skill_name(@page.names, step.transfer_from)}</span></span>
+              <.transfer_phrase
+                discount={step.discount}
+                from={PlanText.skill_name(@names, step.transfer_from)}
+              />
             </div>
             <.estimate_bar
               minutes={step.minutes}
@@ -194,7 +198,7 @@
                   :for={{key, level} <- @page.known}
                   class="flex items-center justify-between gap-4 py-2 text-sm"
                 >
-                  <span class="text-ink">{PlanText.skill_name(@page.names, key)}</span>
+                  <span class="text-ink">{PlanText.skill_name(@names, key)}</span>
                   <span class="inline-flex items-center gap-2 text-ink-muted">
                     <.level_bars level={level} class="text-primary" />
                     {Format.level_name(level)}
@@ -231,7 +235,7 @@
             >
               <span class="sr-only">{@page.week.sessions} sessions</span>
               <span
-                :for={_ <- 1..@page.week.sessions}
+                :for={_ <- 1..@page.week.sessions//1}
                 class="h-1.5 rounded-chip bg-primary"
                 aria-hidden="true"
               />
@@ -268,10 +272,10 @@
         </p>
         <p class="mt-8 text-sm font-medium text-ink">
           Alex drops {PlanText.join(
-            Enum.map(@page.change.dropped, &PlanText.skill_name(@page.names, &1))
+            Enum.map(@page.change.dropped, &PlanText.skill_name(@names, &1))
           )}
         </p>
-        <.diff_list id="bento-diff" diff={@page.change.diff} names={@page.names} class="mt-3" />
+        <.diff_list id="bento-diff" diff={@page.change.diff} names={@names} class="mt-3" />
       </article>
     </div>
   </section>

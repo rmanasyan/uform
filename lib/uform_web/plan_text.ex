@@ -159,21 +159,77 @@ defmodule UformWeb.PlanText do
   `Uform.Planning.Estimator.skip_below_minutes/0` to study, or that it is
   that small anyway; a stored step the learner skipped (it kept its
   position) says so instead. Takes a core `Uform.Planning.Step` or a stored
-  `Uform.Paths.PathStep`.
+  `Uform.Paths.PathStep`. The sentence is `skipped_reason_parts/2` joined.
   """
   @spec skipped_reason(Step.t() | PathStep.t(), %{String.t() => String.t()}) :: String.t()
-  def skipped_reason(%PathStep{status: :skipped, position: position}, _names)
+  def skipped_reason(step, names) do
+    case skipped_reason_parts(step, names) do
+      {:transfer, discount, from, rest} -> "#{Format.discount(discount)} from #{from}#{rest}"
+      {:text, text} -> text
+    end
+  end
+
+  @doc """
+  `skipped_reason/2` in parts, so a screen can colour a transfer (the
+  saving in cool, the skill in amber) without parsing the sentence:
+  `{:transfer, discount, skill name, the rest}` or `{:text, sentence}`.
+
+  ## Examples
+
+      iex> step = %Uform.Planning.Step{key: "liveview", name: "LiveView", from: 0, to: 2, minutes: 10, base_minutes: 40, importance: :core, discount: 0.5, transfer_from: "reactjs"}
+      iex> UformWeb.PlanText.skipped_reason_parts(step, %{"reactjs" => "React.js"})
+      {:transfer, 0.5, "React.js", " leaves under 30 min."}
+      iex> UformWeb.PlanText.skipped_reason_parts(%{step | discount: 0.0}, %{})
+      {:text, "Under 30 min of study, so uform skips it."}
+  """
+  @spec skipped_reason_parts(Step.t() | PathStep.t(), %{String.t() => String.t()}) ::
+          {:transfer, float(), String.t(), String.t()} | {:text, String.t()}
+  def skipped_reason_parts(%PathStep{status: :skipped, position: position}, _names)
       when is_integer(position),
-      do: "You skipped it."
+      do: {:text, "You skipped it."}
 
-  def skipped_reason(%{discount: discount, transfer_from: from}, names)
+  def skipped_reason_parts(%{discount: discount, transfer_from: from}, names)
       when is_binary(from) and discount > 0,
-      do:
-        "#{Format.discount(discount)} from #{skill_name(names, from)} leaves under #{skip_below()}."
+      do: {:transfer, discount, skill_name(names, from), " leaves under #{skip_below()}."}
 
-  def skipped_reason(_step, _names), do: "Under #{skip_below()} of study, so uform skips it."
+  def skipped_reason_parts(_step, _names),
+    do: {:text, "Under #{skip_below()} of study, so uform skips it."}
+
+  @doc """
+  The lede of a list of skipped stored steps, true for the steps it holds:
+  the learner's own skips (which Restore can undo, `PathStep.settled?/1`)
+  and the planner's, which come to under its threshold.
+  """
+  @spec skipped_lede([PathStep.t()]) :: String.t()
+  def skipped_lede(steps) do
+    case Enum.split_with(steps, &PathStep.settled?/1) do
+      {_yours, []} -> "You skipped these. Restore one to plan it again."
+      {[], _planners} -> "Each comes to under #{skip_below()} of study, so uform leaves it out."
+      _both -> "You skipped some; the rest come to under #{skip_below()} of study."
+    end
+  end
 
   defp skip_below, do: Format.duration(Estimator.skip_below_minutes())
+
+  @doc """
+  The factor years of experience scale a list's estimates by, said once
+  for the list (it is the same for every step): the first step's factor
+  other than 1.0, or `nil`. Steps without one (`nil`) are passed over.
+
+  ## Examples
+
+      iex> UformWeb.PlanText.experience_factor([nil, %{experience_factor: 0.9}])
+      0.9
+      iex> UformWeb.PlanText.experience_factor([%{experience_factor: 1.0}])
+      nil
+  """
+  @spec experience_factor([%{experience_factor: float()} | nil]) :: float() | nil
+  def experience_factor(steps) when is_list(steps) do
+    Enum.find_value(steps, fn
+      %{experience_factor: factor} when is_number(factor) and factor != 1.0 -> factor
+      _other -> nil
+    end)
+  end
 
   @doc """
   The flash after a change that replanned: `done` plus what happened to the

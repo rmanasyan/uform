@@ -24,7 +24,7 @@ defmodule UformWeb.PathLive do
 
   alias Uform.Paths
   alias Uform.Paths.{PathStep, Progress}
-  alias Uform.Planning.{Estimator, Schedule}
+  alias Uform.Planning.Schedule
   alias Uform.Profiles
   alias UformWeb.{PlanText, PlanUpdates}
 
@@ -212,44 +212,19 @@ defmodule UformWeb.PathLive do
 
   defp after_skip(_assigns, step), do: "#restore-#{step.id}"
 
-  # The experience line, said once for the list: years of experience scale
-  # every estimate by the same factor.
-  defp experience_factor(planned) do
-    case planned do
-      [%PathStep{experience_factor: factor} | _] when factor != 1.0 -> factor
-      _none -> nil
-    end
-  end
-
   defp next_step_id(%Progress{next_step: nil}), do: nil
   defp next_step_id(%Progress{next_step: step}), do: step.id
 
   ## Text
 
-  defp steps_word(1), do: "step"
-  defp steps_word(_count), do: "steps"
-
   # "11 steps, 118.5 h, version 1": the summary's plain copy for assistive tech.
   defp summary(%Progress{step_count: count, remaining_minutes: minutes, path: path}),
-    do: "#{count} #{steps_word(count)}, #{Format.duration(minutes)}, version #{path.version}"
+    do: "#{Format.count(count, "step")}, #{Format.duration(minutes)}, version #{path.version}"
 
   defp pace_detail({:ok, %Schedule{finish_on: finish_on}}, today),
     do: Format.date(finish_on, today)
 
   defp pace_detail({:error, :no_study_time}, _today), do: "no time"
-
-  # The Skipped group's lede, true for the steps it holds: the learner's own
-  # skips (which Restore can undo) and the planner's, which come to under
-  # its threshold, with or without a transfer.
-  defp skipped_lede(skipped) do
-    below = Format.duration(Estimator.skip_below_minutes())
-
-    case Enum.split_with(skipped, &PathStep.settled?/1) do
-      {_yours, []} -> "You skipped these. Restore one to plan it again."
-      {[], _planners} -> "Each comes to under #{below} of study, so uform leaves it out."
-      _both -> "You skipped some; the rest come to under #{below} of study."
-    end
-  end
 
   ## Rendering
 
@@ -263,7 +238,7 @@ defmodule UformWeb.PathLive do
           <span id="path-summary"><span class="sr-only select-none">{summary(@progress)}</span><span
             aria-hidden="true"
             phx-no-format
-          ><.reading text={to_string(@progress.step_count)} sr={false} /> {steps_word(@progress.step_count)}, <.reading minutes={@progress.remaining_minutes} sr={false} />, version <.reading text={to_string(@progress.path.version)} sr={false} /></span></span>
+          ><.reading text={to_string(@progress.step_count)} sr={false} /> {Format.noun(@progress.step_count, "step")}, <.reading minutes={@progress.remaining_minutes} sr={false} />, version <.reading text={to_string(@progress.path.version)} sr={false} /></span></span>
         </:subtitle>
         <:subtitle :if={@status == :loading}>
           <span class="skeleton inline-block h-4 w-48 align-middle" aria-hidden="true" />
@@ -387,7 +362,7 @@ defmodule UformWeb.PathLive do
     assigns =
       assign(assigns,
         next_step_id: next_step_id(assigns.progress),
-        experience: experience_factor(assigns.planned)
+        experience: PlanText.experience_factor(assigns.planned)
       )
 
     ~H"""
@@ -456,7 +431,7 @@ defmodule UformWeb.PathLive do
     ~H"""
     <section id="skipped" aria-labelledby="skipped-title">
       <h2 id="skipped-title" class="text-lg text-ink">Skipped</h2>
-      <p class="mt-0.5 text-sm text-ink-muted">{skipped_lede(@skipped)}</p>
+      <p class="mt-0.5 text-sm text-ink-muted">{PlanText.skipped_lede(@skipped)}</p>
       <.panel class="mt-3">
         <ul class="divide-y divide-line">
           <li :for={step <- @skipped}>

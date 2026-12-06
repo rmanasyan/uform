@@ -18,7 +18,8 @@ defmodule UformWeb.Format do
 
   @doc """
   A study duration: minutes under an hour, otherwise hours with at most one
-  decimal.
+  decimal. With `fixed: true` every hour count keeps its decimal ("2.0 h"),
+  so a column of readings lines up; minutes stay minutes.
 
       iex> UformWeb.Format.duration(45)
       "45 min"
@@ -28,10 +29,19 @@ defmodule UformWeb.Format do
       "2 h"
       iex> UformWeb.Format.duration(9222)
       "153.7 h"
+      iex> UformWeb.Format.duration(120, fixed: true)
+      "2.0 h"
+      iex> UformWeb.Format.duration(384, fixed: true)
+      "6.4 h"
+      iex> UformWeb.Format.duration(20, fixed: true)
+      "20 min"
   """
-  @spec duration(integer()) :: String.t()
-  def duration(minutes) when is_integer(minutes) and minutes < 60, do: "#{minutes} min"
-  def duration(minutes) when is_integer(minutes), do: hours(minutes) <> " h"
+  @spec duration(integer(), keyword()) :: String.t()
+  def duration(minutes, opts \\ [])
+  def duration(minutes, _opts) when is_integer(minutes) and minutes < 60, do: "#{minutes} min"
+
+  def duration(minutes, opts) when is_integer(minutes),
+    do: hours(minutes, Keyword.get(opts, :fixed, false)) <> " h"
 
   @doc """
   A signed change in study time, with a true minus sign.
@@ -48,13 +58,13 @@ defmodule UformWeb.Format do
   def signed_duration(minutes) when minutes > 0, do: "+" <> duration(minutes)
   def signed_duration(minutes), do: @minus <> duration(-minutes)
 
-  defp hours(minutes) do
+  # Hours to the tenth; a whole count drops its ".0" unless `fixed`.
+  defp hours(minutes, fixed) do
     tenths = round(minutes / 6)
 
-    case rem(tenths, 10) do
-      0 -> Integer.to_string(div(tenths, 10))
-      _ -> :erlang.float_to_binary(tenths / 10, decimals: 1)
-    end
+    if rem(tenths, 10) == 0 and not fixed,
+      do: Integer.to_string(div(tenths, 10)),
+      else: :erlang.float_to_binary(tenths / 10, decimals: 1)
   end
 
   @doc """
@@ -107,10 +117,28 @@ defmodule UformWeb.Format do
       "no finish date"
   """
   @spec days_shift(integer() | nil) :: String.t()
-  def days_shift(nil), do: "no finish date"
-  def days_shift(0), do: "same finish date"
-  def days_shift(n) when n > 0, do: "#{days(n)} later"
-  def days_shift(n), do: "#{days(-n)} sooner"
+  def days_shift(days) do
+    case days_shift_parts(days) do
+      {:days, count, direction} -> count <> " " <> direction
+      {:text, text} -> text
+    end
+  end
+
+  @doc """
+  `days_shift/1` in parts, so a screen can set the count as a reading: the
+  count and its direction, or the words when nothing moved.
+
+      iex> UformWeb.Format.days_shift_parts(-16)
+      {:days, "16 days", "sooner"}
+      iex> UformWeb.Format.days_shift_parts(0)
+      {:text, "same finish date"}
+  """
+  @spec days_shift_parts(integer() | nil) ::
+          {:days, String.t(), String.t()} | {:text, String.t()}
+  def days_shift_parts(nil), do: {:text, "no finish date"}
+  def days_shift_parts(0), do: {:text, "same finish date"}
+  def days_shift_parts(n) when n > 0, do: {:days, days(n), "later"}
+  def days_shift_parts(n), do: {:days, days(-n), "sooner"}
 
   @doc """
   A number of days.
@@ -121,8 +149,26 @@ defmodule UformWeb.Format do
       "12 days"
   """
   @spec days(non_neg_integer()) :: String.t()
-  def days(1), do: "1 day"
-  def days(n), do: "#{n} days"
+  def days(n), do: count(n, "day")
+
+  @doc """
+  A count and its noun, for the nouns the screens count (days, steps,
+  skills): `noun/2` gives the noun alone, for a count set as a reading.
+
+      iex> UformWeb.Format.count(1, "step")
+      "1 step"
+      iex> UformWeb.Format.count(11, "skill")
+      "11 skills"
+      iex> UformWeb.Format.noun(0, "skill")
+      "skills"
+  """
+  @spec count(integer(), String.t()) :: String.t()
+  def count(n, singular) when is_integer(n), do: "#{n} #{noun(n, singular)}"
+
+  @doc ~s(The noun for `n` of a regular `singular`: "step" for 1, "steps" otherwise.)
+  @spec noun(integer(), String.t()) :: String.t()
+  def noun(1, singular), do: singular
+  def noun(n, singular) when is_integer(n), do: singular <> "s"
 
   @doc """
   The word for a skill level (0..4).

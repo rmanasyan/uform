@@ -858,7 +858,8 @@ defmodule UformWeb.ProfileLive do
               {template.title}
             </span>
             <span class="shrink-0 text-sm text-ink-muted group-has-checked:text-sun-soft-ink">
-              <.reading text={to_string(length(template.targets))} /> {skills_word(template.targets)}
+              <.reading text={to_string(length(template.targets))} />
+              {Format.noun(length(template.targets), "skill")}
             </span>
           </label>
         </div>
@@ -868,9 +869,6 @@ defmodule UformWeb.ProfileLive do
     </.form>
     """
   end
-
-  defp skills_word([_one]), do: "skill"
-  defp skills_word(_targets), do: "skills"
 
   attr :mode, :atom, required: true
   attr :form, Phoenix.HTML.Form, required: true

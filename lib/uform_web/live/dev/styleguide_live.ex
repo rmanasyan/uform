@@ -307,11 +307,7 @@ defmodule UformWeb.Dev.StyleguideLive do
               <.transfer_phrase discount={0.13} from="Docker" />
             </p>
             <p class="text-ink-muted">
-              <.why_skipped
-                reason="−50% from React.js leaves under 30 min."
-                discount={0.5}
-                transfer_from="React.js"
-              />
+              <.why_skipped reason={{:transfer, 0.5, "React.js", " leaves under 30 min."}} />
             </p>
           </div>
           <p class="mt-4 max-w-prose text-sm text-ink-muted">
@@ -385,7 +381,7 @@ defmodule UformWeb.Dev.StyleguideLive do
               discount={0.8}
               transfer_from="TypeScript"
               state={:skipped}
-              skip_reason="−80% from TypeScript leaves under 30 min."
+              skip_reason={{:transfer, 0.8, "TypeScript", " leaves under 30 min."}}
               frame={false}
               class="py-4"
             />
