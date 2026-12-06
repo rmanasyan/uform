@@ -4,7 +4,7 @@ defmodule UformWeb.GraphComponents do
   `UformWeb.GraphLayout` at its natural pixel size inside a box that scrolls
   sideways, so a wide graph keeps its geometry on a phone instead of
   shrinking its text; `graph_figure/1` sets it in the page's column as a
-  panel that may overhang it, with a caption when it scrolls. Colours are
+  panel at the column's width, with a caption when it scrolls. Colours are
   token utilities (`fill-*`, `stroke-*`), and the text takes the page's
   face. Used by the Gaps screen's graph view and the skill map preview.
   """
@@ -21,13 +21,16 @@ defmodule UformWeb.GraphComponents do
 
   @doc """
   A skill graph as a figure in the page's column: `skill_graph/1` (with
-  `id`, `layout` and `label`) in a panel. The graph keeps its size; from
-  `lg` the panel alone may overhang the column on both sides, sized to the
-  graph (its width, 2 x 20 px padding and the border), from the column's
-  width up to the wide column's (61rem), while the text and actions keep
-  the column's edge. Where it can't fit (a phone, four columns below `lg`,
-  five or more at `lg`) it scrolls sideways in the panel, and a caption
-  over it (`hint_id`) says so. An empty layout draws nothing.
+  `id`, `layout` and `label`) in a panel at the column's width; nothing
+  overhangs the column. The graph keeps its size, and where it can't fit it
+  scrolls sideways in the panel, and a caption over it (`hint_id`) says so.
+
+  The caption's breakpoints are where each count of columns first fits:
+  176 px nodes 48 px apart plus 8 px, the panel's padding and border
+  (42 px), and the page (its 48 px of padding, held to 48rem below `lg`),
+  with about 17 px to spare for a classic scrollbar. Two or more columns
+  below `sm`; three below 46.25rem; four below `lg`; five or more from
+  `lg`, since the column stops at 61rem. An empty layout draws nothing.
   """
   attr :id, :string, required: true, doc: "the graph's id, as `skill_graph/1` takes it"
   attr :hint_id, :string, required: true, doc: "the id of the scroll caption"
@@ -36,11 +39,7 @@ defmodule UformWeb.GraphComponents do
   attr :class, :any, default: nil, doc: "places the figure"
 
   def graph_figure(assigns) do
-    assigns =
-      assign(assigns,
-        columns: GraphLayout.columns(assigns.layout),
-        figure_width: assigns.layout.width + 42
-      )
+    assigns = assign(assigns, :columns, GraphLayout.columns(assigns.layout))
 
     ~H"""
     <div :if={@layout.nodes != []} class={@class}>
@@ -50,6 +49,7 @@ defmodule UformWeb.GraphComponents do
         class={[
           "mt-2 hidden items-center gap-1.5 text-sm text-ink-muted",
           "max-sm:flex",
+          @columns > 2 && "sm:max-[46.25rem]:flex",
           @columns > 3 && "sm:max-lg:flex",
           @columns > 4 && "lg:flex"
         ]}
@@ -57,10 +57,7 @@ defmodule UformWeb.GraphComponents do
         <.icon name="hero-arrows-right-left-mini" class="size-4 shrink-0 text-ink-faint" />
         Scroll sideways to see all {@columns} columns.
       </p>
-      <.panel
-        class="mt-3 lg:ml-[calc((100%_-_var(--graph-figure))/2)] lg:w-(--graph-figure)"
-        style={"--graph-figure: clamp(100%, #{@figure_width}px, 61rem)"}
-      >
+      <.panel class="mt-3">
         <.skill_graph id={@id} layout={@layout} label={@label} class="rounded-card p-4 sm:p-5" />
       </.panel>
     </div>

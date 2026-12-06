@@ -102,7 +102,7 @@ defmodule UformWeb.Dev.StyleguideLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} width="wide">
+    <Layouts.app flash={@flash} current_scope={@current_scope} width="full">
       <.header>
         Style guide
         <:subtitle>

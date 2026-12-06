@@ -170,14 +170,16 @@ defmodule UformWeb.ProgressLive do
         <% :ready -> %>
           <div class="space-y-10">
             <.figures progress={@progress} today={@today} />
-            <.done_so_far steps={@done_steps} today={@today} />
-            <.versions
-              versions={@versions}
-              progress={@progress}
-              names={@names}
-              today={@today}
-              explanations={@explanations}
-            />
+            <.columns id="progress-columns">
+              <.done_so_far steps={@done_steps} today={@today} />
+              <.versions
+                versions={@versions}
+                progress={@progress}
+                names={@names}
+                today={@today}
+                explanations={@explanations}
+              />
+            </.columns>
           </div>
       <% end %>
     </Layouts.app>
@@ -467,24 +469,45 @@ defmodule UformWeb.ProgressLive do
           <div class="skeleton mt-2.5 h-6 w-28" />
         </div>
       </div>
-      <div class="skeleton mt-10 h-5 w-32" />
-      <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
-        <.skeleton_rows
-          count={3}
-          lines={["h-4 w-36", "mt-2 h-3.5 w-44"]}
-          aside={:date}
-          class="items-start py-3"
-        />
-      </div>
-      <div class="skeleton mt-10 h-5 w-24" />
-      <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
-      <div class="mt-5 space-y-6 pl-10">
-        <div :for={_ <- 1..2}>
-          <div class="skeleton h-4 w-28" />
-          <div class="skeleton mt-2.5 h-3.5 w-48 max-w-full" />
-          <div class="skeleton mt-2.5 h-6 w-64 max-w-full" />
+      <.columns id="progress-columns-loading" class="mt-10">
+        <div>
+          <div class="skeleton h-5 w-32" />
+          <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
+            <.skeleton_rows
+              count={3}
+              lines={["h-4 w-36", "mt-2 h-3.5 w-44"]}
+              aside={:date}
+              class="items-start py-3"
+            />
+          </div>
         </div>
-      </div>
+        <div>
+          <div class="skeleton h-5 w-24" />
+          <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
+          <div class="mt-5 space-y-6 pl-10">
+            <div :for={_ <- 1..2}>
+              <div class="skeleton h-4 w-28" />
+              <div class="skeleton mt-2.5 h-3.5 w-48 max-w-full" />
+              <div class="skeleton mt-2.5 h-6 w-64 max-w-full" />
+            </div>
+          </div>
+        </div>
+      </.columns>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  # Under the figures, what's done and how the plan changed: stacked, done
+  # first, then side by side in two equal columns from lg. The loaded page
+  # and its skeleton share it, so the columns don't move when data arrives.
+  defp columns(assigns) do
+    ~H"""
+    <div id={@id} class={["grid gap-10 lg:grid-cols-2 lg:items-start lg:gap-x-12", @class]}>
+      {render_slot(@inner_block)}
     </div>
     """
   end
