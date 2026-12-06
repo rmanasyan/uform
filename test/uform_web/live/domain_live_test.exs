@@ -478,7 +478,10 @@ defmodule UformWeb.DomainLiveTest do
     test "saves the map as the goal, plans it and lands on Path", %{conn: conn, scope: scope} do
       today = Date.utc_today()
       goal_fixture(scope)
-      {:ok, _path} = Paths.generate(scope, today)
+      {:ok, software} = Paths.generate(scope, today)
+      # a done software step stays with the software path
+      done = Enum.find(software.steps, &(&1.status == :pending))
+      {:ok, _} = Paths.complete_step(scope, done.id)
 
       view = drafted_view(conn)
       # one primary: the topic's button went secondary when the map came
@@ -498,7 +501,16 @@ defmodule UformWeb.DomainLiveTest do
       {:ok, outcome} = Profiles.preview_pack(scope, fixture_pack(), today)
       [first | _] = outcome.plan.steps
       assert has_element?(path, "#steps > li:first-child", first.name)
+      refute has_element?(path, "#steps", done.name)
       refute has_element?(path, "#steps-experience")
+      steps = Paths.active_path(scope).steps
+
+      assert Enum.all?(
+               steps,
+               &(String.starts_with?(&1.skill_key, "u-") and &1.status == :pending)
+             )
+
+      assert Enum.all?(steps, &(&1.experience_factor == 1.0))
 
       replan_coach_fixture(scope)
       {:ok, progress, _html} = live(conn, ~p"/progress")

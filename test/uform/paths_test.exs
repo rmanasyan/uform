@@ -7,6 +7,7 @@ defmodule Uform.PathsTest do
   alias Uform.Paths
   alias Uform.Paths.{LearningPath, PathStep, Progress, StudySession}
   alias Uform.Profiles
+  alias Uform.Skills.Pack
 
   # A Monday.
   @today ~D[2026-12-07]
@@ -616,6 +617,78 @@ defmodule Uform.PathsTest do
       {:ok, _v2} = Paths.generate(scope, @today)
       assert {:error, :not_found} = Paths.reopen_step(scope, first.id)
       assert Repo.get!(PathStep, first.id).status == :done
+    end
+  end
+
+  describe "a skill map's goal" do
+    defp pottery do
+      %Pack{
+        title: "Pottery",
+        skills: [
+          %Pack.Skill{
+            id: "throwing",
+            name: "Throwing",
+            level: 2,
+            hours: 12,
+            requires: ["wedging"],
+            origin: :ai
+          },
+          %Pack.Skill{id: "wedging", name: "Wedging clay", level: 1, hours: 2, origin: :ai}
+        ]
+      }
+    end
+
+    test "keeps none of another goal's settled steps: they leave the path and the diff says so" do
+      {scope, v1} = planned_scope()
+      [first, second | _] = pending(v1)
+      {:ok, _} = Paths.complete_step(scope, first.id)
+      {:ok, _} = Paths.skip_step(scope, second.id)
+
+      {:ok, _goal} = Profiles.adopt_pack(scope, pottery())
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert Enum.map(v2.steps, & &1.skill_key) == ["u-wedging-clay", "u-throwing"]
+      assert Enum.all?(v2.steps, &(&1.status == :pending and &1.experience_factor == 1.0))
+      assert Enum.map(v2.steps, & &1.position) == [1, 2]
+
+      # the settled steps leave with the old pending ones
+      removed = MapSet.new(v2.diff["removed"], &{&1["key"], &1["to"]})
+
+      for step <- [first, second | pending(v1)],
+          do: assert({step.skill_key, step.to_level} in removed)
+
+      # and stay in the old version's history
+      old = LearningPath |> Repo.get!(v1.id) |> Repo.preload(:steps)
+      assert %PathStep{status: :done} = Enum.find(old.steps, &(&1.id == first.id))
+    end
+
+    test "keeps the settled steps of its own skills" do
+      scope = goal_scope()
+      {:ok, _goal} = Profiles.adopt_pack(scope, pottery())
+      {:ok, v1} = Paths.generate(scope, @today)
+      [wedging | _] = pending(v1)
+      {:ok, _} = Paths.complete_step(scope, wedging.id)
+
+      {:ok, _goal} = Profiles.adopt_pack(scope, %{pottery() | title: "Pottery, again"})
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert [%PathStep{skill_key: "u-wedging-clay", status: :done, position: 1}, throwing] =
+               v2.steps
+
+      assert %PathStep{skill_key: "u-throwing", status: :pending} = throwing
+      refute %{"key" => "u-wedging-clay", "to" => 1} in v2.diff["removed"]
+    end
+
+    test "a template goal change still carries the done steps (C4)" do
+      {scope, v1} = planned_scope()
+      [first | _] = pending(v1)
+      {:ok, _} = Paths.complete_step(scope, first.id)
+
+      {:ok, _} = Profiles.set_goal_from_template(scope, "frontend-developer")
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert %PathStep{status: :done, position: 1} = step_like(v2, first)
+      refute %{"key" => first.skill_key, "to" => first.to_level} in v2.diff["removed"]
     end
   end
 
