@@ -31,7 +31,9 @@ defmodule UformWeb.Layouts do
   Renders the app layout around a page.
 
   `active` marks the current section tab (`:today`, `:path`, `:gaps`,
-  `:progress` or `:profile`). The tabs show only to a logged-in user.
+  `:progress` or `:profile`). The tabs show only to a logged-in user; a
+  signed-out page passes `:log_in` or `:sign_up`, which marks the bar's
+  own link to it with `aria-current="page"`.
   `width` is `"narrow"` for forms and `"default"` for everything else.
   `"wide"` is for a screen that earns a wider column; none does today,
   since a wider column moves the bar's edge between tabs.
@@ -113,10 +115,23 @@ defmodule UformWeb.Layouts do
         <div class="ml-auto flex items-center gap-2">
           <.account_menu :if={@user} user={@user} guest?={@guest?} />
           <div :if={!@user} class="flex items-center gap-1 sm:gap-2">
-            <.button id="log-in-link" variant="ghost" size="sm" navigate={~p"/users/log-in"}>
+            <.button
+              id="log-in-link"
+              variant="ghost"
+              size="sm"
+              navigate={~p"/users/log-in"}
+              aria-current={@active == :log_in && "page"}
+              class="aria-[current=page]:text-ink"
+            >
               {gettext("Log in")}
             </.button>
-            <.button id="sign-up-link" size="sm" navigate={~p"/users/register"}>
+            <.button
+              id="sign-up-link"
+              size="sm"
+              navigate={~p"/users/register"}
+              aria-current={@active == :sign_up && "page"}
+              class="aria-[current=page]:bg-sunk"
+            >
               {gettext("Sign up")}
             </.button>
           </div>

@@ -7,37 +7,39 @@ defmodule UformWeb.UserLive.Registration do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} width="narrow">
-      <div class="mx-auto max-w-sm">
-        <div class="text-center">
-          <.header>
-            Register for an account
-            <:subtitle>
-              Already registered?
-              <.link
-                navigate={~p"/users/log-in"}
-                class="font-semibold text-primary underline-offset-2 hover:underline"
-              >
-                Log in
-              </.link>
-              to your account now.
-            </:subtitle>
-          </.header>
-        </div>
+    <Layouts.app flash={@flash} current_scope={@current_scope} width="narrow" active={:sign_up}>
+      <.header>
+        Sign up
+        <:subtitle>
+          Registered before? <.link
+            id="to-log-in"
+            navigate={~p"/users/log-in"}
+            class="link inline-flex items-center font-medium max-sm:min-h-11"
+            phx-no-format
+          >Log in</.link>
+        </:subtitle>
+      </.header>
 
+      <div class="max-w-sm">
         <.form for={@form} id="registration_form" phx-submit="save" phx-change="validate">
           <.input
             field={@form[:email]}
             type="email"
             label="Email"
+            hint="uform sends a link to this address to confirm it."
             autocomplete="username"
             spellcheck="false"
             required
             phx-mounted={JS.focus()}
           />
 
-          <.button phx-disable-with="Creating account..." variant="primary" class="w-full">
-            Create an account
+          <.button
+            id="sign-up-submit"
+            phx-disable-with="Signing up…"
+            variant="primary"
+            class="max-sm:w-full"
+          >
+            Sign up
           </.button>
         </.form>
       </div>
