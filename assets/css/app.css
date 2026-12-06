@@ -10,6 +10,8 @@
 /* Hallmark · reworded the bento head "Years of React shorten LiveView." to "What uform worked out for Alex." · finish review: it headed four panels but described one, and repeated the hero's LiveView −35% from React.js; that claim stays in the first panel's readings */
 /* Hallmark · reworded the goal panel head "Where you're heading" to "The goal, and what Alex knows" · finish review: the panel's own nouns (its terms Goal and Alex knows), not a line any course site could carry */
 /* Hallmark · reworded the week lede "Miss one and the plan moves." to "Miss <the next study day> and you finish <n days> later.", the day and the shift from the planner (Demo.landing/1) · finish review: the line now says what the week draws, the next study day struck as missed */
+/* Hallmark · reworded the hero head "Skip what carries over." to "Learn your next stack without starting over." and the lede to "uform skips what carries over and plans the rest in 20-minute sessions." · user review (D12): the head didn't say what uform is; the lede stays one sentence of 12 words (58) */
+/* Hallmark · reworded the close "Learn the stack you're moving to, 20 minutes at a time." to "Your next stack, 20 minutes at a time." · it echoed the new hero head */
 /* Hallmark · dismissed 77 · / holds three sections (the hero, the four-panel bento, the statement close) because the page has three claims and the path to show; the Picks set four panels and nothing invented to fill a count, and each panel is the planner's own reading of the demo plan */
 
 /* uform design tokens and base styles (Tailwind v4, no component library).

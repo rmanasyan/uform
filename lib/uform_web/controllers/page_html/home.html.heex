@@ -11,11 +11,10 @@
   >
     <div class="min-w-0">
       <h1 id="hero-title" class="text-5xl text-ink">
-        <span class="whitespace-nowrap">Skip what</span>
-        <span class="whitespace-nowrap">carries over.</span>
+        Learn your next stack without starting over.
       </h1>
       <p class="mt-6 max-w-sm text-lg text-ink-muted text-pretty">
-        uform plans the rest of your next stack in 20-minute sessions.
+        uform skips what carries over and plans the rest in 20-minute sessions.
       </p>
       <div class="mt-8 flex flex-wrap items-center gap-3">
         <%= if @current_scope && @current_scope.user do %>
@@ -238,15 +237,12 @@
               :if={day in @page.week.study_days}
               class="mt-auto flex gap-px overflow-hidden rounded-chip"
             >
-              <%!-- a missed day's sessions: planned, not studied, so empty
-                   track inside the amber edge --%>
+              <%!-- a missed day's sessions: planned, not studied, so the
+                   same segments faded --%>
               <span
                 :for={_ <- 1..@page.week.sessions//1}
                 data-session={if(missed?, do: "missed", else: "studied")}
-                class={[
-                  "h-1.5 min-w-0 flex-1",
-                  if(missed?, do: "ring-1 ring-primary ring-inset", else: "bg-primary")
-                ]}
+                class={["h-1.5 min-w-0 flex-1 bg-primary", missed? && "opacity-30"]}
                 aria-hidden="true"
               />
             </span>
@@ -292,10 +288,8 @@
   <%!-- The close: one statement, then the demo again. --%>
   <section id="close" aria-labelledby="close-title" class="border-t border-line pt-20 shell:pt-28">
     <h2 id="close-title" class="text-5xl text-ink">
-      <span class="whitespace-nowrap">Learn the stack</span>
-      <span class="whitespace-nowrap">you're moving to,</span>
-      <span class="whitespace-nowrap">20 minutes</span>
-      <span class="whitespace-nowrap">at a time.</span>
+      <span class="whitespace-nowrap">Your next stack,</span>
+      <span class="whitespace-nowrap">20 minutes at a time.</span>
     </h2>
     <div class="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3">
       <%= if @current_scope && @current_scope.user do %>

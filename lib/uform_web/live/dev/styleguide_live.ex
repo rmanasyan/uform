@@ -122,7 +122,7 @@ defmodule UformWeb.Dev.StyleguideLive do
         <.guide_section id="sg-type" title="Type">
           <div class="space-y-3">
             <p class="font-display text-3xl tracking-display text-ink">
-              Learn the stack you're moving to
+              Learn your next stack without starting over
             </p>
             <p class="font-display text-2xl tracking-display text-ink">Your path to Elixir</p>
             <p class="font-display text-xl tracking-display text-ink">Today's session</p>
