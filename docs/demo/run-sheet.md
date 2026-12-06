@@ -1,0 +1,71 @@
+# Demo run-sheet
+
+How to set up, record and recover the demo in [`script.md`](script.md). The main take runs locally; the deploy variant is at the end.
+
+## Before recording
+
+1. **Check the AI budget.** The daily token cap (`UFORM_LLM_DAILY_TOKENS`, 200 000) is shared by every dev server and resets at 00:00 UTC. A rehearsal plus a take uses roughly 60–80k tokens. In `psql -p 5434 uform_dev`:
+
+   ```sql
+   select coalesce(sum(input_tokens + output_tokens), 0) as tokens
+   from llm_calls where inserted_at >= current_date;
+   ```
+
+   Above about 120 000, wait for the reset or expect fallback badges on camera.
+2. **Start the server with chaos on:**
+
+   ```bash
+   UFORM_CHAOS=1 mix phx.server
+   ```
+
+3. **Reset the learner:**
+
+   ```bash
+   mix uform.demo.reset
+   ```
+
+   It reseeds `alex@example.com` as Alex as of today (version 2 of the path, two steps done, yesterday missed) and keeps any coach answers already written for the same steps. `--fresh` drops them.
+4. **Sign in** at `http://localhost:4000/users/log-in` with `alex@example.com`, then open the link from `http://localhost:4000/dev/mailbox`.
+5. **Rehearse once,** following the script end to end. This warms the coach answers for Today, Path and Progress. Then run `mix uform.demo.reset` again: it keeps those answers, so the take opens warm.
+6. **Set the chaos panel to Off** (the header's **Chaos** button). The reset doesn't touch it.
+7. **Browser:**
+   - one window, with one tab on the landing page at `https://uform.mnsn.pro` and one on `http://localhost:4000/profile`;
+   - window 1440×900, zoom 100 %, bookmarks bar hidden, notifications off (Focus on).
+8. **Reload the local tab** after every reset: pages open before a reset still show the old state.
+
+## The take
+
+Follow the beats in [`script.md`](script.md):
+
+| Beat | Click path |
+|---|---|
+| Hook | Landing page |
+| C1 | Profile → Your week → Save |
+| C2 | Gaps → Remove Phoenix → Keep it → Remove GitHub Actions → Graph |
+| C3 | Path → Gentle → Steady |
+| C4 | Today → Mark done → I missed yesterday → Profile → Goal → Find the skills → Save → Progress |
+| C5 | Today card → Path → Coach notes → Today → Check me → Chaos → Overloaded (529) → Check me → Chaos → Off |
+| Extensions | Path → Download calendar → Profile → Goal → Draft a skill map → landing page |
+
+The C1 to C4 edits each make a new path version, so Progress shows a short history by the time C4 gets there. That's intended.
+
+## Recovery
+
+| Problem | Fix |
+|---|---|
+| A step was marked done or a skill removed by mistake | `mix uform.demo.reset`, then reload, then start the beat again. |
+| An AI block is slow | Keep going and cut the wait in editing; every block shows a status badge. |
+| A badge says "Daily AI budget used" | The budget is spent. It's a real fallback, so it can stay in the take, or wait for 00:00 UTC. |
+| The skill-map draft takes long | It's allowed up to 60 s. Cut the wait. |
+| A page looks stale after a reset | Reload it. |
+
+## Deploy variant
+
+At `https://uform.mnsn.pro`, click **Try the demo**. It opens a fresh guest as Alex with no coach answers yet, so the first AI blocks load live. The chaos panel shows only if `UFORM_CHAOS=1` is set on the deploy. Guests are limited to 10 per IP an hour, and AI calls to 30 per learner every 10 minutes.
+
+## After recording
+
+1. Upload the video (YouTube unlisted or Loom).
+2. Put the link in `README.md` (the "Video" line) and in `docs/submission.md`.
+3. Run `/export-logs` again, so the logs include today's sessions; `scripts/check_logs_clean.sh` must be clean.
+4. Follow the pre-submit checklist in `docs/submission.md`, then press Submit.
