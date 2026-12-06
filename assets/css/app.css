@@ -254,6 +254,16 @@
     caret-color: var(--color-primary);
   }
 
+  /* On a phone the skill map's summary bar (DomainLive) is pinned over the
+     page's foot, above the tab bar, so a control that takes focus scrolls
+     clear of both: the tab bar's 4.25rem, the bar's and a gap. Only while
+     that bar is on the page; every other screen keeps the default. */
+  @media (width < 40rem) {
+    html:has(#pack-summary-bar) {
+      scroll-padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+    }
+  }
+
   /* Heads: one weight, tight, never synthesised, and never wider than their box. */
   h1,
   h2,

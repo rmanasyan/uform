@@ -1,7 +1,8 @@
 defmodule UformWeb.GapsLayoutTest do
   @moduledoc """
-  Gaps after the Hallmark redesign (M3.5, D9): the gaps read as one ledger
-  headed by "Add a skill", the experience line is said once, each row's
+  Gaps after the Hallmark redesign (M3.5, D9): the gaps read as one ledger,
+  "Add a skill" holds one place in the header's actions in both views
+  (page width, D9), the experience line is said once, each row's
   hours sit in the measured face beside the struck baseline, and focus
   lands on a sensible control when a row is removed, added back or added.
   """
@@ -46,10 +47,18 @@ defmodule UformWeb.GapsLayoutTest do
     end
   end
 
-  test "the ledger is headed by Add a skill and says the experience once", %{conn: conn} do
+  test "Add a skill sits in the header in both views, and the ledger says the experience once",
+       %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/gaps")
 
-    assert has_element?(view, "#to-learn #add-skill")
+    assert has_element?(view, "#page > header #gaps-view + #add-skill")
+    refute has_element?(view, "#to-learn #add-skill")
+
+    view |> element("#gaps-view-graph") |> render_click()
+    assert has_element?(view, "#page > header #gaps-view + #add-skill")
+    refute has_element?(view, "#graph-view #add-skill")
+
+    view |> element("#gaps-view-list") |> render_click()
     assert has_element?(view, "#to-learn-total", "for experience")
     refute has_element?(view, "#to-learn li[id^='gap-']", "for experience")
   end

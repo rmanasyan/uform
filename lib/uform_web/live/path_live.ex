@@ -26,7 +26,8 @@ defmodule UformWeb.PathLive do
   rows. Ids from the page are checked against the loaded path's pending
   steps; anything else changes nothing.
 
-  Export, at the bottom, downloads the plan from the same derived schedule
+  Export, under the pace (beside the steps from lg, after them on phones),
+  downloads the plan from the same derived schedule
   (`UformWeb.ExportController`): a calendar, one event per study day from
   the time the learner picks (`@export_at`), and a Markdown checklist. Both
   are `download` links carrying the local `today`, which LiveView leaves
@@ -314,8 +315,21 @@ defmodule UformWeb.PathLive do
   ## Text
 
   # "11 steps, 118.5 h, version 1": the summary's plain copy for assistive tech.
-  defp summary(%Progress{step_count: count, remaining_minutes: minutes, path: path}),
-    do: "#{Format.count(count, "step")}, #{Format.duration(minutes)}, version #{path.version}"
+  # The head's line, so the finish date shows at the top on phones too,
+  # where the pace (and its dates) follows the steps: "10 steps, 109.3 h,
+  # version 2, finishing Fri 7 May 2027" (no date without study time).
+  defp summary(
+         %Progress{step_count: count, remaining_minutes: minutes, path: path} = progress,
+         today
+       ) do
+    finish =
+      case PlanText.finish_on(progress) do
+        nil -> ""
+        finish_on -> ", finishing #{Format.date(finish_on, today)}"
+      end
+
+    "#{Format.count(count, "step")}, #{Format.duration(minutes)}, version #{path.version}#{finish}"
+  end
 
   defp pace_detail({:ok, %Schedule{finish_on: finish_on}}, today),
     do: Format.date(finish_on, today)
@@ -331,10 +345,10 @@ defmodule UformWeb.PathLive do
       <.header>
         {if @status == :ready, do: @goal_title, else: "Your path"}
         <:subtitle :if={@status == :ready}>
-          <span id="path-summary"><span class="sr-only select-none">{summary(@progress)}</span><span
+          <span id="path-summary"><span class="sr-only select-none">{summary(@progress, @today)}</span><span
             aria-hidden="true"
             phx-no-format
-          ><.reading text={to_string(@progress.step_count)} sr={false} /> {Format.noun(@progress.step_count, "step")}, <.reading minutes={@progress.remaining_minutes} sr={false} />, version <.reading text={to_string(@progress.path.version)} sr={false} /></span></span>
+          ><.reading text={to_string(@progress.step_count)} sr={false} /> {Format.noun(@progress.step_count, "step")}, <.reading minutes={@progress.remaining_minutes} sr={false} />, version <.reading text={to_string(@progress.path.version)} sr={false} /><%= if finish_on = PlanText.finish_on(@progress) do %>, finishing <.reading text={Format.date(finish_on, @today)} sr={false} /><% end %></span></span>
         </:subtitle>
         <:subtitle :if={@status == :loading}>
           <span class="skeleton inline-block h-4 w-48 align-middle" aria-hidden="true" />
@@ -351,19 +365,24 @@ defmodule UformWeb.PathLive do
         <% :no_path -> %>
           <.setup_needed status={:no_path} />
         <% :ready -> %>
-          <div class="space-y-10">
-            <.plan_fit progress={@progress} deadline={@deadline} today={@today} />
-            <.steps
-              planned={@planned}
-              progress={@progress}
-              names={@names}
-              origins={@origins}
-              notes={@notes}
-              open_notes={@open_notes}
-            />
-            <.skipped :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
-            <.export progress={@progress} today={@today} at={@export_at} />
-          </div>
+          <%!-- the steps lead; from lg the pace and the export sit beside them --%>
+          <Layouts.split id="path-split">
+            <:main>
+              <.steps
+                planned={@planned}
+                progress={@progress}
+                names={@names}
+                origins={@origins}
+                notes={@notes}
+                open_notes={@open_notes}
+              />
+              <.skipped :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
+            </:main>
+            <:aside>
+              <.plan_fit progress={@progress} deadline={@deadline} today={@today} />
+              <.export progress={@progress} today={@today} at={@export_at} />
+            </:aside>
+          </Layouts.split>
       <% end %>
     </Layouts.app>
     """
@@ -386,7 +405,15 @@ defmodule UformWeb.PathLive do
       </p>
       <.panel class="mt-3">
         <div class="p-4 sm:p-5">
-          <.segmented id="pace" label="Pace" event="set_pace" selected={@progress.selected}>
+          <%!-- in the side column (lg) the paces stack as rows, the date at
+               the right, as they do on phones --%>
+          <.segmented
+            id="pace"
+            label="Pace"
+            event="set_pace"
+            selected={@progress.selected}
+            class="lg:grid-flow-row lg:[&>button]:flex-row lg:[&>button]:justify-between lg:[&>button]:gap-3 lg:[&>button]:px-3"
+          >
             <:option
               :for={pace <- [:sprint, :steady, :gentle]}
               value={pace}
@@ -487,7 +514,7 @@ defmodule UformWeb.PathLive do
       )
 
     ~H"""
-    <section aria-labelledby="steps-title">
+    <section id="steps-section" aria-labelledby="steps-title">
       <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="steps-title" class="text-lg text-ink">Steps</h2>
         <p class="text-sm text-ink-muted">
@@ -622,7 +649,7 @@ defmodule UformWeb.PathLive do
       </p>
       <.panel class="mt-3">
         <ul class="divide-y divide-line">
-          <li class="grid gap-3 px-4 py-3.5 sm:grid-cols-[1fr_auto] sm:gap-x-6 sm:px-5">
+          <li class="grid gap-3 px-4 py-3.5 sm:grid-cols-[1fr_auto] sm:gap-x-6 sm:px-5 lg:grid-cols-1">
             <div class="min-w-0">
               <h3 class="text-lg text-ink">Calendar</h3>
               <p id="export-calendar-reading" class="mt-0.5 text-sm text-ink-muted">
@@ -651,12 +678,12 @@ defmodule UformWeb.PathLive do
               size="sm"
               href={~p"/path/export.ics?#{[at: @at, today: @iso_today]}"}
               download
-              class="max-sm:w-full sm:min-w-52 sm:self-start"
+              class="max-sm:w-full sm:min-w-52 sm:self-start lg:justify-self-start"
             >
               Download calendar (.ics)
             </.button>
           </li>
-          <li class="grid gap-3 px-4 py-3.5 sm:grid-cols-[1fr_auto] sm:gap-x-6 sm:px-5">
+          <li class="grid gap-3 px-4 py-3.5 sm:grid-cols-[1fr_auto] sm:gap-x-6 sm:px-5 lg:grid-cols-1">
             <div class="min-w-0">
               <h3 class="text-lg text-ink">Checklist</h3>
               <p id="export-checklist-reading" class="mt-0.5 text-sm text-ink-muted">
@@ -668,7 +695,7 @@ defmodule UformWeb.PathLive do
               size="sm"
               href={~p"/path/export.md?today=#{@iso_today}"}
               download
-              class="max-sm:w-full sm:min-w-52 sm:self-start"
+              class="max-sm:w-full sm:min-w-52 sm:self-start lg:justify-self-start"
             >
               Download checklist (.md)
             </.button>
@@ -679,23 +706,34 @@ defmodule UformWeb.PathLive do
     """
   end
 
-  # The pace panel's and the steps' shape while the socket connects.
+  # The steps' shape, and the pace panel's beside them, while the socket
+  # connects.
   defp path_skeleton(assigns) do
     ~H"""
     <div id="path-loading" role="status" aria-label="Loading your path" aria-busy="true">
-      <div class="skeleton h-5 w-40" />
-      <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
-      <div class="mt-3 rounded-card border border-line bg-surface p-4 sm:p-5">
-        <div class="grid grid-cols-3 gap-1">
-          <div :for={_ <- 1..3} class="skeleton h-12" />
-        </div>
-        <div class="skeleton mt-6 h-4 w-64 max-w-full" />
-        <div class="skeleton mt-3 h-2 w-full" />
-      </div>
-      <div class="skeleton mt-10 h-5 w-24" />
-      <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
-        <.skeleton_rows />
-      </div>
+      <Layouts.split id="path-loading-split">
+        <:main>
+          <div>
+            <div class="skeleton h-5 w-24" />
+            <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
+              <.skeleton_rows />
+            </div>
+          </div>
+        </:main>
+        <:aside>
+          <div>
+            <div class="skeleton h-5 w-40" />
+            <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
+            <div class="mt-3 rounded-card border border-line bg-surface p-4 sm:p-5">
+              <div class="grid gap-1 sm:grid-cols-3 lg:grid-cols-1">
+                <div :for={_ <- 1..3} class="skeleton h-12" />
+              </div>
+              <div class="skeleton mt-6 h-4 w-64 max-w-full" />
+              <div class="skeleton mt-3 h-2 w-full" />
+            </div>
+          </div>
+        </:aside>
+      </Layouts.split>
     </div>
     """
   end

@@ -10,7 +10,7 @@ defmodule UformWeb.PathReviewTest do
   import Phoenix.LiveViewTest
 
   alias Uform.{Demo, Paths}
-  alias UformWeb.Format
+  alias UformWeb.{Format, PlanText}
 
   setup :register_and_log_in_user
 
@@ -102,12 +102,16 @@ defmodule UformWeb.PathReviewTest do
     assert has_element?(view, "#skipped-#{fp.id}", "leaves under")
   end
 
-  test "the summary reads as one plain line", %{conn: conn, progress: progress} do
+  test "the summary reads as one plain line, with the finish date", %{
+    conn: conn,
+    progress: progress
+  } do
     {:ok, view, _html} = live(conn, ~p"/path")
+    finish = Format.date(PlanText.finish_on(progress), Date.utc_today())
 
     line =
       "#{progress.step_count} steps, #{Format.duration(progress.remaining_minutes)}, " <>
-        "version #{progress.path.version}"
+        "version #{progress.path.version}, finishing #{finish}"
 
     assert has_element?(view, "#path-summary > .sr-only", line)
     assert has_element?(view, "#path-summary > [aria-hidden=true]")

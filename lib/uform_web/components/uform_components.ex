@@ -2828,9 +2828,13 @@ defmodule UformWeb.UformComponents do
   A remove button for a chip or row, with an accessible label. The icon is
   small, but a transparent pseudo-element makes the tap target 44 px. While
   LiveView waits on its click, the cross turns into a turning arrow.
+
+  A row of an `inputs_for` that drops through a drop param passes the
+  param's `name` and the row's index as `value`, with
+  `phx-click={JS.dispatch("change")}`, so the form's change event drops it.
   """
   attr :label, :string, required: true
-  attr :rest, :global, include: ~w(phx-click phx-value-key disabled)
+  attr :rest, :global, include: ~w(phx-click phx-value-key disabled name value)
 
   def remove_button(assigns) do
     ~H"""

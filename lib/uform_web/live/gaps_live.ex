@@ -25,10 +25,9 @@ defmodule UformWeb.GapsLive do
   A compact toggle among the header's actions patches `?view=graph` (any
   other value is the list), which draws the same skills as a graph
   (`UformWeb.SkillGraph`, laid out by `UformWeb.GraphLayout`), recomputed
-  with every outcome. From `lg` a graph wider than the column overhangs it
-  on both sides, up to the wide column; past that it scrolls, and a caption
-  says so. The graph has no remove buttons, so a skill added there takes
-  focus back to "Add a skill".
+  with every outcome. Its panel takes the column's width; a graph wider
+  than that scrolls inside it, and a caption says so. The graph has no
+  remove buttons, so a skill added there takes focus back to "Add a skill".
   """
   use UformWeb, :live_view
 
@@ -498,6 +497,8 @@ defmodule UformWeb.GapsLive do
             <:option value={:list}>List</:option>
             <:option value={:graph}>Graph</:option>
           </.segmented>
+          <.add_skill_button :if={@status == :ready} />
+          <div :if={@status == :loading} class="skeleton h-10 w-32 max-sm:h-11" aria-hidden="true" />
         </:actions>
       </.header>
 
@@ -523,24 +524,29 @@ defmodule UformWeb.GapsLive do
         <% :ready when @view == :graph -> %>
           <.graph_view layout={@graph_layout} />
         <% :ready -> %>
-          <div class="space-y-10">
-            <.to_learn
-              for_goal={@for_goal}
-              needed_first={@needed_first}
-              steps={@steps}
-              total_minutes={@total_minutes}
-              names={@names}
-              origins={@origins}
-            />
-            <.left_out
-              met={@met}
-              done_in_path={@done_in_path}
-              skipped={@skipped}
-              removed={@removed}
-              names={@names}
-              origins={@origins}
-            />
-          </div>
+          <%!-- what to learn leads; from lg what's left out sits beside it --%>
+          <Layouts.split id="gaps-split">
+            <:main>
+              <.to_learn
+                for_goal={@for_goal}
+                needed_first={@needed_first}
+                steps={@steps}
+                total_minutes={@total_minutes}
+                names={@names}
+                origins={@origins}
+              />
+            </:main>
+            <:aside>
+              <.left_out
+                met={@met}
+                done_in_path={@done_in_path}
+                skipped={@skipped}
+                removed={@removed}
+                names={@names}
+                origins={@origins}
+              />
+            </:aside>
+          </Layouts.split>
       <% end %>
 
       <.confirm_remove :if={@confirm} confirm={@confirm} names={@names} />
@@ -558,7 +564,7 @@ defmodule UformWeb.GapsLive do
 
   # What stands between you and the goal, as one ledger: the goal's own
   # skills, then the ones they build on, each row's hours in the right-hand
-  # column. "Add a skill" heads it, since a new skill lands in it.
+  # column. "Add a skill" is in the header, beside the List / Graph toggle.
   attr :for_goal, :list, required: true
   attr :needed_first, :list, required: true
   attr :steps, :map, required: true
@@ -585,10 +591,7 @@ defmodule UformWeb.GapsLive do
 
     ~H"""
     <section id="to-learn" aria-labelledby="to-learn-title">
-      <div class="flex items-center justify-between gap-4">
-        <h2 id="to-learn-title" class="text-lg text-ink">To learn</h2>
-        <.add_skill_button />
-      </div>
+      <h2 id="to-learn-title" class="text-lg text-ink">To learn</h2>
       <p :if={@count > 0} id="to-learn-total" class="mt-1 text-sm text-ink-muted text-pretty">
         <.reading text={to_string(@count)} class="text-ink" /> {Format.noun(@count, "skill")},
         <.reading minutes={@total_minutes} class="text-ink" /> of study in all.
@@ -628,8 +631,10 @@ defmodule UformWeb.GapsLive do
     """
   end
 
-  # The screen's one primary action, heading the list's ledger and the
-  # graph alike, since a new skill lands in both.
+  # The screen's one primary action. A new skill lands in the list and the
+  # graph alike, so it sits in the header's actions beside the List / Graph
+  # toggle, in one place in both views (the list is narrower than the graph
+  # from lg, so a head of each would move it).
   defp add_skill_button(assigns) do
     ~H"""
     <.button
@@ -643,56 +648,24 @@ defmodule UformWeb.GapsLive do
     """
   end
 
-  # The same skills as a graph, each to the right of what it builds on. The
-  # graph keeps its size. From lg its panel alone may overhang the column on
-  # both sides, sized to the graph (its width, 2 x 20 px padding and the
-  # border), from the column's width up to the wide column's (61rem); the
-  # text and actions keep the column's edge. Where it can't fit (a phone,
-  # four columns below lg, five or more at lg) it scrolls sideways in the
-  # panel, and the caption says so.
+  # The same skills as a graph, each to the right of what it builds on, as a
+  # figure at the column's width that scrolls past it (`graph_figure/1`).
   attr :layout, GraphLayout, required: true
 
   defp graph_view(assigns) do
-    assigns =
-      assign(assigns,
-        columns: GraphLayout.columns(assigns.layout),
-        figure_width: assigns.layout.width + 42
-      )
-
     ~H"""
     <section id="graph-view" aria-labelledby="graph-view-title">
-      <div class="flex items-center justify-between gap-4">
-        <h2 id="graph-view-title" class="text-lg text-ink">How your skills connect</h2>
-        <.add_skill_button />
-      </div>
+      <h2 id="graph-view-title" class="text-lg text-ink">How your skills connect</h2>
       <p class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
         Each skill sits to the right of the skills it builds on, and your goal's own
         skills have an amber edge. To remove one, use the list.
       </p>
-      <p
-        :if={@columns > 1}
-        id="graph-scroll-hint"
-        class={[
-          "mt-2 hidden items-center gap-1.5 text-sm text-ink-muted",
-          "max-sm:flex",
-          @columns > 3 && "sm:max-lg:flex",
-          @columns > 4 && "lg:flex"
-        ]}
-      >
-        <.icon name="hero-arrows-right-left-mini" class="size-4 shrink-0 text-ink-faint" />
-        Scroll sideways to see all {@columns} columns.
-      </p>
-      <.panel
-        class="mt-3 lg:ml-[calc((100%_-_var(--graph-figure))/2)] lg:w-(--graph-figure)"
-        style={"--graph-figure: clamp(100%, #{@figure_width}px, 61rem)"}
-      >
-        <.skill_graph
-          id="skill-graph"
-          layout={@layout}
-          label="Your goal's skills as a graph"
-          class="rounded-card p-4 sm:p-5"
-        />
-      </.panel>
+      <.graph_figure
+        id="skill-graph"
+        hint_id="graph-scroll-hint"
+        layout={@layout}
+        label="Your goal's skills as a graph"
+      />
     </section>
     """
   end
@@ -1085,26 +1058,42 @@ defmodule UformWeb.GapsLive do
   end
 
   # The ledger's shape while the socket connects: the head with its action,
-  # then four rows with their hours column.
+  # then four rows with their hours column; beside it from lg, "Left out of
+  # your path".
   defp gaps_skeleton(assigns) do
     ~H"""
     <div id="gaps-loading" role="status" aria-label="Loading your gaps" aria-busy="true">
-      <div class="flex items-center justify-between gap-4">
-        <div class="skeleton h-5 w-24" />
-        <div class="skeleton h-10 w-32 shrink-0 max-sm:h-11" />
-      </div>
-      <div class="skeleton mt-1.5 h-3.5 w-72 max-w-full" />
-      <div class="mt-3 rounded-card border border-line bg-surface">
-        <div class="px-4 pt-3.5 sm:px-5"><div class="skeleton h-3.5 w-24" /></div>
-        <div class="divide-y divide-line">
-          <.skeleton_rows
-            marker={false}
-            lines={["h-5 w-56", "mt-3 h-3.5 w-40", "mt-2 h-3.5 w-32"]}
-            hours_from_sm
-            remove
-          />
-        </div>
-      </div>
+      <Layouts.split id="gaps-loading-split">
+        <:main>
+          <div>
+            <div class="flex h-7 items-center"><div class="skeleton h-5 w-24" /></div>
+            <div class="skeleton mt-1.5 h-3.5 w-72 max-w-full" />
+            <div class="mt-3 rounded-card border border-line bg-surface">
+              <div class="px-4 pt-3.5 sm:px-5"><div class="skeleton h-3.5 w-24" /></div>
+              <div class="divide-y divide-line">
+                <.skeleton_rows
+                  marker={false}
+                  lines={["h-5 w-56", "mt-3 h-3.5 w-40", "mt-2 h-3.5 w-32"]}
+                  hours_from_sm
+                  remove
+                />
+              </div>
+            </div>
+          </div>
+        </:main>
+        <:aside>
+          <%!-- "Left out of your path": its head, then its sunk panel's rows --%>
+          <div>
+            <div class="flex h-7 items-center"><div class="skeleton h-5 w-44" /></div>
+            <div class="mt-3 divide-y divide-line rounded-card bg-sunk">
+              <div :for={_ <- 1..3} class="px-4 py-3 text-ink sm:px-5">
+                <div class="skeleton skeleton-on-tint h-4 w-28" />
+                <div class="skeleton skeleton-on-tint mt-2 h-3.5 w-48 max-w-full" />
+              </div>
+            </div>
+          </div>
+        </:aside>
+      </Layouts.split>
     </div>
     """
   end
@@ -1114,10 +1103,7 @@ defmodule UformWeb.GapsLive do
   defp graph_skeleton(assigns) do
     ~H"""
     <div id="gaps-loading" role="status" aria-label="Loading your gaps" aria-busy="true">
-      <div class="flex items-center justify-between gap-4">
-        <div class="skeleton h-5 w-48" />
-        <div class="skeleton h-10 w-32 shrink-0 max-sm:h-11" />
-      </div>
+      <div class="flex h-7 items-center"><div class="skeleton h-5 w-48" /></div>
       <div class="skeleton mt-1.5 h-3.5 w-96 max-w-full" />
       <div class="mt-3 rounded-card border border-line bg-surface p-4 sm:p-5">
         <div class="skeleton h-64 w-full" />

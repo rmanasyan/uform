@@ -8,7 +8,7 @@ defmodule UformWeb.PlanText do
   """
 
   alias Uform.Paths.{LearningPath, PathStep, Progress}
-  alias Uform.Planning.{Estimator, Schedule, Step}
+  alias Uform.Planning.{Availability, Estimator, Schedule, Scheduler, Step}
   alias Uform.Skills.Graph
   alias UformWeb.Format
 
@@ -363,8 +363,16 @@ defmodule UformWeb.PlanText do
   is no study time.
   """
   @spec selected_schedule(Progress.t()) :: Schedule.t() | nil
-  def selected_schedule(%Progress{paces: paces, selected: selected}) do
-    case Map.fetch!(paces, selected) do
+  def selected_schedule(%Progress{paces: paces, selected: selected}),
+    do: schedule_at(paces, selected)
+
+  @doc """
+  The schedule at `pace` among `paces` (`t:Uform.Planning.Scheduler.paces/0`,
+  as a plan outcome holds them), or `nil` when there is no study time.
+  """
+  @spec schedule_at(Scheduler.paces(), Availability.pace()) :: Schedule.t() | nil
+  def schedule_at(paces, pace) do
+    case Map.fetch!(paces, pace) do
       {:ok, %Schedule{} = schedule} -> schedule
       {:error, :no_study_time} -> nil
     end

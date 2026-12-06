@@ -2,7 +2,8 @@ defmodule Uform.Profiles do
   @moduledoc """
   The learner's inputs, scoped to a user: profile and skills, goal and goal
   skills, and custom skills. `planning_input/2` assembles them into the map
-  `Uform.Planning.build/1` takes.
+  `Uform.Planning.build/1` takes; `preview_pack/3` plans a skill map for
+  another field on the same week before it is saved.
 
   Every function takes a `Uform.Accounts.Scope` first and only touches that
   user's rows. Every write broadcasts `{:profile_changed, user_id}` on
@@ -20,7 +21,7 @@ defmodule Uform.Profiles do
   alias Uform.Planning.{Availability, Target}
   alias Uform.Profiles.{CustomSkill, Goal, GoalSkill, Profile}
   alias Uform.Repo
-  alias Uform.Skills.{Catalog, Graph}
+  alias Uform.Skills.{Catalog, Graph, Pack}
 
   @type result(t) :: {:ok, t} | {:error, Ecto.Changeset.t()}
 
@@ -435,14 +436,46 @@ defmodule Uform.Profiles do
       experience_years: profile.experience_years,
       targets: Enum.map(included, &GoalSkill.to_target/1),
       excluded: MapSet.new(excluded, & &1.skill_key),
-      availability: %Availability{
-        weekly_minutes: profile.weekly_minutes,
-        session_minutes: profile.session_minutes,
-        study_days: profile.study_days,
-        pace: profile.pace,
-        deadline: profile.deadline
-      },
+      availability: availability(profile),
       from: today
+    }
+  end
+
+  @doc """
+  Plans a skill map (`Uform.Skills.Pack`) on the user's week before it is
+  saved, from `today`: the pack's own graph and targets and the profile's
+  availability. Neither the learner's levels nor their years as a
+  developer count in a field outside software, so there are no known
+  levels and experience doesn't apply (`experience_years: nil`). Nothing
+  is stored.
+  """
+  @spec preview_pack(Scope.t(), Pack.t(), Date.t()) ::
+          {:ok, Planning.Outcome.t()} | {:error, :no_profile | {:cycle, [String.t()]}}
+  def preview_pack(%Scope{} = scope, %Pack{} = pack, %Date{} = today) do
+    case get_profile(scope) do
+      nil ->
+        {:error, :no_profile}
+
+      profile ->
+        Planning.build(%{
+          graph: Pack.to_graph(pack),
+          levels: %{},
+          experience_years: nil,
+          targets: Pack.targets(pack),
+          excluded: MapSet.new(),
+          availability: availability(profile),
+          from: today
+        })
+    end
+  end
+
+  defp availability(profile) do
+    %Availability{
+      weekly_minutes: profile.weekly_minutes,
+      session_minutes: profile.session_minutes,
+      study_days: profile.study_days,
+      pace: profile.pace,
+      deadline: profile.deadline
     }
   end
 end

@@ -82,6 +82,8 @@ new MutationObserver(records => {
 // would otherwise land on <body> once the sheet is gone.
 // `if_lost: true` moves focus only when nothing has it (the control that
 // had it is gone), and `keep_scroll: true` leaves the page where it is.
+// `reveal: selector` then scrolls that element (the focused control's row)
+// fully into view, minding the page's scroll padding.
 // A selector that doesn't parse moves nothing (querySelector would throw
 // inside the frame callback).
 const find = selector => {
@@ -93,6 +95,8 @@ window.addEventListener("phx:focus", ({detail}) => {
     const lost = !document.activeElement || document.activeElement === document.body
     if (target && (!detail.if_lost || lost)) {
       target.focus({preventScroll: !!detail.keep_scroll})
+      const reveal = detail.reveal && find(detail.reveal)
+      if (reveal) reveal.scrollIntoView({block: "nearest"})
       // `end: true` puts the caret after the text, so typing continues a draft
       if (detail.end && target.setSelectionRange) {
         const at = target.value.length

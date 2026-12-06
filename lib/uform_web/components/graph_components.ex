@@ -3,12 +3,66 @@ defmodule UformWeb.GraphComponents do
   Skill graphs drawn on the server as SVG. `skill_graph/1` draws a
   `UformWeb.GraphLayout` at its natural pixel size inside a box that scrolls
   sideways, so a wide graph keeps its geometry on a phone instead of
-  shrinking its text. Colours are token utilities (`fill-*`, `stroke-*`),
-  and the text takes the page's face. Used by the Gaps screen's graph view.
+  shrinking its text; `graph_figure/1` sets it in the page's column as a
+  panel at the column's width, with a caption when it scrolls. Colours are
+  token utilities (`fill-*`, `stroke-*`), and the text takes the page's
+  face. Used by the Gaps screen's graph view and the skill map preview.
   """
   use Phoenix.Component
 
+  import UformWeb.CoreComponents, only: [icon: 1]
+  import UformWeb.UformComponents, only: [panel: 1]
+
   alias UformWeb.{Format, GraphLayout, PlanText}
+
+  # The text's line pitch inside a node, and a line's baseline below its top.
+  @line_pitch 17
+  @baseline 13
+
+  @doc """
+  A skill graph as a figure in the page's column: `skill_graph/1` (with
+  `id`, `layout` and `label`) in a panel at the column's width; nothing
+  overhangs the column. The graph keeps its size, and where it can't fit it
+  scrolls sideways in the panel, and a caption over it (`hint_id`) says so.
+
+  The caption's breakpoints are where each count of columns first fits:
+  176 px nodes 48 px apart plus 8 px, the panel's padding and border
+  (42 px), and the page (its 48 px of padding, held to 48rem below `lg`),
+  with about 17 px to spare for a classic scrollbar. Two or more columns
+  below `sm`; three below 46.25rem; four below `lg`; five or more from
+  `lg`, since the column stops at 61rem. An empty layout draws nothing.
+  """
+  attr :id, :string, required: true, doc: "the graph's id, as `skill_graph/1` takes it"
+  attr :hint_id, :string, required: true, doc: "the id of the scroll caption"
+  attr :layout, GraphLayout, required: true
+  attr :label, :string, required: true, doc: "the graph's accessible name"
+  attr :class, :any, default: nil, doc: "places the figure"
+
+  def graph_figure(assigns) do
+    assigns = assign(assigns, :columns, GraphLayout.columns(assigns.layout))
+
+    ~H"""
+    <div :if={@layout.nodes != []} class={@class}>
+      <p
+        :if={@columns > 1}
+        id={@hint_id}
+        class={[
+          "mt-2 hidden items-center gap-1.5 text-sm text-ink-muted",
+          "max-sm:flex",
+          @columns > 2 && "sm:max-[46.25rem]:flex",
+          @columns > 3 && "sm:max-lg:flex",
+          @columns > 4 && "lg:flex"
+        ]}
+      >
+        <.icon name="hero-arrows-right-left-mini" class="size-4 shrink-0 text-ink-faint" />
+        Scroll sideways to see all {@columns} columns.
+      </p>
+      <.panel class="mt-3">
+        <.skill_graph id={@id} layout={@layout} label={@label} class="rounded-card p-4 sm:p-5" />
+      </.panel>
+    </div>
+    """
+  end
 
   @doc """
   A placed skill graph, prerequisites on the left. The SVG is one image to
@@ -19,9 +73,12 @@ defmodule UformWeb.GraphComponents do
   Elixir and SQL"). The scrolling box is a region of its own name ("Skill
   graph, scrolls sideways") and takes focus, so a keyboard can scroll it.
 
-  Each node is a `<g id="<id>-node-<key>" data-tone>` holding a box, the
-  (truncated) name, the detail and a `<title>` with the full name. Each edge
-  is a `<path id="<id>-edge-<from>-<to>">`, a curve with no arrowhead.
+  Each node is a `<g id="<id>-node-<key>" data-tone>` holding a box (the
+  layout's `node_w` by `node_h`), the name's lines as the layout drew them,
+  the detail under them, all centred in the box, and a `<title>` with the
+  full name. Each edge is a `<path id="<id>-edge-<from>-<to>">`, a curve
+  with no arrowhead. A layout with no nodes draws nothing: no "0 skills"
+  image.
 
   Tones: `:goal` takes the amber edge, 2px, so it reads by more than its
   colour; `:gap` a `line-strong` edge on `surface`; `:known` the `sunk`
@@ -33,9 +90,10 @@ defmodule UformWeb.GraphComponents do
   attr :label, :string, required: true, doc: "the graph's accessible name"
   attr :class, :any, default: nil
 
+  def skill_graph(%{layout: %GraphLayout{nodes: []}} = assigns), do: ~H""
+
   def skill_graph(assigns) do
-    {node_w, node_h} = GraphLayout.node_size()
-    %GraphLayout{nodes: nodes} = layout = assigns.layout
+    %GraphLayout{nodes: nodes, node_w: node_w, node_h: node_h} = layout = assigns.layout
     columns = GraphLayout.columns(layout)
 
     assigns =
@@ -87,13 +145,19 @@ defmodule UformWeb.GraphComponents do
           <.node_box tone={node.tone} width={@node_w} height={@node_h} />
           <g clip-path={"url(##{@id}-text)"}>
             <text
+              :for={{line, y} <- label_lines(node, @node_h)}
               x="12"
-              y={if(node.detail, do: 20, else: 29)}
+              y={y}
               class={["text-sm font-medium", label_class(node.tone)]}
             >
-              {node.label}
+              {line}
             </text>
-            <text :if={node.detail} x="12" y="37" class={["text-xs", detail_class(node.tone)]}>
+            <text
+              :if={node.detail}
+              x="12"
+              y={detail_y(node, @node_h)}
+              class={["text-xs", detail_class(node.tone)]}
+            >
               {node.detail}
             </text>
           </g>
@@ -104,6 +168,22 @@ defmodule UformWeb.GraphComponents do
       </ul>
     </div>
     """
+  end
+
+  # The text lines (the name's, then the detail) sit centred in the box at
+  # one pitch: in a 48 px box a name and a detail land on 20 and 37, a name
+  # alone on 29.
+  defp label_lines(node, height) do
+    ys = baselines(node, height)
+    Enum.zip(node.lines, ys)
+  end
+
+  defp detail_y(node, height), do: node |> baselines(height) |> List.last()
+
+  defp baselines(node, height) do
+    count = length(node.lines) + if(node.detail, do: 1, else: 0)
+    top = (height - count * @line_pitch) / 2
+    for i <- 0..(count - 1), do: round(top + @baseline + i * @line_pitch)
   end
 
   # One line per skill for screen readers: name, detail, and the skills

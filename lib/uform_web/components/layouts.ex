@@ -2,7 +2,8 @@ defmodule UformWeb.Layouts do
   @moduledoc """
   The app shell: the top bar with the wordmark, the section tabs and the
   account menu (the tabs move to a bottom tab bar under 60rem, `shell:`),
-  a guest's log-out confirmation, and the flash toasts. Light only.
+  a guest's log-out confirmation, and the flash toasts; and `split/1`, the
+  main and side columns a screen lays out inside it. Light only.
   """
   use UformWeb, :html
 
@@ -35,18 +36,19 @@ defmodule UformWeb.Layouts do
   signed-out page passes `:log_in` or `:sign_up`, which marks the bar's
   own link to it with `aria-current="page"`, and Settings passes
   `:settings`, which marks the account menu's Settings row the same way.
-  `width` is `"narrow"` for forms and `"default"` for everything else.
-  `"wide"` is for a page that earns a wider column: the landing page and
-  the dev style guide. No app screen does, since a wider column would move
-  the bar's edge between tabs.
+  The top bar and the page share one `max-w-5xl` column on every page,
+  signed in or out, so the wordmark, the tabs and the page title start on
+  the same edge and never move between pages (docs/design.md, Page rules).
+  `width` says how much of it the content takes, always from that edge:
 
-  The top bar and the page share one column, so the wordmark, the tabs and
-  the page title start on the same edge (docs/design.md, Page rules):
-  `max-w-3xl` by default and `max-w-5xl` when wide. Signed out, the bar
-  keeps the landing page's `max-w-5xl` column on every page, so the
-  wordmark never moves between the landing page and Log in or Sign up. A
-  narrow page (a form) keeps its column and holds its content to `max-w-xl`
-  from that edge.
+    * `"narrow"`, a form: held to `max-w-xl`.
+    * `"medium"`, a screen laid out for one reading column (the skill
+      map): held to `max-w-3xl` at every width.
+    * `"default"`, an app screen: held to `max-w-3xl` below `lg`, so a
+      single column never stretches on a tablet or a half-width window,
+      and the whole column from `lg`, where a screen that leads with one
+      object puts what supports it beside it with `split/1`.
+    * `"full"`, the landing page and the style guide: the whole column.
 
   ## Examples
 
@@ -62,7 +64,7 @@ defmodule UformWeb.Layouts do
     doc: "the current [scope](https://phoenix.hexdocs.pm/scopes.html)"
 
   attr :active, :atom, default: nil, doc: "the current section"
-  attr :width, :string, default: "default", values: ~w(narrow default wide)
+  attr :width, :string, default: "default", values: ~w(narrow medium default full)
 
   attr :chaos, :map,
     default: nil,
@@ -78,8 +80,7 @@ defmodule UformWeb.Layouts do
         sections: sections(),
         user: user,
         guest?: user != nil and User.guest?(user),
-        column: column(assigns.width, user),
-        held?: assigns.width == "narrow"
+        hold: hold(assigns.width)
       )
 
     ~H"""
@@ -90,7 +91,7 @@ defmodule UformWeb.Layouts do
       {gettext("Skip to content")}
     </a>
     <header class="sticky top-0 z-40 border-b border-line bg-canvas">
-      <div class={["mx-auto flex h-14 items-center gap-4 px-4 sm:px-6 shell:gap-8", @column]}>
+      <div class="mx-auto flex h-14 max-w-5xl items-center gap-4 px-4 sm:px-6 shell:gap-8">
         <.link
           id="home-link"
           navigate={if @user, do: ~p"/today", else: ~p"/"}
@@ -156,16 +157,11 @@ defmodule UformWeb.Layouts do
     <main
       id="main"
       class={[
-        "mx-auto px-4 pt-6 sm:px-6 sm:pt-10",
-        if(@user, do: "pb-28 shell:pb-16", else: "pb-16"),
-        @column
+        "mx-auto max-w-5xl px-4 pt-6 sm:px-6 sm:pt-10",
+        if(@user, do: "pb-28 shell:pb-16", else: "pb-16")
       ]}
     >
-      <%= if @held? do %>
-        <div class="max-w-xl">{render_slot(@inner_block)}</div>
-      <% else %>
-        {render_slot(@inner_block)}
-      <% end %>
+      <div id="page" class={@hold}>{render_slot(@inner_block)}</div>
     </main>
 
     <nav
@@ -199,11 +195,41 @@ defmodule UformWeb.Layouts do
     """
   end
 
-  # Signed out, every page shares the landing page's column; signed in, the
-  # app's column (wide only for a page that earns it).
-  defp column("wide", _user), do: "max-w-5xl"
-  defp column(_width, nil), do: "max-w-5xl"
-  defp column(_width, _user), do: "max-w-3xl"
+  defp hold("narrow"), do: "max-w-xl"
+  defp hold("medium"), do: "max-w-3xl"
+  defp hold("default"), do: "max-lg:max-w-3xl"
+  defp hold("full"), do: nil
+
+  @doc """
+  Splits a screen into a main column and a side column from `lg`: the
+  main column takes what's left beside a 20rem side column, 3rem apart,
+  both from the top. Below `lg` they stack, main first, as they read; the
+  DOM keeps that order, so focus and screen readers follow what's seen.
+
+  `main` holds the screen's leading object (Today's session, Path's
+  steps); `aside` holds what supports it (the path's standing, the pace).
+  Each stacks its sections 2.5rem apart, as a page does. The columns are
+  `<id>-main` and `<id>-aside`.
+
+  ## Examples
+
+      <Layouts.split id="path-split">
+        <:main><.steps ... /></:main>
+        <:aside><.plan_fit ... /></:aside>
+      </Layouts.split>
+  """
+  attr :id, :string, required: true, doc: "the split's id; its columns take `-main` and `-aside`"
+  slot :main, required: true, doc: "the screen's leading object"
+  slot :aside, required: true, doc: "what supports it, beside it from `lg`"
+
+  def split(assigns) do
+    ~H"""
+    <div id={@id} class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-x-12">
+      <div id={"#{@id}-main"} class="min-w-0 space-y-10">{render_slot(@main)}</div>
+      <div id={"#{@id}-aside"} class="min-w-0 space-y-10">{render_slot(@aside)}</div>
+    </div>
+    """
+  end
 
   @doc """
   The uform wordmark: "uform." in the brand face (Newsreader) at 500, its

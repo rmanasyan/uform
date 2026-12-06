@@ -2,6 +2,7 @@ defmodule UformWeb.SkillGraphTest do
   use ExUnit.Case, async: true
 
   alias Uform.Planning.{Requirement, Step}
+  alias Uform.Skills.Pack
   alias UformWeb.{GraphLayout, SkillGraph}
 
   doctest UformWeb.SkillGraph
@@ -98,5 +99,69 @@ defmodule UformWeb.SkillGraphTest do
 
     assert placed["sql"].tone == :excluded
     assert placed["sql"].layer < placed["ecto"].layer
+  end
+
+  describe "from_pack/1" do
+    # Wedging, then throwing, then glazing; trimming builds on throwing too.
+    defp pack do
+      %Pack{
+        title: "Pottery",
+        skills: [
+          %Pack.Skill{id: "wedging", name: "Wedging clay", level: 1, hours: 2},
+          %Pack.Skill{
+            id: "throwing",
+            name: "Throwing",
+            level: 2,
+            hours: 12,
+            requires: ["wedging"]
+          },
+          %Pack.Skill{id: "glazing", name: "Glazing", level: 2, hours: 8, requires: ["throwing"]},
+          %Pack.Skill{
+            id: "trimming",
+            name: "Trimming",
+            level: 3,
+            hours: 30,
+            requires: ["throwing"]
+          }
+        ]
+      }
+    end
+
+    test "makes the skills nothing builds on the goal's, with each row's hours" do
+      {nodes, _edges} = SkillGraph.from_pack(pack())
+
+      assert nodes == [
+               %{key: "u-wedging-clay", label: "Wedging clay", detail: "2 h", tone: :gap},
+               %{key: "u-throwing", label: "Throwing", detail: "12 h", tone: :gap},
+               %{key: "u-glazing", label: "Glazing", detail: "8 h", tone: :goal},
+               %{key: "u-trimming", label: "Trimming", detail: "30 h", tone: :goal}
+             ]
+    end
+
+    test "draws an edge from each row to the rows that build on it" do
+      {_nodes, edges} = SkillGraph.from_pack(pack())
+
+      assert Enum.sort(edges) == [
+               {"u-throwing", "u-glazing"},
+               {"u-throwing", "u-trimming"},
+               {"u-wedging-clay", "u-throwing"}
+             ]
+    end
+
+    test "gives each node the plan's estimate when there is one" do
+      minutes = %{"u-throwing" => 648, "u-glazing" => 432}
+      {nodes, _edges} = SkillGraph.from_pack(pack(), minutes)
+
+      assert Enum.map(nodes, &{&1.key, &1.detail}) == [
+               {"u-wedging-clay", "2 h"},
+               {"u-throwing", "10.8 h"},
+               {"u-glazing", "7.2 h"},
+               {"u-trimming", "30 h"}
+             ]
+    end
+
+    test "an empty pack has no nodes" do
+      assert SkillGraph.from_pack(%Pack{skills: []}) == {[], []}
+    end
   end
 end

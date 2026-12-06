@@ -55,7 +55,7 @@ defmodule UformWeb.PathLiveTest do
       assert has_element?(
                view,
                "#path-summary",
-               "10 steps, #{Format.duration(progress.remaining_minutes)}, version 2"
+               "10 steps, #{Format.duration(progress.remaining_minutes)}, version 2, finishing "
              )
     end
 

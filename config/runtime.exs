@@ -41,6 +41,10 @@ end
 config :uform, UformWeb.Endpoint, http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
 if config_env() == :dev do
+  # Watch only this checkout's lib and priv, so edits in other sessions'
+  # worktrees under .claude/worktrees don't reload this server's tabs.
+  config :phoenix_live_reload, :dirs, ["lib", "priv"]
+
   # Reload browser tabs when matching files change.
   config :uform, UformWeb.Endpoint,
     live_reload: [

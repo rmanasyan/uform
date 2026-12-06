@@ -62,8 +62,9 @@ defmodule Uform.Skills.Pack do
     * A pack holds between 1 and 15 skills.
     * A row's name is required, at most 60 characters and unique by
       `Uform.Skills.Catalog.slug/1`: the later of two rows that slug alike gets
-      "already in this map". Its level is 1..4 and its hours sit inside
-      `hours_range/1`.
+      "<earlier name> is already in this map. Rename or remove one." Its level
+      is 1..4 and its hours sit inside `hours_range/1`; hours outside it say
+      the level's range and the nearest level whose range holds them.
     * A row without an id, or whose id an earlier row holds, gets a fresh
       `"row-<n>"` above the pack's highest such number.
     * `requires` ids that name no row are dropped, so dropping a row through
@@ -72,15 +73,23 @@ defmodule Uform.Skills.Pack do
       `:skills` naming the loop's skills in the `names` option.
 
   The checks run over every row, also when `attrs` holds no skills, so
-  `changeset(pack, %{})` re-checks a built pack.
+  `changeset(pack, %{})` re-checks a built pack. Every message is a sentence
+  that says what to fix, since the learner reads it under the row.
   """
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(%__MODULE__{} = pack, attrs) do
     pack
     |> cast(attrs, [:topic, :title, :kind])
-    |> validate_required([:title, :kind])
-    |> validate_length(:topic, max: @max_title)
-    |> validate_length(:title, max: @max_title)
+    |> validate_required(:title, message: "Give the map a title.")
+    |> validate_required(:kind)
+    |> validate_length(:topic,
+      max: @max_title,
+      message: "Keep the field to %{count} characters or fewer."
+    )
+    |> validate_length(:title,
+      max: @max_title,
+      message: "Keep the title to %{count} characters or fewer."
+    )
     |> cast_embed(:skills,
       with: &skill_changeset/2,
       sort_param: :skills_sort,
@@ -91,28 +100,58 @@ defmodule Uform.Skills.Pack do
 
   defp skill_changeset(skill, attrs) do
     skill
-    |> cast(attrs, [:id, :name, :level, :hours, :requires, :origin])
+    |> cast(attrs, [:id, :name, :level, :hours, :requires, :origin], message: &cast_message/2)
     |> update_change(:name, &String.trim/1)
-    |> validate_required([:name, :level, :hours])
-    |> validate_length(:name, max: @max_name)
+    |> validate_required(:name, message: "Name the skill.")
+    |> validate_required(:level, message: "Pick a level.")
+    |> validate_required(:hours, message: "Enter the hours a beginner needs.")
+    |> validate_length(:name,
+      max: @max_name,
+      message: "Keep the name to %{count} characters or fewer."
+    )
     |> validate_change(:name, fn :name, name ->
-      if Catalog.slug(name) == "", do: [name: "must contain letters or digits"], else: []
+      if Catalog.slug(name) == "", do: [name: "Use letters or digits in the name."], else: []
     end)
-    |> validate_number(:level, greater_than_or_equal_to: 1, less_than_or_equal_to: 4)
+    |> validate_number(:level,
+      greater_than_or_equal_to: 1,
+      less_than_or_equal_to: 4,
+      message: "Pick a level."
+    )
     |> validate_hours()
   end
+
+  defp cast_message(:hours, _meta), do: "Enter whole hours, like 8."
+  defp cast_message(:level, _meta), do: "Pick a level."
+  defp cast_message(_field, _meta), do: "is invalid"
 
   defp validate_hours(changeset) do
     level = get_field(changeset, :level)
     hours = get_field(changeset, :hours)
 
     if is_integer(hours) and level in 1..4 and hours not in hours_range(level) do
-      first..last//_ = hours_range(level)
-      message = "between #{first} and #{last} hours for #{@level_names[level]} level"
-      add_error(changeset, :hours, message, validation: :hours_range)
+      add_error(changeset, :hours, hours_message(level, hours), validation: :hours_range)
     else
       changeset
     end
+  end
+
+  # "Working takes 3–16 h. Enter hours in that range, or pick proficient
+  # (9–48 h)." The level offered is the nearest whose range holds the hours.
+  defp hours_message(level, hours) do
+    fits =
+      1..4
+      |> Enum.filter(&(hours in hours_range(&1)))
+      |> Enum.min_by(&abs(&1 - level), fn -> nil end)
+
+    or_pick = if fits, do: ", or pick #{@level_names[fits]} (#{range_text(fits)})", else: ""
+
+    "#{String.capitalize(@level_names[level])} takes #{range_text(level)}. " <>
+      "Enter hours in that range#{or_pick}."
+  end
+
+  defp range_text(level) do
+    first..last//_ = hours_range(level)
+    "#{first}–#{last} h"
   end
 
   defp check_rows(changeset) do
@@ -177,17 +216,26 @@ defmodule Uform.Skills.Pack do
   end
 
   defp mark_duplicates(rows) do
-    {rows, _seen} = Enum.map_reduce(rows, MapSet.new(), &mark_duplicate/2)
+    {rows, _seen} = Enum.map_reduce(rows, %{}, &mark_duplicate/2)
     rows
   end
 
+  # `seen` maps each slug to the name of the first row that has it. The
+  # name goes in a binding, so a name like "%{count}" stays text.
   defp mark_duplicate(row, seen) do
-    slug = row |> get_field(:name) |> slug()
+    name = get_field(row, :name)
+    slug = slug(name)
 
-    cond do
-      slug == "" -> {row, seen}
-      slug in seen -> {add_error(row, :name, "already in this map"), seen}
-      true -> {row, MapSet.put(seen, slug)}
+    case seen do
+      _ when slug == "" ->
+        {row, seen}
+
+      %{^slug => first} ->
+        message = "%{name} is already in this map. Rename or remove one."
+        {add_error(row, :name, message, name: first, validation: :unique), seen}
+
+      _ ->
+        {row, Map.put(seen, slug, name)}
     end
   end
 
@@ -197,11 +245,11 @@ defmodule Uform.Skills.Pack do
   # Loops are only looked for in a pack of an allowed size: finding one costs
   # more than linear time, and an oversized pack is invalid anyway.
   defp validate_size_and_loops(changeset, []) do
-    add_error(changeset, :skills, "Add at least one skill", validation: :length, kind: :min)
+    add_error(changeset, :skills, "Add at least one skill.", validation: :length, kind: :min)
   end
 
   defp validate_size_and_loops(changeset, rows) when length(rows) > @max_skills do
-    add_error(changeset, :skills, "Keep the map to %{count} skills or fewer",
+    add_error(changeset, :skills, "Keep the map to %{count} skills or fewer.",
       count: @max_skills,
       validation: :length,
       kind: :max
@@ -216,7 +264,10 @@ defmodule Uform.Skills.Pack do
       ids ->
         names = Map.new(rows, &{get_field(&1, :id), get_field(&1, :name)})
 
-        add_error(changeset, :skills, "These skills build on each other in a loop: %{names}",
+        add_error(
+          changeset,
+          :skills,
+          "These skills build on each other in a loop: %{names}. Remove one of them.",
           names: Enum.map_join(ids, ", ", &(names[&1] || &1)),
           validation: :acyclic
         )

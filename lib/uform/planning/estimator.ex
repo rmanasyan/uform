@@ -28,9 +28,11 @@ defmodule Uform.Planning.Estimator do
 
   A skill missing from the graph uses complexity 1.0. The experience factor is
   1.2 below 1 year, 1.0 from 1 up to (not including) 3, 0.9 from 3 up to and
-  including 7, and 0.85 above 7.
+  including 7, and 0.85 above 7. `nil` years means experience doesn't apply
+  (a field outside software): the factor is 1.0.
   """
-  @spec estimate(Requirement.t(), Graph.t(), %{String.t() => 0..4}, number()) :: Estimate.t()
+  @spec estimate(Requirement.t(), Graph.t(), %{String.t() => 0..4}, number() | nil) ::
+          Estimate.t()
   def estimate(%Requirement{} = req, %Graph{} = graph, levels, experience_years) do
     base = base_minutes(req, graph)
     {discount, from, note} = best_transfer(graph, req.key, levels)
@@ -75,6 +77,7 @@ defmodule Uform.Planning.Estimator do
     end
   end
 
+  defp experience_factor(nil), do: 1.0
   defp experience_factor(years) when years < 1, do: 1.2
   defp experience_factor(years) when years < 3, do: 1.0
   defp experience_factor(years) when years <= 7, do: 0.9
