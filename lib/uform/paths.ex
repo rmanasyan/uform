@@ -8,7 +8,10 @@ defmodule Uform.Paths do
   new version (done ones keep `done_at`), the old version is marked
   `:superseded`, and the diff between the old and new pending steps is
   stored on the new path. Settled steps are immutable: the new plan is built
-  from levels that already include them.
+  from levels that already include them. A skill map's goal (source
+  `:pack`) carries only the settled steps of its own skills: another
+  field's steps leave the path (the diff lists them as removed) and stay in
+  the old version.
 
   Study time is logged with `log_session/4` and `log_missed/2`. Schedules are
   never stored: `progress/2` recomputes them on every read from the remaining
@@ -37,6 +40,7 @@ defmodule Uform.Paths do
   alias Uform.Planning
   alias Uform.Planning.{Diff, Replanner, Scheduler, Step}
   alias Uform.Profiles
+  alias Uform.Profiles.Goal
   alias Uform.Repo
 
   ## Subscriptions
@@ -285,7 +289,8 @@ defmodule Uform.Paths do
   What `generate/2` would plan from `today`, without saving anything: the
   gap analysis, plan and schedules built from the profile's levels raised by
   the active path's settled steps (done, or skipped by the learner), or from
-  the profile's own levels when there is no path yet. The gap analysis
+  the profile's own levels when there is no path yet (for a skill map's
+  goal, only the settled steps of its own skills count). The gap analysis
   therefore agrees with the active path.
   """
   @spec preview(Scope.t(), Date.t()) ::
@@ -307,8 +312,11 @@ defmodule Uform.Paths do
   new path stores a JSON-safe `diff`:
   `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
   "delta_minutes" => n, "delta_finish_days" => n | nil,
-  "budget_changed" => boolean}`. `finish_on` and `total_minutes` come from
-  the schedule at the profile's pace.
+  "budget_changed" => boolean}`. A `"removed"` entry for a step that was
+  done in the old version, which only a skill map's goal drops, also has
+  `"was" => "done"`; diffs stored before it existed never dropped one.
+  `finish_on` and `total_minutes` come from the schedule at the profile's
+  pace.
 
   The deltas compare what is left to study in each version (logged time
   applied to both, see the module doc), both scheduled from `today` with the
@@ -328,9 +336,9 @@ defmodule Uform.Paths do
   def generate(%Scope{} = scope, %Date{} = today) do
     old = active_path(scope)
 
-    with {:ok, %{input: input, outcome: outcome, settled: settled}} <- plan(scope, old, today) do
+    with {:ok, %{input: input, outcome: outcome, settled: settled, profile: profile}} <-
+           plan(scope, old, today) do
       plan = Replanner.rebase(settled, outcome.plan)
-      profile = Profiles.get_profile(scope)
       steps = step_changesets(old, plan, outcome.plan.skipped)
       budget = LearningPath.budget_snapshot(input.availability)
 
@@ -350,14 +358,15 @@ defmodule Uform.Paths do
     end
   end
 
-  # The planning input with levels raised by `old`'s settled steps, and its outcome.
+  # The planning input with levels raised by the settled steps of `old` the
+  # goal keeps, and its outcome.
   defp plan(scope, old, today) do
-    settled = settled_steps(old)
-
     with {:ok, input} <- Profiles.planning_input(scope, today),
+         profile = Profiles.get_profile(scope),
+         settled = old |> settled_steps() |> kept_by(profile.active_goal, input),
          input = %{input | levels: raise_levels(input.levels, settled)},
          {:ok, outcome} <- Planning.build(input) do
-      {:ok, %{input: input, outcome: outcome, settled: settled}}
+      {:ok, %{input: input, outcome: outcome, settled: settled, profile: profile}}
     end
   end
 
@@ -366,6 +375,17 @@ defmodule Uform.Paths do
   defp settled_steps(%LearningPath{steps: steps}) do
     for ps <- steps, PathStep.settled?(ps), do: PathStep.to_step(ps, 0)
   end
+
+  # A skill map's goal keeps the settled steps of the skills it names (its
+  # targets, and any the learner left out of it): done software steps
+  # neither join another field's path nor raise its levels. Every other
+  # goal keeps them all (C4).
+  defp kept_by(settled, %Goal{source: :pack}, input) do
+    keys = input.targets |> MapSet.new(& &1.key) |> MapSet.union(input.excluded)
+    Enum.filter(settled, &MapSet.member?(keys, &1.key))
+  end
+
+  defp kept_by(settled, %Goal{}, _input), do: settled
 
   # The new plan starts where the settled steps ended.
   defp raise_levels(levels, settled) do
@@ -384,26 +404,45 @@ defmodule Uform.Paths do
   # Both sides are the remaining work, scheduled from the same `today` with
   # the same (current) availability. The new plan carries the old version's
   # settled steps, so the same logged minutes (and settled-step ceilings)
-  # apply to both.
+  # apply to both. A settled step the new plan didn't carry (a skill map
+  # keeps only its own) is removed too; it counts no minutes, and a done one
+  # is marked `"was" => "done"`.
   defp encode_diff(old, plan, availability, budget, today) do
     logged = logged_minutes(old)
+    carried = MapSet.new(plan.steps, &Step.id/1)
 
     old_pending =
       for %PathStep{status: :pending} = ps <- old.steps,
           do: PathStep.to_step(ps, logged_for(logged, ps.skill_key))
 
+    dropped =
+      for ps <- old.steps,
+          PathStep.settled?(ps),
+          step = PathStep.to_step(ps, 0),
+          not MapSet.member?(carried, Step.id(step)),
+          do: step
+
     new_pending =
       for %Step{status: :pending} = step <- plan.steps,
           do: %{step | minutes: max(step.minutes - logged_for(logged, step.key), 0)}
 
-    old_pending
+    (dropped ++ old_pending)
     |> Replanner.diff(
       new_pending,
       finish_from(old_pending, availability, today),
       finish_from(new_pending, availability, today)
     )
     |> diff_to_map()
+    |> Map.update!("removed", &mark_done(&1, dropped))
     |> Map.put("budget_changed", old.budget_snapshot != budget)
+  end
+
+  defp mark_done(removed, dropped) do
+    done = for %Step{status: :done} = step <- dropped, into: MapSet.new(), do: Step.id(step)
+
+    Enum.map(removed, fn %{"key" => key, "to" => to} = entry ->
+      if MapSet.member?(done, {key, to}), do: Map.put(entry, "was", "done"), else: entry
+    end)
   end
 
   @doc """

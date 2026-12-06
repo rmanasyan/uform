@@ -4,7 +4,8 @@ defmodule UformWeb.ProgressLiveTest do
   import Phoenix.LiveViewTest
   import Uform.ProfilesFixtures
 
-  alias Uform.Demo
+  alias Uform.{Demo, Paths, Profiles}
+  alias Uform.Skills.Pack
   alias UformWeb.Format
 
   setup :register_and_log_in_user
@@ -27,6 +28,9 @@ defmodule UformWeb.ProgressLiveTest do
       assert has_element?(view, "#version-1", "Version 1")
       assert has_element?(view, "#version-1", "First plan")
       refute has_element?(view, "#version-1", "active")
+      # a diff stored without done marks renders as it always has
+      refute has_element?(view, "#version-2 li[data-was]")
+      refute has_element?(view, "#version-2", "kept in version")
     end
 
     test "version 2 shows the replan the landing page tells", %{conn: conn} do
@@ -67,13 +71,54 @@ defmodule UformWeb.ProgressLiveTest do
     end
   end
 
+  test "the versions intro says done steps carry over only while the goal needs them", %{
+    conn: conn,
+    scope: scope
+  } do
+    path_fixture(scope, Date.utc_today())
+    {:ok, view, _html} = live(conn, ~p"/progress")
+
+    assert has_element?(
+             view,
+             "#versions-intro",
+             "Done steps carry over while your goal still needs them."
+           )
+  end
+
   test "a version without a goal change stays a first plan", %{conn: conn, scope: scope} do
     path_fixture(scope, Date.utc_today())
     {:ok, view, _html} = live(conn, ~p"/progress")
 
     assert has_element?(view, "#version-1", "active")
     assert has_element?(view, "#version-1", "First plan")
-    assert has_element?(view, "#no-done-steps")
+    assert has_element?(view, "#no-done-steps", "Nothing done yet.")
+  end
+
+  test "a skill map that drops done steps tags them, and Done so far starts over", %{
+    conn: conn,
+    scope: scope
+  } do
+    today = Date.utc_today()
+    path = path_fixture(scope, today)
+    [first, second | _] = Enum.filter(path.steps, &(&1.status == :pending))
+    {:ok, _} = Paths.complete_step(scope, first.id)
+
+    pack = %Pack{
+      title: "Sourdough baking",
+      skills: [%Pack.Skill{id: "row-1", name: "Shaping a loaf", level: 1, hours: 2}]
+    }
+
+    {:ok, _goal} = Profiles.adopt_pack(scope, pack)
+    {:ok, _path} = Paths.generate(scope, today)
+    replan_coach_fixture(scope)
+
+    {:ok, view, _html} = live(conn, ~p"/progress")
+
+    assert has_element?(view, "#version-2 li[data-was=done]", first.name)
+    assert has_element?(view, "#version-2 li[data-was=done]", "done, kept in version 1")
+    assert has_element?(view, "#version-2 li:not([data-was])", second.name)
+    refute has_element?(view, "#version-2 li:not([data-was])", "kept in version")
+    assert has_element?(view, "#no-done-steps", "Nothing done on this goal yet.")
   end
 
   test "without a profile it shows an empty state", %{conn: conn} do

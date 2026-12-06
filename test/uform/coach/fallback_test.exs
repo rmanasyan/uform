@@ -114,6 +114,35 @@ defmodule Uform.Coach.FallbackTest do
       assert {notes.adjust.action, notes.adjust.pct} == {:keep, 0}
       assert notes.micro_task =~ "Spend 20 minutes on the official Target"
     end
+
+    test "a skill map's skill gets a micro-task for any field, not software's" do
+      graph = Graph.put_skills(@graph, [loaf_skill()], [], [])
+      notes = Fallback.transfer_notes(loaf_step(), graph, %{})
+
+      assert notes.micro_task ==
+               "Spend 20 minutes practising Shaping a loaf, then note one thing that surprised you."
+    end
+  end
+
+  # A skill map's row, keyed like every custom skill.
+  defp loaf_skill, do: %Skill{key: "u-shaping-a-loaf", name: "Shaping a loaf", origin: :ai}
+  defp loaf_step, do: %PathStep{skill_key: "u-shaping-a-loaf", name: "Shaping a loaf"}
+
+  describe "self_check/2" do
+    test "a catalog skill's checks send the learner to the official docs" do
+      step = %PathStep{skill_key: "elixir", name: "Elixir"}
+
+      assert [_explain, build, _differs] = Fallback.self_check(step, %{})
+      assert build == "Build or change something small with Elixir using only the official docs."
+    end
+
+    test "a skill map's skill gets checks for any field, not software's" do
+      assert Fallback.self_check(loaf_step(), %{}) == [
+               "Explain what Shaping a loaf involves, in your own words, without notes.",
+               "Try Shaping a loaf once from start to finish without looking anything up.",
+               "Name one mistake beginners make with Shaping a loaf, and how you'd avoid it."
+             ]
+    end
   end
 
   describe "syllabus/2" do

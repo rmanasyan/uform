@@ -3,7 +3,8 @@ defmodule Uform.Profiles do
   The learner's inputs, scoped to a user: profile and skills, goal and goal
   skills, and custom skills. `planning_input/2` assembles them into the map
   `Uform.Planning.build/1` takes; `preview_pack/3` plans a skill map for
-  another field on the same week before it is saved.
+  another field on the same week before it is saved, and `adopt_pack/2`
+  saves it as custom skills and the active goal.
 
   Every function takes a `Uform.Accounts.Scope` first and only touches that
   user's rows. Every write broadcasts `{:profile_changed, user_id}` on
@@ -21,7 +22,7 @@ defmodule Uform.Profiles do
   alias Uform.Planning.{Availability, Target}
   alias Uform.Profiles.{CustomSkill, Goal, GoalSkill, Profile}
   alias Uform.Repo
-  alias Uform.Skills.{Catalog, Graph, Pack}
+  alias Uform.Skills.{Catalog, Graph, Pack, Skill}
 
   @type result(t) :: {:ok, t} | {:error, Ecto.Changeset.t()}
 
@@ -102,7 +103,7 @@ defmodule Uform.Profiles do
     with %Profile{} = profile <- fetch_profile(scope) || {:error, :no_profile},
          {:ok, template} <- fetch_template(template_key) do
       attrs = %{kind: template.kind, title: template.title, source: :template}
-      scope |> insert_goal(profile, attrs, template.targets) |> broadcast(scope)
+      scope |> insert_goal(profile, attrs, template.targets, true) |> broadcast(scope)
     end
   end
 
@@ -132,15 +133,20 @@ defmodule Uform.Profiles do
     case fetch_profile(scope) do
       nil -> {:error, :no_profile}
       _profile when targets == [] -> {:error, :no_targets}
-      profile -> scope |> insert_goal(profile, attrs, targets) |> broadcast(scope)
+      profile -> scope |> insert_goal(profile, attrs, targets, true) |> broadcast(scope)
     end
   end
 
-  defp insert_goal(scope, profile, attrs, targets) do
+  # With `carry?`, the old goal's learner-added skills join the new goal's
+  # targets (`carried_targets/3`). Inside a caller's transaction it joins
+  # that transaction, and `graph/1` sees what the caller wrote before it.
+  defp insert_goal(scope, profile, attrs, targets, carry?) do
     graph = graph(scope)
 
     Multi.new()
-    |> Multi.run(:carried, fn repo, _ -> {:ok, carried_targets(repo, profile, targets)} end)
+    |> Multi.run(:carried, fn repo, _ ->
+      {:ok, if(carry?, do: carried_targets(repo, profile, targets), else: [])}
+    end)
     |> Multi.update_all(
       :deactivate,
       from(g in Goal, where: g.profile_id == ^profile.id and g.active),
@@ -411,11 +417,84 @@ defmodule Uform.Profiles do
     )
   end
 
+  ## Skill maps
+
+  @doc """
+  Makes a reviewed skill map (`Uform.Skills.Pack`) the learner's goal, in
+  one transaction:
+
+    * Each row becomes a custom skill keyed `Uform.Skills.Pack.key/1`, with
+      the row's origin, `Uform.Skills.Pack.complexity/2` of its hours, and
+      an edge to each row it requires at that row's level. A custom skill
+      with the same key is updated in place, so adopting a map again, or
+      another map that shares a skill, doesn't fail on the key.
+    * A new active goal of source `:pack`, with the map's kind and title,
+      targets every row (`Uform.Skills.Pack.targets/1`). Unlike a goal
+      change, the old goal's learner-added skills stay behind: software
+      skills don't belong in another field's map.
+
+  The pack is checked again first (`Uform.Skills.Pack.changeset/2`): an
+  invalid one is `{:error, changeset}` and writes nothing, as does a row or
+  goal that fails to save. Broadcasts once on success.
+  """
+  @spec adopt_pack(Scope.t(), Pack.t()) ::
+          {:ok, Goal.t()} | {:error, :no_profile | Ecto.Changeset.t()}
+  def adopt_pack(%Scope{} = scope, %Pack{} = pack) do
+    with %Profile{} = profile <- fetch_profile(scope) || {:error, :no_profile},
+         {:ok, pack} <- pack |> Pack.changeset(%{}) |> Ecto.Changeset.apply_action(:adopt) do
+      attrs = %{kind: pack.kind, title: pack.title, source: :pack}
+
+      scope
+      |> pack_skill_changesets(pack)
+      |> Enum.with_index()
+      |> Enum.reduce(Multi.new(), fn {changeset, i}, multi ->
+        Multi.insert(multi, {:custom_skill, i}, changeset,
+          on_conflict: {:replace, [:name, :complexity, :prerequisites, :origin, :updated_at]},
+          conflict_target: [:user_id, :key]
+        )
+      end)
+      # inside the transaction, so graph/1 already sees the map's skills
+      |> Multi.run(:goal, fn _repo, _skills ->
+        insert_goal(scope, profile, attrs, Pack.targets(pack), false)
+      end)
+      |> Repo.transact()
+      |> case do
+        {:ok, %{goal: goal}} -> broadcast({:ok, goal}, scope)
+        {:error, _step, changeset, _changes} -> {:error, changeset}
+      end
+    end
+  end
+
+  # Each row as a custom skill of this user, validated against the user's
+  # graph with the map's skills merged in, since the rows require each other.
+  defp pack_skill_changesets(%Scope{user: user} = scope, %Pack{skills: rows}) do
+    by_id = Map.new(rows, &{&1.id, &1})
+    skills = Enum.map(rows, &%Skill{key: Pack.key(&1), name: &1.name})
+    graph = Graph.put_skills(graph(scope), skills, [], [])
+
+    for row <- rows do
+      prerequisites =
+        for id <- row.requires,
+            {:ok, required} <- [Map.fetch(by_id, id)],
+            do: %{key: Pack.key(required), min_level: required.level}
+
+      attrs = %{
+        name: row.name,
+        complexity: Pack.complexity(row.hours, row.level),
+        prerequisites: prerequisites
+      }
+
+      CustomSkill.changeset(%CustomSkill{user_id: user.id, origin: row.origin}, attrs, graph)
+    end
+  end
+
   ## Planning
 
   @doc """
   The exact map `Uform.Planning.build/1` takes, from the user's profile and
-  active goal, planning from `today`.
+  active goal, planning from `today`. For a skill map's goal (`source:
+  :pack`) years as a developer don't count (`experience_years: nil`), as
+  `preview_pack/3` planned it.
   """
   @spec planning_input(Scope.t(), Date.t()) ::
           {:ok, Planning.input()} | {:error, :no_profile | :no_goal}
@@ -433,13 +512,16 @@ defmodule Uform.Profiles do
     %{
       graph: graph(scope),
       levels: Map.new(profile.skills, &{&1.skill_key, &1.level}),
-      experience_years: profile.experience_years,
+      experience_years: experience_years(profile),
       targets: Enum.map(included, &GoalSkill.to_target/1),
       excluded: MapSet.new(excluded, & &1.skill_key),
       availability: availability(profile),
       from: today
     }
   end
+
+  defp experience_years(%Profile{active_goal: %Goal{source: :pack}}), do: nil
+  defp experience_years(%Profile{experience_years: years}), do: years
 
   @doc """
   Plans a skill map (`Uform.Skills.Pack`) on the user's week before it is

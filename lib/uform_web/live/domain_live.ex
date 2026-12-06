@@ -4,7 +4,9 @@ defmodule UformWeb.DomainLive do
   names the field, the coach drafts the skills it takes
   (`Uform.Coach.draft_domain_pack/2`, in an async task that can run up to a
   minute), and the learner edits the draft and sees it planned on their own
-  week as they go. It isn't a tab (`active={nil}`).
+  week as they go. It sits under Profile (`active={:profile}`), whose goal
+  step links here. When the goal is already a skill map, a note above the
+  topic says so, with a link to Path.
 
   Drafting checks the topic first (`Uform.Coach.check_topic/1`), so bad
   text gets an inline error and no call, and a press while a draft runs is
@@ -39,13 +41,23 @@ defmodule UformWeb.DomainLive do
   valid preview stays, dimmed, with a line saying what it waits on. Below
   `sm` a bar pinned above the tab bar repeats the study time and finish, so
   the plan is in view while editing. Profile changes re-plan it.
+
+  Under the plan, "Make it my goal", the screen's one primary once a map
+  exists, saves the map (`Uform.Profiles.adopt_pack/2`), plans the path
+  (`Uform.Paths.generate/2`) and goes to Path. Only the map the plan shows
+  is saved: while the map has errors or a row waits to be filled in, the
+  button is disabled with the reason beside it, and a press that gets
+  through anyway, or a second press once saved, changes nothing. The line
+  beside it names the goal it replaces. When saving fails, the map stays,
+  with the error under the button.
   """
   use UformWeb, :live_view
 
   alias Phoenix.HTML.FormData
   alias Uform.Coach
   alias Uform.Coach.Result
-  alias Uform.Profiles
+  alias Uform.{Paths, Profiles}
+  alias Uform.Profiles.Goal
   alias Uform.Skills.Pack
   alias UformWeb.{CoachText, CoreComponents, GraphLayout, PlanText, SkillGraph}
 
@@ -60,6 +72,8 @@ defmodule UformWeb.DomainLive do
         page_title: "Skill map",
         status: :loading,
         pace: nil,
+        goal_title: nil,
+        goal_map?: false,
         draft: nil,
         draft_topic: nil,
         confirm_redraft: nil,
@@ -71,7 +85,9 @@ defmodule UformWeb.DomainLive do
         pack_form: nil,
         preview: nil,
         preview_stale?: false,
-        stale_note: nil
+        stale_note: nil,
+        adopt_error: nil,
+        adopted?: false
       )
       |> assign_topic("", nil)
 
@@ -85,8 +101,16 @@ defmodule UformWeb.DomainLive do
 
   defp assign_profile(socket) do
     case Profiles.get_profile(socket.assigns.current_scope) do
-      nil -> assign(socket, status: :no_profile, pace: nil)
-      profile -> assign(socket, status: :ready, pace: profile.pace)
+      nil ->
+        assign(socket, status: :no_profile, pace: nil, goal_title: nil, goal_map?: false)
+
+      %{active_goal: goal} = profile ->
+        assign(socket,
+          status: :ready,
+          pace: profile.pace,
+          goal_title: goal && goal.title,
+          goal_map?: match?(%Goal{source: :pack}, goal)
+        )
     end
   end
 
@@ -135,6 +159,8 @@ defmodule UformWeb.DomainLive do
     do: {:noreply, validate(socket, params)}
 
   def handle_event("validate", _params, socket), do: {:noreply, socket}
+
+  def handle_event("adopt_pack", _params, socket), do: {:noreply, adopt(socket)}
 
   # Only the draft that is running counts: once it is cancelled, a result
   # that was already on its way (or the cancel's own exit) changes nothing.
@@ -231,7 +257,8 @@ defmodule UformWeb.DomainLive do
       pack: nil,
       pack_form: nil,
       preview: nil,
-      preview_stale?: false
+      preview_stale?: false,
+      adopt_error: nil
     )
     |> assign_topic(topic, nil)
     |> schedule_tick()
@@ -279,6 +306,7 @@ defmodule UformWeb.DomainLive do
   # the pack keeps the topic, title and kind.
   defp validate(%{assigns: %{pack: %Pack{} = pack}} = socket, params) do
     socket
+    |> assign(adopt_error: nil)
     |> assign_pack(Pack.changeset(pack, params), :validate)
     |> focus_after(params)
   end
@@ -365,6 +393,62 @@ defmodule UformWeb.DomainLive do
 
   defp dropped(_params), do: nil
 
+  ## Making it the goal
+
+  # Only the map the plan shows is saved. A press while it waits on a fix
+  # or a new row, or once the map is saved, changes nothing.
+  defp adopt(%{assigns: %{adopted?: true}} = socket), do: socket
+
+  defp adopt(socket) do
+    %{current_scope: scope, pack_form: form} = socket.assigns
+
+    with true <- adoptable?(socket.assigns),
+         {:ok, pack} <- Ecto.Changeset.apply_action(form.source, :adopt),
+         before = latest_version(scope),
+         {:ok, _goal} <- Profiles.adopt_pack(scope, pack) do
+      socket |> assign(adopted?: true) |> plan_goal(before)
+    else
+      false ->
+        socket
+
+      {:error, :no_profile} ->
+        assign_profile(socket)
+
+      {:error, %Ecto.Changeset{}} ->
+        assign(socket, adopt_error: "This map couldn't be saved as your goal. Try again.")
+    end
+  end
+
+  # The map is the goal now; without a path it stays on the page, so a
+  # second press saves it again and plans it.
+  defp plan_goal(socket, before) do
+    %{current_scope: scope, today: today} = socket.assigns
+
+    case Paths.generate(scope, today) do
+      {:ok, path} ->
+        socket
+        |> put_flash(:info, PlanText.replanned("Made it your goal", before, path.version))
+        |> push_navigate(to: ~p"/path")
+
+      {:error, _reason} ->
+        assign(socket,
+          adopted?: false,
+          adopt_error: "Made it your goal, but the path couldn't be planned. Try again."
+        )
+    end
+  end
+
+  defp latest_version(scope) do
+    case Paths.list_versions(scope) do
+      [latest | _] -> latest.version
+      [] -> nil
+    end
+  end
+
+  # The plan on the page is the map's own: it has no errors and no row
+  # waiting to be filled in.
+  defp adoptable?(%{preview: preview, preview_stale?: stale?}), do: preview != nil and not stale?
+
   ## Rendering
 
   @impl true
@@ -380,7 +464,7 @@ defmodule UformWeb.DomainLive do
       flash={@flash}
       current_scope={@current_scope}
       chaos={@chaos}
-      active={nil}
+      active={:profile}
       width="medium"
     >
       <.header>
@@ -399,6 +483,14 @@ defmodule UformWeb.DomainLive do
             uform plans a skill map on your week, so tell it about you first.
           </.setup_needed>
         <% :ready -> %>
+          <p
+            :if={@goal_map?}
+            id="current-map"
+            class="mb-6 max-w-xl rounded-card bg-sunk px-4 py-3 text-sm text-ink-muted wrap-break-word"
+          >
+            Your goal is the skill map <span class="font-medium text-ink">{@goal_title}</span>.
+            <.text_link id="current-map-path" navigate={~p"/path"}>See your path</.text_link>
+          </p>
           <.topic_form form={@topic_form} loading?={@draft == :loading} has_map?={@has_map?} />
           <p id="draft-announce" role="status" class="sr-only">{@announce}</p>
 
@@ -420,6 +512,12 @@ defmodule UformWeb.DomainLive do
               today={@today}
               stale?={@preview_stale?}
               stale_note={@stale_note}
+            />
+            <.adopt_row
+              adoptable?={adoptable?(assigns)}
+              stale_note={@stale_note}
+              goal_title={@goal_title}
+              error={@adopt_error}
             />
           </div>
 
@@ -851,7 +949,7 @@ defmodule UformWeb.DomainLive do
         "flex items-center justify-between gap-3 rounded-card border border-line bg-surface px-4 py-2.5 shadow-float"
       ]}
     >
-      <p class={["min-w-0 text-sm text-ink", @stale? && "opacity-75"]}>
+      <p class={["min-w-0 text-sm text-ink", @stale? && "opacity-90"]}>
         <.reading minutes={@total_minutes} />
         of study<span :if={@finish_on}>, finish <.reading text={Format.date(@finish_on, @today)} /></span>
       </p>
@@ -918,7 +1016,7 @@ defmodule UformWeb.DomainLive do
         data-stale={to_string(@stale?)}
         class={[
           "transition-opacity duration-(--motion-fast) ease-out-soft",
-          @stale? && "opacity-75"
+          @stale? && "opacity-90"
         ]}
       >
         <dl class="mt-3 grid grid-cols-2 border-y border-line sm:grid-cols-[1fr_1fr_1.25fr]">
@@ -965,6 +1063,49 @@ defmodule UformWeb.DomainLive do
         </ol>
       </div>
     </section>
+    """
+  end
+
+  attr :adoptable?, :boolean, required: true
+  attr :stale_note, :atom, default: nil, doc: "`:fix` or `:new_skill`, what the map waits on"
+  attr :goal_title, :string, default: nil, doc: "the goal the map replaces"
+  attr :error, :string, default: nil
+
+  # The screen's one primary once a map exists. Until the plan above is the
+  # map's own it is quiet and disabled, with what it waits on beside it;
+  # then the line says what saving does, and which goal it replaces.
+  defp adopt_row(assigns) do
+    ~H"""
+    <div id="adopt" class="mt-8">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <.button
+          id="adopt-pack"
+          variant={if @adoptable?, do: "primary", else: "secondary"}
+          disabled={!@adoptable?}
+          phx-click="adopt_pack"
+          aria-describedby="adopt-hint"
+          class="w-full shrink-0 sm:w-auto"
+        >
+          Make it my goal
+        </.button>
+        <p id="adopt-hint" class="text-sm text-ink-muted text-pretty wrap-break-word">
+          <%= cond do %>
+            <% !@adoptable? and @stale_note == :fix -> %>
+              Fix what's marked above first.
+            <% !@adoptable? -> %>
+              Give every skill a name and hours first.
+            <% @goal_title -> %>
+              Replaces your current goal, <span class="font-medium text-ink">{@goal_title}</span>,
+              and plans your path from these skills.
+            <% true -> %>
+              Saves these skills as your goal and plans your path from them.
+          <% end %>
+        </p>
+      </div>
+      <div :if={@error} id="adopt-error" role="alert">
+        <.error>{@error}</.error>
+      </div>
+    </div>
     """
   end
 

@@ -236,7 +236,18 @@ defmodule Uform.Skills.PackTest do
     assert Pack.complexity(10, 2) == 1.0
     assert Pack.complexity(100, 2) == 1.6
     assert Pack.complexity(1, 4) == 0.3
-    assert Pack.complexity(10, 3) == 0.33
+    assert Pack.complexity(10, 3) == 0.3333
+    assert Pack.complexity(20, 3) == 0.6667
+  end
+
+  # 20 h at proficient once came back as 20.1 h (complexity 0.67, 1206 min).
+  test "every hours value a level allows plans back to the minute" do
+    for level <- 1..4, hours <- Pack.hours_range(level) do
+      pack = apply!(changeset([row("a", "Glazing", %{"level" => level, "hours" => hours})]))
+
+      assert {:ok, %Outcome{plan: %{steps: [step]}}} = Planning.build(plan_input(pack))
+      assert step.base_minutes == hours * 60, "#{hours} h at level #{level}"
+    end
   end
 
   test "to_graph/1 turns rows into custom skills and edges at the required skill's level" do

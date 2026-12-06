@@ -331,10 +331,13 @@ defmodule Uform.Skills.Pack do
   @doc """
   The complexity that makes the estimator give `hours` for reaching `level`
   from zero: `hours` over the level's band hours (2, 10, 30 or 70), clamped
-  to 0.3..1.6 and rounded to 2 places.
+  to 0.3..1.6 and rounded to 4 places, so whole hours plan back to the
+  minute (2 places turned 20 h at proficient into 20.1 h).
 
       iex> Uform.Skills.Pack.complexity(10, 2)
       1.0
+      iex> Uform.Skills.Pack.complexity(20, 3)
+      0.6667
       iex> Uform.Skills.Pack.complexity(100, 2)
       1.6
   """
@@ -343,7 +346,7 @@ defmodule Uform.Skills.Pack do
     (hours / Map.fetch!(@level_hours, level))
     |> max(@min_complexity)
     |> min(@max_complexity)
-    |> Float.round(2)
+    |> Float.round(4)
   end
 
   @doc """

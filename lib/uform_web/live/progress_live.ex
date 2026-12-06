@@ -129,6 +129,18 @@ defmodule UformWeb.ProgressLive do
 
   defp fallback_sentences(version, names), do: PlanText.replan_sentences(version.diff, names)
 
+  # Whether the active version left done steps behind: its diff marks a
+  # removed step done (a skill map's goal keeps only its own).
+  defp left_behind?(versions) do
+    case Enum.find(versions, &(&1.status == :active)) do
+      %LearningPath{diff: %{"removed" => removed}} when is_list(removed) ->
+        Enum.any?(removed, &match?(%{"was" => "done"}, &1))
+
+      _other ->
+        false
+    end
+  end
+
   # Done steps of the active path, oldest first.
   defp done_steps(%Progress{path: path}) do
     path.steps |> Enum.filter(&(&1.status == :done)) |> Enum.sort_by(& &1.done_at, DateTime)
@@ -171,7 +183,11 @@ defmodule UformWeb.ProgressLive do
           <div class="space-y-10">
             <.figures progress={@progress} today={@today} />
             <.columns id="progress-columns">
-              <.done_so_far steps={@done_steps} today={@today} />
+              <.done_so_far
+                steps={@done_steps}
+                left_behind?={left_behind?(@versions)}
+                today={@today}
+              />
               <.versions
                 versions={@versions}
                 progress={@progress}
@@ -232,8 +248,11 @@ defmodule UformWeb.ProgressLive do
 
   # The steps marked done, oldest first: a ledger of rows on one surface,
   # each with the level it reached, its study estimate and the day it was
-  # done, in a right-hand column of dates.
+  # done, in a right-hand column of dates. With none, it says nothing is
+  # done yet, or nothing on this goal when the old goal's done steps were
+  # left behind.
   attr :steps, :list, required: true
+  attr :left_behind?, :boolean, default: false
   attr :today, Date, required: true
 
   defp done_so_far(assigns) do
@@ -242,7 +261,9 @@ defmodule UformWeb.ProgressLive do
       <h2 id="done-title" class="text-lg text-ink">Done so far</h2>
       <.panel class="mt-3">
         <div :if={@steps == []} id="no-done-steps" class="px-4 py-4 sm:px-5">
-          <p class="text-sm text-ink-muted">Nothing done yet.</p>
+          <p class="text-sm text-ink-muted">
+            {if @left_behind?, do: "Nothing done on this goal yet.", else: "Nothing done yet."}
+          </p>
           <.text_link navigate={~p"/today"} id="open-today" class="mt-1 text-sm">
             Start your first step on Today
           </.text_link>
@@ -287,8 +308,8 @@ defmodule UformWeb.ProgressLive do
     ~H"""
     <section id="versions-section" aria-labelledby="versions-title">
       <h2 id="versions-title" class="text-lg text-ink">Versions</h2>
-      <p class="mt-0.5 text-sm text-ink-muted">
-        A new version each time your goal, skills or week change. Done steps carry over.
+      <p id="versions-intro" class="mt-0.5 text-sm text-ink-muted">
+        A new version each time your goal, skills or week change. Done steps carry over while your goal still needs them.
       </p>
       <.timeline id="versions" class="mt-5">
         <:item
@@ -316,7 +337,13 @@ defmodule UformWeb.ProgressLive do
             active?={version.status == :active}
             result={explanation(version, @explanations)}
           />
-          <.diff_list :if={version.diff} diff={version.diff} names={@names} class="mt-2" />
+          <.diff_list
+            :if={version.diff}
+            diff={version.diff}
+            names={@names}
+            previous_version={version.version - 1}
+            class="mt-2"
+          />
           <p :if={!version.diff} class="mt-2 text-sm text-ink-muted">
             <.first_plan version={version} progress={@progress} />
           </p>

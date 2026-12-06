@@ -2,9 +2,11 @@ defmodule Uform.IsolationTest do
   use Uform.DataCase, async: true
 
   import Uform.AccountsFixtures
+  import Uform.ProfilesFixtures
 
   alias Uform.{Demo, Paths, Profiles, Repo}
   alias Uform.Paths.{PathStep, StudySession}
+  alias Uform.Skills.Pack
 
   @today ~D[2026-12-07]
 
@@ -46,5 +48,28 @@ defmodule Uform.IsolationTest do
     assert Repo.all(StudySession) |> Enum.sort_by(& &1.id) == sessions_before
     assert Paths.active_path(a).id == path.id
     assert Profiles.get_profile(a).display_name == "Alex"
+  end
+
+  test "user A's skill map leaves user B's custom skills and goal alone" do
+    a = user_scope_fixture()
+    b = user_scope_fixture()
+    profile_fixture(a)
+    profile_fixture(b)
+    goal_fixture(b)
+    # the same key as A's row: the upsert must stay within A's own skills
+    {:ok, b_skill} = Profiles.create_custom_skill(b, %{"name" => "Glazing"})
+    b_goal = Profiles.get_profile(b).active_goal
+
+    pack = %Pack{
+      title: "Pottery",
+      skills: [%Pack.Skill{id: "glazing", name: "Glazing", level: 2, hours: 8, origin: :ai}]
+    }
+
+    assert {:ok, _goal} = Profiles.adopt_pack(a, pack)
+
+    assert Profiles.list_custom_skills(b) == [b_skill]
+    assert Profiles.get_profile(b).active_goal == b_goal
+    assert [%{key: "u-glazing", origin: :ai, complexity: 0.8}] = Profiles.list_custom_skills(a)
+    assert Profiles.get_profile(a).active_goal.source == :pack
   end
 end

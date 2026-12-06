@@ -236,6 +236,46 @@ defmodule UformWeb.UformComponentsTest do
     assert text =~ "Planned with your updated week or deadline."
   end
 
+  test "diff_list/1 tags a removed step that was done with the version that kept it" do
+    diff = %{
+      "added" => [],
+      "removed" => [
+        %{"key" => "sql", "to" => 2, "was" => "done"},
+        %{"key" => "docker", "to" => 2}
+      ],
+      "moved" => [],
+      "delta_minutes" => -60,
+      "delta_finish_days" => -1
+    }
+
+    names = %{"sql" => "SQL", "docker" => "Docker"}
+    doc = html(&UformComponents.diff_list/1, diff: diff, names: names, previous_version: 2)
+
+    [done] = doc |> LazyHTML.query("li[data-was=done]") |> Enum.to_list()
+    assert LazyHTML.text(done) =~ "SQL"
+    assert done |> LazyHTML.query(".rounded-chip") |> LazyHTML.text() =~ "done, kept in version 2"
+
+    [pending] = doc |> LazyHTML.query("li:not([data-was])") |> Enum.to_list()
+    assert LazyHTML.text(pending) =~ "Docker"
+    refute LazyHTML.text(pending) =~ "kept in version"
+  end
+
+  test "diff_list/1 renders a removed step stored without the mark as before" do
+    diff = %{
+      "added" => [],
+      "removed" => [%{"key" => "docker", "to" => 2}],
+      "moved" => [],
+      "delta_minutes" => -60,
+      "delta_finish_days" => -1
+    }
+
+    doc = html(&UformComponents.diff_list/1, diff: diff, previous_version: 1)
+
+    assert doc |> LazyHTML.query("li[data-was]") |> Enum.count() == 0
+    refute LazyHTML.text(doc) =~ "kept in version"
+    assert LazyHTML.text(doc) =~ "docker"
+  end
+
   test "segmented/1 sends the choice as phx-value-option, one id per option" do
     assigns = %{}
 
