@@ -54,7 +54,9 @@ defmodule UformWeb.TodayLive do
   most once while a call runs, so Log and Mark done move straight to a
   ready card. A pick counts for the current card of the current step only
   (`Uform.Coach.record_answer/5`), and focus moves to what it revealed. The
-  coach's notes sit under the card as reference.
+  coach's notes sit under the card as reference, only when they hold
+  something the card doesn't; when the card's badge already says the AI is
+  off, theirs doesn't say it again.
 
   "Check me" opens the readiness check in `#readiness-sheet`. `@readiness` is
   `nil` or a `UformWeb.ReadinessCheck`, which holds the check's phase and
@@ -791,6 +793,13 @@ defmodule UformWeb.TodayLive do
 
   defp card_attrs(%{} = view, _step), do: view
 
+  # Whether the session card's badge says the AI is off (a fallback, or a
+  # stored card shown because a call failed), so the notes under it leave
+  # out a badge that would say it again.
+  defp card_ai_off?(%{result: %Result{status: :fallback}}), do: true
+  defp card_ai_off?(%{result: %Result{status: :cached, reason: reason}}), do: reason != nil
+  defp card_ai_off?(_loading_or_coach), do: false
+
   # What `#notice-live` says: a notice's text, unless Undo carries it.
   defp announcement(%{undo: nil, text: text}), do: text
   defp announcement(_none_or_undo), do: nil
@@ -967,7 +976,8 @@ defmodule UformWeb.TodayLive do
         minutes={@step.est_minutes}
         names={@names}
         reference
-        class="border-t border-line px-4 py-4 sm:px-6"
+        ai_off_shown={card_ai_off?(@card)}
+        class="border-t border-ai-soft-ink/20 px-4 py-4 sm:px-6"
       />
       <%!-- The line comes first, in the DOM and on screen, and always holds a
            sentence, so pressing the button never moves it: on phones the

@@ -519,6 +519,67 @@ defmodule UformWeb.Dev.StyleguideLive do
             />
           </div>
           <p class="mt-8 mb-4 max-w-prose text-sm text-ink-muted">
+            As reference beside Today's session card (<code>reference</code>): the badge, the
+            Reference toggle and Ask for new notes share one row, the suggestion stays in view, and
+            everything else waits behind Reference (drawn open here with <code>open</code>). Notes
+            that add nothing beside the card render nothing at all, not a chip and a button.
+          </p>
+          <div class="grid max-w-5xl gap-6 md:grid-cols-2">
+            <.coach_notes
+              id="sg-notes-reference"
+              result={sample_notes(:ai, nil)}
+              step_id="sg-notes-reference"
+              step_name="LiveView"
+              minutes={684}
+              names={@note_names}
+              reference
+              open
+              class="rounded-card p-4"
+            />
+            <figure
+              id="sg-notes-reference-empty"
+              class="rounded-card border border-dashed border-line-strong p-4"
+            >
+              <.coach_notes
+                id="sg-notes-reference-none"
+                result={sample_plain_notes()}
+                step_id="sg-notes-reference-none"
+                step_name="LiveView"
+                minutes={684}
+                names={@note_names}
+                reference
+              />
+              <figcaption class="text-sm text-ink-muted">
+                Nothing renders here: these notes keep the estimate and offer only a micro-task, which
+                the card's own task replaces.
+              </figcaption>
+            </figure>
+          </div>
+          <p class="mt-8 mb-4 max-w-prose text-sm text-ink-muted">
+            On Today, under the card: a hairline in the tint's own ink at 20% marks where the card
+            ends and the notes begin. The panel shows one AI-off chip: when the card's badge says the
+            AI is off, the notes leave theirs out (<code>ai_off_shown</code>).
+          </p>
+          <.panel id="sg-notes-under-card" class="max-w-3xl overflow-hidden">
+            <.session_card
+              id="sg-notes-card"
+              step_id="sg-notes-card"
+              class="px-4 py-4 sm:px-6"
+              {standard_session(@card_samples)}
+            />
+            <.coach_notes
+              id="sg-notes-under"
+              result={sample_notes(:fallback, :overloaded)}
+              step_id="sg-notes-under"
+              step_name="Elixir"
+              minutes={684}
+              names={@note_names}
+              reference
+              ai_off_shown
+              class="border-t border-ai-soft-ink/20 px-4 py-4 sm:px-6"
+            />
+          </.panel>
+          <p class="mt-8 mb-4 max-w-prose text-sm text-ink-muted">
             Every coach answer has the same Ask again (<code>ask_again/1</code>). It keeps the
             coach's tint on the plain sheet too, as at the head of the readiness self-check; only a
             standard summary, which the coach didn't write, takes the quiet tone.
@@ -942,6 +1003,26 @@ defmodule UformWeb.Dev.StyleguideLive do
             "clause when other values can arrive."
       }
     }
+  end
+
+  # The standard session's card, as its sample passes it.
+  defp standard_session(samples),
+    do: Enum.find_value(samples, &(&1.key == "fallback" && &1.attrs))
+
+  # Notes that keep the estimate and offer only a micro-task: as reference
+  # beside a session card they add nothing, so they render nothing.
+  defp sample_plain_notes do
+    notes =
+      TransferNotes.load(%{
+        "carries_over" => [],
+        "differs" => [],
+        "pitfalls" => [],
+        "adjust" => %{"action" => "keep", "pct" => 0, "reason" => "Fine as it is."},
+        "micro_task" => "build a counter LiveView",
+        "doc_links" => []
+      })
+
+    %Result{status: :ai, value: notes}
   end
 
   # A saved answer's shape, for the coach-notes states.

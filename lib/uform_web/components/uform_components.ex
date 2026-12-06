@@ -1287,11 +1287,15 @@ defmodule UformWeb.UformComponents do
   standard summary. `class` places it; on phones, where it wraps under its
   badge, pull it back by its padding (`max-sm:-ml-4`) and widen the row's gap
   as much (`max-sm:gap-x-7`), so its label starts on the badge's edge.
+  `label` replaces "Ask again" where the row needs to say what it refreshes
+  (Today's reference notes: "Ask for new notes"); an `aria-label` should
+  start with it.
   """
   attr :id, :string, required: true
   attr :event, :string, required: true
   attr :busy?, :boolean, default: false
   attr :tone, :atom, values: [:ai, :plain], default: :ai
+  attr :label, :string, default: nil, doc: "replaces \"Ask again\""
   attr :class, :any, default: nil
   attr :rest, :global
 
@@ -1318,7 +1322,7 @@ defmodule UformWeb.UformComponents do
         name="hero-arrow-path-mini"
         class="size-4 shrink-0 motion-safe:animate-spin"
       />
-      {gettext("Ask again")}
+      {@label || gettext("Ask again")}
     </.button>
     """
   end
@@ -1342,10 +1346,20 @@ defmodule UformWeb.UformComponents do
   zone's spacing: the caller decides how it sits.
 
   `reference` is the notes beside a session card (Today), whose task
-  replaces the micro-task: the badge row and the suggestion stay in view,
-  "Try this" is left out, and every carry-over, what works differently,
-  what to watch out for and the links wait behind one disclosure,
-  "Reference".
+  replaces the micro-task. "Try this" is left out, and every carry-over,
+  what works differently, what to watch out for and the links wait behind
+  one disclosure, "Reference". The zone's head is one row: the badge, the
+  "Reference" toggle and the refresh, labelled for what it refreshes ("Ask
+  for new notes", its `aria-label` naming the step); the suggestion stays in
+  view under it. Notes with no suggestion and nothing behind "Reference"
+  render nothing at all, not a badge and a button with nothing to refresh;
+  the first answer's loading still shows. `open` draws "Reference" open.
+
+  `ai_off_shown` says another chip in the panel already says the AI is off
+  (Today's session card, from a fallback or a stored answer with a reason):
+  a badge here that says the same (a fallback, or a stored answer with a
+  reason) is left out, so the panel shows one. A badge that says the notes
+  are the coach's, or stored with nothing wrong, stays.
   """
   attr :id, :string, required: true
   attr :result, :any, required: true, doc: "a `Result`, `:loading` or `{:loading, Result}`"
@@ -1355,6 +1369,12 @@ defmodule UformWeb.UformComponents do
   attr :skip_label, :string, default: "Skip, I know it"
   attr :names, :map, default: %{}
   attr :reference, :boolean, default: false, doc: "the notes as reference beside a session card"
+  attr :open, :boolean, default: false, doc: "as reference, draw \"Reference\" open"
+
+  attr :ai_off_shown, :boolean,
+    default: false,
+    doc: "the panel already shows an AI-off chip: leave out a badge that repeats it"
+
   attr :class, :any, default: nil
 
   def coach_notes(assigns) do
@@ -1362,115 +1382,193 @@ defmodule UformWeb.UformComponents do
 
     ~H"""
     <section
+      :if={@shown?}
       id={@id}
       aria-label={gettext("Coach notes")}
       aria-busy={to_string(@busy?)}
       data-step-id={@step_id}
       class={["bg-ai-soft text-ai-soft-ink", @class]}
     >
-      <%!-- as tall as the row with "Ask again", so hiding it while loading
-           moves nothing. On phones "Ask again" pulls back by its padding
-           (-ml-4) and the gap grows by as much (gap-x-7), so it wraps at the
-           same width as before, and once wrapped its label starts on the
-           badge's edge. --%>
-      <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7">
-        <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} asking={@asking?} />
-        <.ask_again
-          :if={@result != :loading}
-          id={"#{@id}-refresh"}
-          event="refresh_notes"
-          phx-value-id={@step_id}
-          busy?={@busy?}
-          aria-label={@step_name && gettext("Ask again: %{name}", name: @step_name)}
-          class="max-sm:-ml-4"
-        />
-      </div>
-      <%!-- the compact answer's shape: the suggestion, then two short blocks
-           (none as reference, where only the suggestion stays in view) --%>
-      <div :if={@busy? and @notes == nil} class="mt-3 max-w-[54ch] space-y-4" aria-hidden="true">
-        <div class="space-y-2">
-          <div class="skeleton skeleton-on-tint h-4 w-full" />
-          <div class="skeleton skeleton-on-tint h-4 w-4/5" />
-          <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
-        </div>
-        <div :for={_ <- if(@reference, do: [], else: 1..2)} class="space-y-2">
-          <div class="skeleton skeleton-on-tint h-4 w-24" />
-          <div class="skeleton skeleton-on-tint h-4 w-full" />
-          <div class="skeleton skeleton-on-tint h-4 w-3/5" />
-          <%!-- real blocks wrap to more lines on a phone --%>
-          <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
-        </div>
-        <%!-- the "More from the coach" (or "Reference") toggle's row --%>
-        <div class="flex min-h-8 items-center max-sm:min-h-11">
-          <div class="skeleton skeleton-on-tint h-4 w-36" />
-        </div>
-      </div>
-      <div :if={@body?} class="mt-3 max-w-[54ch] space-y-3 text-sm">
-        <p :if={@adjust} id={"#{@id}-adjust"} class="text-pretty">
-          <.coach_text text={@adjust} />
-        </p>
-        <div :if={@task} id={"#{@id}-task"}>
-          <h4 class="font-medium">{gettext("Try this")}</h4>
-          <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@task)} /></p>
-        </div>
-        <div :if={@first} id={"#{@id}-carries"}>
-          <h4 class="font-medium">{gettext("Carries over")}</h4>
-          <p class="mt-1 text-pretty">
-            {gettext("from")} {from_name(@first.from, @names)}: <.coach_text text={@first.note} />
-          </p>
-        </div>
-        <div :if={@more?}>
+      <%= if @reference do %>
+        <%!-- the zone's head, as tall as a row with a button, so loading
+             moves nothing: where the notes came from, the disclosure, and the
+             refresh at the row's end (on phones its padding pulled back, so
+             its label ends on the zone's edge) --%>
+        <div class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 max-sm:min-h-11">
+          <.ai_badge
+            :if={@badge?}
+            id={"#{@id}-badge"}
+            status={@status}
+            reason={@reason}
+            asking={@asking?}
+          />
           <.disclosure
+            :if={@more?}
             id={"#{@id}-more-toggle"}
+            expanded={@open}
             class="text-ai-soft-ink! hover:text-ai-soft-ink!"
             aria-controls={"#{@id}-more"}
             phx-click={toggle_more(@id)}
           >
-            {if @reference, do: gettext("Reference"), else: gettext("More from the coach")}
+            {gettext("Reference")}
           </.disclosure>
-          <div id={"#{@id}-more"} class="mt-3 hidden space-y-3">
-            <div
-              :if={@more != []}
-              id={if @reference, do: "#{@id}-carries", else: "#{@id}-carries-more"}
-            >
-              <h4 class="font-medium">
-                {if @reference, do: gettext("Carries over"), else: gettext("Also carries over")}
-              </h4>
-              <ul class="mt-1 space-y-1">
-                <li :for={item <- @more}>
-                  {gettext("from")} {from_name(item.from, @names)}: <.coach_text text={item.note} />
-                </li>
-              </ul>
-            </div>
-            <.notes_list
-              :if={@notes.differs != []}
-              id={"#{@id}-differs"}
-              title={gettext("Works differently")}
-              items={@notes.differs}
-            />
-            <.notes_list
-              :if={@notes.pitfalls != []}
-              id={"#{@id}-pitfalls"}
-              title={gettext("Watch out for")}
-              items={@notes.pitfalls}
-            />
-            <ul :if={@links != []} id={"#{@id}-links"} class="flex flex-wrap gap-x-4 gap-y-1">
-              <li :for={link <- @links}>
-                <.coach_link href={String.trim(link.url)}>{link.title}</.coach_link>
-              </li>
-            </ul>
+          <.ask_again
+            :if={@result != :loading}
+            id={"#{@id}-refresh"}
+            event="refresh_notes"
+            phx-value-id={@step_id}
+            busy?={@busy?}
+            label={gettext("Ask for new notes")}
+            aria-label={@step_name && gettext("Ask for new notes on %{name}", name: @step_name)}
+            class="ml-auto max-sm:-mr-4"
+          />
+        </div>
+        <%!-- the suggestion's shape while the first answer is on its way --%>
+        <div :if={@busy? and @notes == nil} class="mt-2 max-w-[54ch] space-y-2" aria-hidden="true">
+          <div class="skeleton skeleton-on-tint h-4 w-full" />
+          <div class="skeleton skeleton-on-tint h-4 w-3/5" />
+        </div>
+        <p :if={@adjust} id={"#{@id}-adjust"} class="mt-2 max-w-[54ch] text-sm text-pretty">
+          <.coach_text text={@adjust} />
+        </p>
+        <.notes_more
+          :if={@more?}
+          id={@id}
+          reference
+          open={@open}
+          notes={@notes}
+          more={@more}
+          links={@links}
+          names={@names}
+          class="mt-3 max-w-[54ch] text-sm"
+        />
+      <% else %>
+        <%!-- as tall as the row with "Ask again", so hiding it while loading
+             moves nothing. On phones "Ask again" pulls back by its padding
+             (-ml-4) and the gap grows by as much (gap-x-7), so it wraps at the
+             same width as before, and once wrapped its label starts on the
+             badge's edge. --%>
+        <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7">
+          <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} asking={@asking?} />
+          <.ask_again
+            :if={@result != :loading}
+            id={"#{@id}-refresh"}
+            event="refresh_notes"
+            phx-value-id={@step_id}
+            busy?={@busy?}
+            aria-label={@step_name && gettext("Ask again: %{name}", name: @step_name)}
+            class="max-sm:-ml-4"
+          />
+        </div>
+        <%!-- the compact answer's shape: the suggestion, then two short blocks --%>
+        <div :if={@busy? and @notes == nil} class="mt-3 max-w-[54ch] space-y-4" aria-hidden="true">
+          <div class="space-y-2">
+            <div class="skeleton skeleton-on-tint h-4 w-full" />
+            <div class="skeleton skeleton-on-tint h-4 w-4/5" />
+            <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
+          </div>
+          <div :for={_ <- 1..2} class="space-y-2">
+            <div class="skeleton skeleton-on-tint h-4 w-24" />
+            <div class="skeleton skeleton-on-tint h-4 w-full" />
+            <div class="skeleton skeleton-on-tint h-4 w-3/5" />
+            <%!-- real blocks wrap to more lines on a phone --%>
+            <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
+          </div>
+          <%!-- the "More from the coach" toggle's row --%>
+          <div class="flex min-h-8 items-center max-sm:min-h-11">
+            <div class="skeleton skeleton-on-tint h-4 w-36" />
           </div>
         </div>
-      </div>
+        <div :if={@body?} class="mt-3 max-w-[54ch] space-y-3 text-sm">
+          <p :if={@adjust} id={"#{@id}-adjust"} class="text-pretty">
+            <.coach_text text={@adjust} />
+          </p>
+          <div :if={@task} id={"#{@id}-task"}>
+            <h4 class="font-medium">{gettext("Try this")}</h4>
+            <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@task)} /></p>
+          </div>
+          <div :if={@first} id={"#{@id}-carries"}>
+            <h4 class="font-medium">{gettext("Carries over")}</h4>
+            <p class="mt-1 text-pretty">
+              {gettext("from")} {from_name(@first.from, @names)}: <.coach_text text={@first.note} />
+            </p>
+          </div>
+          <div :if={@more?}>
+            <.disclosure
+              id={"#{@id}-more-toggle"}
+              class="text-ai-soft-ink! hover:text-ai-soft-ink!"
+              aria-controls={"#{@id}-more"}
+              phx-click={toggle_more(@id)}
+            >
+              {gettext("More from the coach")}
+            </.disclosure>
+            <.notes_more
+              id={@id}
+              notes={@notes}
+              more={@more}
+              links={@links}
+              names={@names}
+              class="mt-3"
+            />
+          </div>
+        </div>
+      <% end %>
     </section>
+    """
+  end
+
+  # What waits behind the disclosure: the carry-overs not in view (all of
+  # them as reference), what works differently, what to watch out for and
+  # the links. Hidden until the toggle shows it, unless `open`.
+  attr :id, :string, required: true, doc: "the notes' id"
+  attr :reference, :boolean, default: false
+  attr :open, :boolean, default: false
+  attr :notes, :any, required: true
+  attr :more, :list, required: true
+  attr :links, :list, required: true
+  attr :names, :map, required: true
+  attr :class, :any, default: nil
+
+  defp notes_more(assigns) do
+    ~H"""
+    <div id={"#{@id}-more"} class={["space-y-3", !@open && "hidden", @class]}>
+      <div :if={@more != []} id={if @reference, do: "#{@id}-carries", else: "#{@id}-carries-more"}>
+        <h4 class="font-medium">
+          {if @reference, do: gettext("Carries over"), else: gettext("Also carries over")}
+        </h4>
+        <ul class="mt-1 space-y-1">
+          <li :for={item <- @more}>
+            {gettext("from")} {from_name(item.from, @names)}: <.coach_text text={item.note} />
+          </li>
+        </ul>
+      </div>
+      <.notes_list
+        :if={@notes.differs != []}
+        id={"#{@id}-differs"}
+        title={gettext("Works differently")}
+        items={@notes.differs}
+      />
+      <.notes_list
+        :if={@notes.pitfalls != []}
+        id={"#{@id}-pitfalls"}
+        title={gettext("Watch out for")}
+        items={@notes.pitfalls}
+      />
+      <ul :if={@links != []} id={"#{@id}-links"} class="flex flex-wrap gap-x-4 gap-y-1">
+        <li :for={link <- @links}>
+          <.coach_link href={String.trim(link.url)}>{link.title}</.coach_link>
+        </li>
+      </ul>
+    </div>
     """
   end
 
   # What the notes show for a result: its badge, the notes (kept while asking
   # again), the suggestion, the micro-task (none as reference), the first
   # carry-over, the rest and the links. `body?` is whether any of them shows
-  # under the badge row: reference notes that keep the estimate and say
-  # nothing more are the badge row alone.
+  # under the badge row. `shown?` is false for reference notes with nothing
+  # to show beside the card (no suggestion, nothing behind "Reference"), and
+  # `badge?` false for a badge that repeats the panel's AI-off chip.
   defp notes_view(result, assigns) do
     {status, reason, notes, busy?} = notes_state(result)
     adjust = notes && CoachText.adjust(notes.adjust, assigns.minutes, assigns.skip_label)
@@ -1489,9 +1587,17 @@ defmodule UformWeb.UformComponents do
       asking?: busy? and notes != nil,
       adjust: adjust,
       task: task,
-      body?: notes != nil and Enum.any?([adjust, task, parts[:first], parts[:more?]])
+      body?: notes != nil and Enum.any?([adjust, task, parts[:first], parts[:more?]]),
+      shown?: not (assigns.reference and notes != nil and is_nil(adjust) and not parts[:more?]),
+      badge?: not (assigns.ai_off_shown and ai_off?(status, reason))
     ] ++ parts
   end
+
+  # A badge that says the AI is off: a fallback, or a stored answer shown
+  # because a call failed.
+  defp ai_off?(:fallback, _reason), do: true
+  defp ai_off?(:cached, reason), do: reason != nil
+  defp ai_off?(_status, _reason), do: false
 
   defp notes_state(:loading), do: {:loading, nil, nil, true}
   # asking again: the badge keeps the answer shown, so the row never moves

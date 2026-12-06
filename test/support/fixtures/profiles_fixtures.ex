@@ -42,6 +42,29 @@ defmodule Uform.ProfilesFixtures do
   end
 
   @doc """
+  Stores transfer notes on one step with something behind Today's
+  "Reference" disclosure (a carry-over, a difference, a pitfall), so the
+  notes zone beside its session card shows and can be asked again. The
+  minimal notes of `coach_notes_fixture/1` add nothing to the card there, so
+  that zone renders nothing.
+  """
+  def reference_notes_fixture(scope, step_id) do
+    notes = %{
+      "carries_over" => [
+        %{"from" => "reactjs", "note" => "Components map to function components."}
+      ],
+      "differs" => ["State lives on the server."],
+      "pitfalls" => ["Large lists in assigns."],
+      "adjust" => %{"action" => "keep", "pct" => 0, "reason" => "Fine as it is."},
+      "micro_task" => "Build a counter.",
+      "doc_links" => []
+    }
+
+    {:ok, _} = Paths.put_step_coach(scope, step_id, %{"notes" => notes, "model" => "fixture"})
+    :ok
+  end
+
+  @doc """
   Stores minimal valid transfer notes on every step of the active path, so a
   Today or Path view in a test that isn't about the coach finds them cached and
   starts no model call (a call would outlive the test and its mock). It

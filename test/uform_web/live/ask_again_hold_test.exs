@@ -43,19 +43,21 @@ defmodule UformWeb.AskAgainHoldTest do
     refute has_element?(view, "#{badge} .sr-only")
   end
 
-  test "Today's coach notes hold a retry that fails again", %{conn: conn, scope: scope} do
+  test "Today's coach notes hold a retry that fails", %{conn: conn, scope: scope} do
     path_fixture(scope, Date.utc_today())
     session_cards_fixture(scope)
+    # stored notes with something behind Reference, so the zone shows
+    {:ok, %{next_step: step}} = Paths.progress(scope, Date.utc_today())
+    reference_notes_fixture(scope, step.id)
     script_llm(self(), %{transfer_notes: fn _ -> error(:overloaded) end})
     {:ok, view, _html} = live(conn, ~p"/today")
-    render_async(view, 2_000)
-    assert has_element?(view, "#coach-notes-badge[data-status=fallback]")
+    assert has_element?(view, "#coach-notes-badge[data-status=cached]")
 
     {ms, busy} = press(view, "#coach-notes-refresh")
     assert ms >= @hold
-    assert_badge_kept(busy, view, "#coach-notes-badge", :fallback)
+    assert_badge_kept(busy, view, "#coach-notes-badge", :cached)
     assert has_element?(view, "#coach-notes-refresh[aria-busy=false]")
-    assert has_element?(view, "#coach-notes-badge[data-status=fallback]", "AI is overloaded")
+    assert has_element?(view, "#coach-notes-badge[data-status=cached]", "AI is overloaded")
   end
 
   test "the readiness self-check holds a retry that fails again", %{conn: conn, scope: scope} do

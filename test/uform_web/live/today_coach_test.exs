@@ -99,32 +99,50 @@ defmodule UformWeb.TodayCoachTest do
     refute_received {:llm_call, :transfer_notes, _}
   end
 
-  test "a failed call shows standard notes and the reason, and the step still works", %{
-    conn: conn,
-    next: next
-  } do
-    script_llm(self(), %{transfer_notes: fn _ -> error(:overloaded) end})
+  test "a failed call with nothing to add beside the card shows no notes, and the step still works",
+       %{conn: conn, next: next} do
+    script_llm(self(), %{
+      transfer_notes: fn _ ->
+        receive do
+          :go -> error(:overloaded)
+        end
+      end
+    })
+
     {:ok, view, _html} = live(conn, ~p"/today")
+    assert_receive {:llm_call, :transfer_notes, pid}
+    assert has_element?(view, "#coach-notes [data-status=loading]")
+
+    send(pid, :go)
     render_async(view)
 
-    assert has_element?(view, "#coach-notes-badge[data-status=fallback]", "Standard notes")
-    assert has_element?(view, "#coach-notes-badge", "AI is overloaded")
-    # the standard micro-task gives way to the session card's task
-    refute has_element?(view, "#coach-notes-task")
+    # the step's standard notes keep the estimate, and their micro-task gives
+    # way to the session card's task: nothing is left to show
+    refute has_element?(view, "#coach-notes")
     assert has_element?(view, "#session-card-task")
 
     view |> element("#mark-done") |> render_click()
     assert has_element?(view, "#notice", "Marked #{next.name} done")
     # the next step's notes are asked for; let that finish inside the test
+    assert_receive {:llm_call, :transfer_notes, pid}
+    send(pid, :go)
     render_async(view)
   end
 
-  test "a cut-off answer falls back", %{conn: conn} do
+  test "a cut-off answer over saved notes keeps them and says why", %{
+    conn: conn,
+    scope: scope,
+    next: next
+  } do
+    reference_notes_fixture(scope, next.id)
     script_llm(self(), %{transfer_notes: fn _ -> error(:max_tokens) end})
     {:ok, view, _html} = live(conn, ~p"/today")
+
+    view |> element("#coach-notes-refresh") |> render_click()
     render_async(view)
 
-    assert has_element?(view, "#coach-notes-badge[data-status=fallback]", "AI answer was cut off")
+    assert has_element?(view, "#coach-notes-badge[data-status=cached]", "AI answer was cut off")
+    assert has_element?(view, "#coach-notes-more", "State lives on the server.")
   end
 
   test "ask again keeps the saved answer when the call fails", %{conn: conn} do
@@ -269,14 +287,17 @@ defmodule UformWeb.TodayCoachTest do
     refute has_element?(view, "#coach-notes a[href*=evil]")
   end
 
-  test "a crashed notes task still shows standard notes", %{conn: conn} do
+  test "a crashed notes task falls back to the standard notes", %{conn: conn} do
     script_llm(self(), %{transfer_notes: fn _ -> raise "boom" end})
 
     capture_log(fn ->
       {:ok, view, _html} = live(conn, ~p"/today")
       render_async(view)
 
-      assert has_element?(view, "#coach-notes [data-status=fallback]", "Standard notes")
+      # the standard notes add nothing beside the card, so the loading zone
+      # gives way to none, and the step still works
+      refute has_element?(view, "#coach-notes")
+      assert has_element?(view, "#mark-done")
     end)
   end
 

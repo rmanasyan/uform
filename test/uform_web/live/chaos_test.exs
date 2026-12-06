@@ -10,6 +10,7 @@ defmodule UformWeb.ChaosTest do
   import Uform.ProfilesFixtures
 
   alias Uform.LLM.Chaos
+  alias Uform.Paths
 
   setup :register_and_log_in_user
 
@@ -21,6 +22,13 @@ defmodule UformWeb.ChaosTest do
 
   defp choose(view, fault) do
     view |> form("#chaos-form", %{"fault" => fault}) |> render_change()
+  end
+
+  # Notes with something behind Reference on Today's step, so its notes zone
+  # shows and can be asked again.
+  defp reference_notes(scope) do
+    {:ok, %{next_step: step}} = Paths.progress(scope, Date.utc_today())
+    reference_notes_fixture(scope, step.id)
   end
 
   describe "with chaos on" do
@@ -49,7 +57,12 @@ defmodule UformWeb.ChaosTest do
       end
     end
 
-    test "overloaded keeps cached notes and Mark done working", %{conn: conn, user: user} do
+    test "overloaded keeps cached notes and Mark done working", %{
+      conn: conn,
+      scope: scope,
+      user: user
+    } do
+      reference_notes(scope)
       script_llm(self())
       {:ok, view, _html} = live(conn, ~p"/today")
       choose(view, "overloaded")
@@ -180,7 +193,8 @@ defmodule UformWeb.ChaosTest do
       assert has_element?(view, "#goal-proposal", "AI named a skill outside the catalog")
     end
 
-    test "a refusal and a timeout say so", %{conn: conn} do
+    test "a refusal and a timeout say so", %{conn: conn, scope: scope} do
+      reference_notes(scope)
       script_llm(self())
       {:ok, view, _html} = live(conn, ~p"/today")
 

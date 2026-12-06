@@ -79,6 +79,12 @@ defmodule UformWeb.UformComponentsTest do
       refute "text-ai-soft-ink!" in class
       assert "text-ink-muted" in class
     end
+
+    test "a label can say what it refreshes" do
+      {button, _class} = button(id: "r", event: "retry", label: "Ask for new notes")
+      assert LazyHTML.text(button) =~ "Ask for new notes"
+      refute LazyHTML.text(button) =~ "Ask again"
+    end
   end
 
   describe "estimate_bar/1" do
@@ -571,18 +577,37 @@ defmodule UformWeb.UformComponentsTest do
       "doc_links" => [%{"title" => "Ecto docs", "url" => "https://hexdocs.pm/ecto"}]
     }
 
-    defp notes_html(reference, stored \\ @full_notes) do
+    @plain_notes %{
+      @full_notes
+      | "carries_over" => [],
+        "differs" => [],
+        "pitfalls" => [],
+        "doc_links" => [],
+        "adjust" => %{"action" => "keep", "pct" => 0, "reason" => "Fine."}
+    }
+
+    defp notes_html(reference, stored \\ @full_notes, extra \\ %{}) do
       notes = TransferNotes.load(stored)
 
-      html(&UformComponents.coach_notes/1, %{
-        id: "n",
-        result: %Result{status: :ai, value: notes},
-        step_id: "step-1",
-        minutes: 600,
-        names: %{"reactjs" => "React.js"},
-        reference: reference
-      })
+      html(
+        &UformComponents.coach_notes/1,
+        Map.merge(
+          %{
+            id: "n",
+            result: %Result{status: :ai, value: notes},
+            step_id: "step-1",
+            step_name: "LiveView",
+            minutes: 600,
+            names: %{"reactjs" => "React.js"},
+            reference: reference
+          },
+          extra
+        )
+      )
     end
+
+    defp result(status, reason, stored \\ @full_notes),
+      do: %Result{status: status, reason: reason, value: TransferNotes.load(stored)}
 
     test "keeps the suggestion in view and the rest behind Reference, with no Try this" do
       doc = notes_html(true)
@@ -590,6 +615,14 @@ defmodule UformWeb.UformComponentsTest do
       assert text(doc, "#n-adjust") =~ "This step could take about"
       assert count(doc, "#n-task") == 0
       refute text(doc, "#n") =~ "Try this"
+
+      # the badge, the disclosure and the refresh share one row, the zone's head
+      assert count(doc, "#n > div:first-child > #n-badge + #n-more-toggle + #n-refresh") == 1
+      assert text(doc, "#n-refresh") == "Ask for new notes"
+
+      assert LazyHTML.attribute(LazyHTML.query(doc, "#n-refresh"), "aria-label") == [
+               "Ask for new notes on LiveView"
+             ]
 
       assert text(doc, "#n-more-toggle[aria-expanded=false]") == "Reference"
       assert text(doc, "#n-more #n-carries") =~ "from React.js: Components map"
@@ -608,23 +641,56 @@ defmodule UformWeb.UformComponentsTest do
       refute text(doc, "#n-more") =~ "Components map"
       assert text(doc, "#n-more #n-carries-more") =~ "You think in events."
       assert text(doc, "#n-more-toggle") == "More from the coach"
+      assert text(doc, "#n-refresh") == "Ask again"
     end
 
-    test "with nothing more than the micro-task, it is the badge row alone" do
-      plain = %{
-        @full_notes
-        | "carries_over" => [],
-          "differs" => [],
-          "pitfalls" => [],
-          "doc_links" => [],
-          "adjust" => %{"action" => "keep", "pct" => 0, "reason" => "Fine."}
-      }
+    test "with nothing more than the micro-task, it renders nothing at all" do
+      assert count(notes_html(true, @plain_notes), "#n") == 0
 
-      doc = notes_html(true, plain)
+      # nor while asking again over it
+      asking = %{result: {:loading, result(:ai, nil, @plain_notes)}}
+      assert count(notes_html(true, @plain_notes, asking), "#n") == 0
 
-      assert count(doc, "#n-badge") == 1
-      assert count(doc, "#n-refresh") == 1
-      assert doc |> LazyHTML.query("#n > div") |> Enum.count() == 1
+      # the first answer is still on its way: the zone shows it is coming
+      doc = notes_html(true, @plain_notes, %{result: :loading})
+      assert count(doc, "#n-badge[data-status=loading]") == 1
+
+      # off Today the badge row stays
+      assert count(notes_html(false, @plain_notes), "#n-badge") == 1
+    end
+
+    test "with the suggestion alone, the head row has no disclosure" do
+      doc = notes_html(true, %{@plain_notes | "adjust" => @full_notes["adjust"]})
+
+      assert count(doc, "#n > div:first-child > #n-badge + #n-refresh") == 1
+      assert count(doc, "#n-more-toggle, #n-more") == 0
+      assert text(doc, "#n-adjust") =~ "This step could take about"
+    end
+
+    test "leaves out a badge that would repeat the panel's AI-off chip, keeps an AI one" do
+      for {status, reason} <- [{:fallback, :overloaded}, {:cached, :timeout}] do
+        doc = notes_html(true, @full_notes, %{result: result(status, reason), ai_off_shown: true})
+
+        assert count(doc, "#n-badge") == 0
+        assert count(doc, "#n > div:first-child > #n-more-toggle + #n-refresh") == 1
+      end
+
+      for {status, reason} <- [{:ai, nil}, {:cached, nil}] do
+        doc = notes_html(true, @full_notes, %{result: result(status, reason), ai_off_shown: true})
+        assert count(doc, "#n-badge[data-status=#{status}]") == 1
+      end
+
+      # without the flag a fallback keeps its own
+      doc = notes_html(true, @full_notes, %{result: result(:fallback, :overloaded)})
+      assert count(doc, "#n-badge[data-status=fallback]") == 1
+    end
+
+    test "can open with Reference shown" do
+      doc = notes_html(true, @full_notes, %{open: true})
+
+      assert count(doc, "#n-more-toggle[aria-expanded=true]") == 1
+      refute class(doc, "#n-more") =~ "hidden"
+      assert class(notes_html(true), "#n-more") =~ "hidden"
     end
   end
 

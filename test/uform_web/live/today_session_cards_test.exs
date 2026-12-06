@@ -482,4 +482,49 @@ defmodule UformWeb.TodaySessionCardsTest do
     render_click(element(view, "#log-session"))
     assert has_element?(view, "#session-card + #notice + #coach-notes")
   end
+
+  test "notes with nothing to add beside the card show no zone at all", %{
+    conn: conn,
+    scope: scope
+  } do
+    # the fixture's notes keep the estimate and offer only a micro-task,
+    # which the card's own task replaces
+    coach_notes_fixture(scope)
+    script_llm(self())
+    {:ok, view, _html} = live(conn, ~p"/today")
+
+    assert has_element?(view, "#session-card")
+    refute has_element?(view, "#coach-notes")
+    assert has_element?(view, "#session-card + #missed")
+  end
+
+  test "with the AI off, the notes leave the AI-off chip to the card", %{
+    conn: conn,
+    scope: scope,
+    step: step
+  } do
+    coach_notes_fixture(scope)
+    reference_notes_fixture(scope, step.id)
+    forget(scope, step)
+
+    script_llm(self(), %{
+      step_syllabus: fn _ -> error(:overloaded) end,
+      transfer_notes: fn _ -> error(:overloaded) end
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/today")
+    settle(view)
+    assert has_element?(view, "#session-card-badge[data-status=fallback]", "AI is overloaded")
+
+    # a stored answer isn't a warning, so it keeps its own chip
+    assert has_element?(view, "#coach-notes-badge[data-status=cached]")
+
+    # asking again fails too: the notes say nothing the card's chip doesn't
+    view |> element("#coach-notes-refresh") |> render_click()
+    render_async(view, 2_000)
+
+    refute has_element?(view, "#coach-notes-badge")
+    assert has_element?(view, "#coach-notes-refresh", "Ask for new notes")
+    assert has_element?(view, "#coach-notes-more", "State lives on the server.")
+  end
 end
