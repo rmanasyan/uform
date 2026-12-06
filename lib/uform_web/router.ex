@@ -79,6 +79,8 @@ defmodule UformWeb.Router do
     end
 
     post "/users/update-password", UserSessionController, :update_password
+    get "/path/export.ics", ExportController, :calendar
+    get "/path/export.md", ExportController, :markdown
   end
 
   scope "/", UformWeb do

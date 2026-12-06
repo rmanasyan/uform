@@ -231,6 +231,33 @@ defmodule UformWeb.PathLiveTest do
       assert has_element?(view, "#pace-steady[aria-pressed=true]")
     end
 
+    test "offers the plan as a calendar and as Markdown", %{conn: conn, today: today} do
+      tomorrow = Date.add(today, 1)
+
+      {:ok, view, _html} =
+        conn |> put_connect_params(%{"today" => Date.to_iso8601(tomorrow)}) |> live(~p"/path")
+
+      assert has_element?(view, "#export #export-calendar[action='/path/export.ics'][method=get]")
+
+      assert has_element?(
+               view,
+               "#export-calendar select[name=at] option[value='08:30'][selected]"
+             )
+
+      assert has_element?(
+               view,
+               "#export-calendar input[type=hidden][name=today][data-local-date]"
+             )
+
+      assert has_element?(view, "#export-calendar button[type=submit]", "Add to calendar")
+
+      assert has_element?(
+               view,
+               "#export a#export-markdown[href='/path/export.md?today=#{tomorrow}']",
+               "Download as Markdown"
+             )
+    end
+
     test "malformed and foreign events change nothing", %{conn: conn, scope: scope} do
       other = Scope.for_user(AccountsFixtures.user_fixture())
       {:ok, other_path} = Demo.seed(other, Date.utc_today())

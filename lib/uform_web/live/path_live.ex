@@ -25,6 +25,10 @@ defmodule UformWeb.PathLive do
   `Uform.Coach.Result` (or `:loading`) and `@open_notes` is the set of open
   rows. Ids from the page are checked against the loaded path's pending
   steps; anything else changes nothing.
+
+  Export, at the bottom, downloads the plan from the same derived schedule
+  (`UformWeb.ExportController`): a calendar whose sessions start at a time
+  the learner picks, or a Markdown checklist. Both carry the local `today`.
   """
   use UformWeb, :live_view
 
@@ -35,7 +39,7 @@ defmodule UformWeb.PathLive do
   alias Uform.Paths.{PathStep, Progress}
   alias Uform.Planning.Schedule
   alias Uform.Profiles
-  alias UformWeb.{CoachCalls, PlanText, PlanUpdates, UformComponents}
+  alias UformWeb.{CoachCalls, ExportController, PlanText, PlanUpdates, UformComponents}
 
   @paces %{"sprint" => :sprint, "steady" => :steady, "gentle" => :gentle}
 
@@ -348,6 +352,7 @@ defmodule UformWeb.PathLive do
               open_notes={@open_notes}
             />
             <.skipped :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
+            <.export today={@today} />
           </div>
       <% end %>
     </Layouts.app>
@@ -583,6 +588,55 @@ defmodule UformWeb.PathLive do
             </.path_step>
           </li>
         </ul>
+      </.panel>
+    </section>
+    """
+  end
+
+  # The plan as files, from the same derived schedule: a calendar (a plain
+  # GET form, so the browser downloads the file; app.js fills `today` with
+  # the local date on submit) and a Markdown checklist.
+  attr :today, Date, required: true
+
+  defp export(assigns) do
+    ~H"""
+    <section id="export" aria-labelledby="export-title">
+      <h2 id="export-title" class="text-lg text-ink">Export</h2>
+      <p class="mt-0.5 text-sm text-ink-muted">
+        Your sessions as calendar events, or your steps as a checklist. Both follow the pace you picked.
+      </p>
+      <.panel class="mt-3">
+        <.form
+          for={%{}}
+          id="export-calendar"
+          action={~p"/path/export.ics"}
+          method="get"
+          class="flex flex-wrap items-end gap-3 p-4 sm:p-5"
+        >
+          <input type="hidden" name="today" value={Date.to_iso8601(@today)} data-local-date />
+          <div class="w-full sm:w-44 [&>div]:mb-0">
+            <.input
+              type="select"
+              id="export-at"
+              name="at"
+              value="08:30"
+              label="Sessions start at"
+              options={ExportController.times()}
+            />
+          </div>
+          <.button id="export-calendar-button" type="submit" class="w-full sm:w-auto">
+            Add to calendar
+          </.button>
+        </.form>
+        <div class="border-t border-line px-4 py-3 sm:px-5">
+          <.text_link
+            id="export-markdown"
+            href={~p"/path/export.md?today=#{Date.to_iso8601(@today)}"}
+            class="text-sm"
+          >
+            Download as Markdown
+          </.text_link>
+        </div>
       </.panel>
     </section>
     """
