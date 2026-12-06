@@ -326,6 +326,18 @@
     font-weight: 400;
     color: var(--color-ink-faint);
   }
+
+  /* .reading-struck: a struck baseline (struck/1). A line-through would sit
+     at the smaller unit's own height and read as an underline under the
+     "h", so the strike is one 1px line drawn through the middle of the
+     figures (half the face's content box, where its digits centre), across
+     the unit at the same height, in the reading's own colour. */
+  .reading-struck {
+    background-image: linear-gradient(currentColor, currentColor);
+    background-repeat: no-repeat;
+    background-position: 0 50%;
+    background-size: 100% 1px;
+  }
 }
 
 /* Time saved by transfer: diagonal hatching in the instrument's cool. */

@@ -545,7 +545,7 @@ defmodule UformWeb.UformComponents do
         <.phrase parts={@estimate} class="text-ink" />
         <span :if={@saved > 0} class="text-ink-faint">
           <span class="sr-only">{gettext("instead of")}</span>
-          <.reading minutes={@base_minutes} class="line-through decoration-ink-faint decoration-1" />
+          <.reading minutes={@base_minutes} class="reading-struck" />
         </span>
         <.phrase :if={@transfer} parts={@transfer} class="text-primary" />
         <.phrase
@@ -966,7 +966,7 @@ defmodule UformWeb.UformComponents do
       <.reading
         minutes={@minutes}
         fixed={@fixed}
-        class="line-through decoration-ink-faint decoration-1"
+        class="reading-struck"
       />
     </span>
     """
