@@ -83,7 +83,14 @@ defmodule Uform.PathsCoachTest do
                Paths.put_step_coach_in(scope, step.id, ["list"], [%{"t" => "x"}])
     end
 
-    test "two concurrent writes to different batches both land", %{scope: scope, path: path} do
+    # The sandbox shares one connection, so this does not exercise row-lock
+    # contention. Atomicity comes from computing the merge inside a single
+    # UPDATE, which under READ COMMITTED re-evaluates the SET against the latest
+    # row version after waiting on the row lock.
+    test "writes to different keys under one top key both land, in either order", %{
+      scope: scope,
+      path: path
+    } do
       step = hd(path.steps)
       parent = self()
 

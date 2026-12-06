@@ -94,7 +94,9 @@ defmodule Uform.Paths do
 
   `path` is `[top]` (replaces `coach[top]`) or `[top, key]` (sets
   `coach[top][key]`, keeping its siblings). `value` is any JSON-safe term.
-  One `UPDATE`, scoped like `get_step/2`; nothing is broadcast.
+  One `UPDATE`, scoped like `get_step/2`; nothing is broadcast. The merge
+  happens in SQL in one statement, so concurrent writers to different keys
+  never lose each other's keys.
   """
   @spec put_step_coach_in(Scope.t(), Ecto.UUID.t(), [String.t()], term()) ::
           {:ok, PathStep.t()} | {:error, :not_found}
