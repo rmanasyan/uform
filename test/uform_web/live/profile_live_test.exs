@@ -165,19 +165,19 @@ defmodule UformWeb.ProfileLiveTest do
       scope: scope
     } do
       {:ok, view, _html} = live(conn, ~p"/profile")
-      refute has_element?(view, "#unsaved-changes")
+      refute has_element?(view, "[data-unsaved]")
 
       # the fixture's skills by key: javascript, reactjs, sql
       view
       |> form("#skills-form", %{"profile" => %{"skills" => %{"0" => %{"level" => "3"}}}})
       |> render_change()
 
-      assert has_element?(view, "#unsaved-changes", "Unsaved changes")
-      assert has_element?(view, "#unsaved-changes #save-skills")
+      assert has_element?(view, "[data-unsaved]", "Unsaved changes")
+      assert has_element?(view, "[data-unsaved] #save-skills")
 
       view |> form("#skills-form") |> render_submit()
 
-      refute has_element?(view, "#unsaved-changes")
+      refute has_element?(view, "[data-unsaved]")
       assert has_element?(view, "#save-skills")
       javascript = Enum.find(Profiles.get_profile(scope).skills, &(&1.skill_key == "javascript"))
       assert javascript.level == 3
@@ -185,18 +185,18 @@ defmodule UformWeb.ProfileLiveTest do
 
     test "the week and the goal show the bar for their own changes", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/profile?step=availability")
-      refute has_element?(view, "#unsaved-changes")
+      refute has_element?(view, "[data-unsaved]")
 
       view
       |> form("#availability-form", %{"profile" => %{"weekly_minutes" => "600"}})
       |> render_change()
 
-      assert has_element?(view, "#unsaved-changes #save-availability")
+      assert has_element?(view, "[data-unsaved] #save-availability")
 
       {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
-      refute has_element?(view, "#unsaved-changes")
+      refute has_element?(view, "[data-unsaved]")
       view |> form("#goal-form", %{"goal" => "elixir-phoenix-stack"}) |> render_change()
-      assert has_element?(view, "#unsaved-changes #save-goal")
+      assert has_element?(view, "[data-unsaved] #save-goal")
     end
 
     test "saving skills updates the path", %{conn: conn, scope: scope} do
