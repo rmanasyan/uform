@@ -1202,12 +1202,14 @@ defmodule UformWeb.UformComponents do
           {@label || gettext("AI")}
         <% :cached -> %>
           <.icon name="hero-archive-box-mini" class="size-3.5" />
-          {@label || gettext("Saved answer")}
-          <span :if={@reason} class="font-normal">({@reason})</span>
+          <span>
+            {@label || gettext("Saved answer")}<span :if={@reason} class="font-normal"> ({@reason})</span>
+          </span>
         <% :fallback -> %>
           <.icon name="hero-information-circle-mini" class="size-3.5" />
-          {@label || gettext("Standard notes")}
-          <span :if={@reason} class="font-normal">({@reason})</span>
+          <span>
+            {@label || gettext("Standard notes")}<span :if={@reason} class="font-normal"> ({@reason})</span>
+          </span>
         <% :loading -> %>
           <.icon name="hero-arrow-path-mini" class="size-3.5 motion-safe:animate-spin" />
           {@label || gettext("Thinking")}
@@ -2241,7 +2243,7 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <div
       id="chaos-panel"
-      class="relative"
+      class="relative min-w-0 shrink-[3]"
       phx-click-away={hide_chaos()}
       phx-window-keydown={escape_chaos()}
       phx-key="escape"
@@ -2252,22 +2254,29 @@ defmodule UformWeb.UformComponents do
         phx-click={toggle_chaos()}
         aria-expanded="false"
         aria-controls="chaos-options"
+        title={"Chaos: #{@short}"}
         class={[
-          "press group flex h-9 items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 max-sm:h-11",
+          "peer press group flex h-9 w-full max-w-20 min-w-0 items-center gap-1 rounded-control border border-line-strong bg-surface px-2",
           "text-sm font-medium text-ink transition-[background-color,transform] duration-(--motion-fast) ease-out-soft",
+          "max-sm:h-11 max-sm:text-xs sm:max-w-56 sm:gap-1.5 sm:px-2.5 shell:max-w-20",
           "hover:bg-sunk aria-expanded:bg-sunk"
         ]}
       >
-        <span id="chaos-state" class="truncate whitespace-nowrap">Chaos: {@short}</span>
-        <.tag tone="neutral" class="max-sm:hidden">Demo only</.tag>
+        <.icon name="hero-bolt-mini" class="size-4 shrink-0 text-primary" />
+        <span id="chaos-state" class="min-w-0 truncate whitespace-nowrap">
+          <span class="sr-only sm:not-sr-only shell:sr-only">Chaos: </span>{@short}
+        </span>
         <.icon
           name="hero-chevron-down-mini"
-          class="size-4 shrink-0 text-ink-muted transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-180"
+          class="size-4 shrink-0 text-ink-muted transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-180 max-sm:hidden shell:hidden"
         />
       </button>
       <div
         id="chaos-options"
-        class="absolute right-0 z-50 mt-2 hidden w-72 max-w-[calc(100vw-2rem)] rounded-card bg-surface p-3 shadow-float"
+        class={[
+          "z-50 hidden rounded-card bg-surface p-3 shadow-float peer-aria-expanded:block",
+          "max-sm:fixed max-sm:inset-x-4 max-sm:top-16 sm:absolute sm:right-0 sm:mt-2 sm:w-72"
+        ]}
       >
         <.form for={%{}} id="chaos-form" phx-change="set_chaos">
           <fieldset>
@@ -2304,24 +2313,13 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  defp toggle_chaos do
-    JS.toggle(
-      to: "#chaos-options",
-      time: 120,
-      in:
-        {"transition-[opacity,transform] ease-out-soft duration-(--motion-fast)",
-         "opacity-0 -translate-y-1", "opacity-100 translate-y-0"},
-      out:
-        {"transition-opacity ease-in-soft duration-(--motion-fast)", "opacity-100", "opacity-0"}
-    )
-    |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#chaos-toggle")
-  end
+  # Only the chip's `aria-expanded` changes; the dropdown's visibility is a
+  # CSS rule on it (`peer-aria-expanded:block`), so the two can't drift apart.
+  defp toggle_chaos,
+    do: JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#chaos-toggle")
 
-  defp hide_chaos(js \\ %JS{}) do
-    js
-    |> JS.hide(to: "#chaos-options")
-    |> JS.set_attribute({"aria-expanded", "false"}, to: "#chaos-toggle")
-  end
+  defp hide_chaos(js \\ %JS{}),
+    do: JS.set_attribute(js, {"aria-expanded", "false"}, to: "#chaos-toggle")
 
   # Escape closes an open dropdown and returns focus to the chip; closed, the
   # selector matches nothing and focus stays put.

@@ -119,7 +119,7 @@ defmodule UformWeb.Layouts do
             </li>
           </ul>
         </nav>
-        <div class="ml-auto flex items-center gap-2">
+        <div class="ml-auto flex min-w-0 items-center gap-2">
           <.chaos_panel :if={@chaos} chaos={@chaos} />
           <.account_menu :if={@user} user={@user} guest?={@guest?} active={@active} />
           <div :if={!@user} class="flex items-center gap-1 sm:gap-2">
@@ -233,7 +233,7 @@ defmodule UformWeb.Layouts do
   defp account_menu(assigns) do
     ~H"""
     <div
-      class="relative"
+      class="relative min-w-0 shrink"
       id="account-menu"
       phx-click-away={hide_menu()}
       phx-window-keydown={escape_menu()}
@@ -246,7 +246,7 @@ defmodule UformWeb.Layouts do
         aria-expanded="false"
         aria-controls="account-menu-panel"
         class={[
-          "press group flex h-9 max-w-52 items-center gap-2 rounded-control border border-line-strong bg-surface pr-2 pl-1 max-sm:h-11 max-sm:pl-1.5",
+          "press group flex h-9 max-w-52 min-w-0 items-center gap-2 rounded-control border border-line-strong bg-surface pr-2 pl-1 max-sm:h-11 max-sm:pl-1.5",
           "text-sm font-medium text-ink transition-[background-color,transform] duration-(--motion-fast) ease-out-soft",
           "hover:bg-sunk aria-expanded:bg-sunk"
         ]}

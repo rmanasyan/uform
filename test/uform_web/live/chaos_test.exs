@@ -80,6 +80,21 @@ defmodule UformWeb.ChaosTest do
       refute has_element?(view, "main #chaos-panel")
     end
 
+    test "the dropdown's visibility follows the chip's aria-expanded", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+      html = view |> element("#chaos-panel") |> render()
+
+      # one JS command, on the chip alone, sets the state; the panel shows by
+      # a CSS rule on that state, so the two can't drift apart
+      doc = LazyHTML.from_fragment(html)
+      assert [toggle] = doc |> LazyHTML.query("#chaos-toggle") |> Enum.to_list()
+      assert LazyHTML.attribute(toggle, "class") |> hd() =~ "peer"
+      assert LazyHTML.attribute(toggle, "phx-click") |> hd() =~ "toggle_attr"
+      refute LazyHTML.attribute(toggle, "phx-click") |> hd() =~ ~s("toggle",)
+      assert [panel] = doc |> LazyHTML.query("#chaos-options") |> Enum.to_list()
+      assert LazyHTML.attribute(panel, "class") |> hd() =~ "peer-aria-expanded:block"
+    end
+
     test "every fault has a short label for the chip" do
       for fault <- Chaos.faults() do
         html = render_component(&UformWeb.UformComponents.chaos_panel/1, chaos: %{fault: fault})
