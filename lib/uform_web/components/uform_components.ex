@@ -659,7 +659,6 @@ defmodule UformWeb.UformComponents do
         saved: max(base - minutes, 0),
         transfer: transfer,
         experience: !folded && experience_parts(assigns.experience_factor),
-        skip_parts: skip_parts(state, assigns.skip_reason, transfer),
         settled: settled,
         note: note,
         reasons: reasons,
@@ -715,12 +714,11 @@ defmodule UformWeb.UformComponents do
             />
           </div>
           <p :if={@state == :skipped} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
-            <%= case @skip_parts do %>
-              <% {parts, rest} -> %>
-                <.phrase parts={parts} class="text-primary" />{rest}
-              <% nil -> %>
-                {@skip_reason || gettext("Not scheduled")}
-            <% end %>
+            <.why_skipped
+              reason={@skip_reason}
+              discount={@discount}
+              transfer_from={@transfer_from}
+            />
           </p>
           <.level_change :if={@lead} from={@from} to={@to} class="mt-1" />
         </div>
@@ -858,10 +856,14 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  # The baseline a reading replaces, struck. Read aloud: "instead of 14 h".
+  @doc """
+  The baseline a reading replaces, struck through in the faint ink, as a
+  reading. Read aloud: "instead of 14 h". A ledger row puts it beside its
+  reading, in the hours column.
+  """
   attr :minutes, :integer, required: true
 
-  defp struck(assigns) do
+  def struck(assigns) do
     ~H"""
     <span class="text-sm text-ink-faint">
       <span class="sr-only">{gettext("instead of")}</span>
@@ -891,10 +893,51 @@ defmodule UformWeb.UformComponents do
     |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "##{id}-why-toggle")
   end
 
+  @doc """
+  A transfer as a phrase: the saving in cool and the skill it came from in
+  amber ("−13% from Docker"), its figure a reading. Nothing without a
+  saving. `estimate_bar/1` and `step_card/1` say it the same way.
+  """
+  attr :discount, :float, default: 0.0
+  attr :from, :string, default: nil, doc: "display name of the source skill"
+  attr :class, :any, default: nil
+
+  def transfer_phrase(assigns) do
+    assigns = assign(assigns, :parts, transfer_parts(assigns.discount, assigns.from))
+
+    ~H"""
+    <.phrase :if={@parts} parts={@parts} class={["text-primary", @class]} />
+    """
+  end
+
+  @doc """
+  Why a step is skipped, in the words of `UformWeb.PlanText.skipped_reason/2`.
+  A reason that opens with its transfer ("−50% from React.js leaves under
+  30 min.") keeps the saving in cool and the skill in amber; any other
+  reason is plain text, and none reads "Not scheduled".
+  """
+  attr :reason, :string, default: nil
+  attr :discount, :float, default: 0.0
+  attr :transfer_from, :string, default: nil, doc: "display name of the source skill"
+
+  def why_skipped(assigns) do
+    transfer = transfer_parts(assigns.discount, assigns.transfer_from)
+    assigns = assign(assigns, :split, skip_parts(assigns.reason, transfer))
+
+    ~H"""
+    <%= case @split do %>
+      <% {parts, rest} -> %>
+        <.phrase parts={parts} class="text-primary" />{rest}
+      <% nil -> %>
+        {@reason || gettext("Not scheduled")}
+    <% end %>
+    """
+  end
+
   # A skipped step's reason that opens with its transfer ("−50% from
   # React.js leaves under 30 min."), split so the saving and the skill keep
   # their colours: {transfer parts, the rest}, or nil.
-  defp skip_parts(:skipped, reason, [_ | _] = transfer) when is_binary(reason) do
+  defp skip_parts(reason, [_ | _] = transfer) when is_binary(reason) do
     lead = Enum.map_join(transfer, fn {text, _face} -> text end)
 
     case String.split(reason, lead, parts: 2) do
@@ -903,7 +946,7 @@ defmodule UformWeb.UformComponents do
     end
   end
 
-  defp skip_parts(_state, _reason, _transfer), do: nil
+  defp skip_parts(_reason, _transfer), do: nil
 
   ## Budget and progress
 

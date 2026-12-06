@@ -15,6 +15,12 @@ defmodule UformWeb.GapsLive do
   because uform then treats it as known. Adding one puts a catalog skill or a
   new custom skill into the goal. Every change replans with
   `Uform.Paths.generate/2` in its event handler; PubSub messages only re-read.
+
+  A removed row takes its remove button with it, so focus moves to the next
+  row's (the `"focus"` event, which `assets/js/app.js` handles once the page
+  is patched), or, after the last row, to the skill's Add back. A skill added
+  back, or added from the sheet, takes focus to its row's remove button;
+  closing the sheet without adding returns focus to "Add a skill".
   """
   use UformWeb, :live_view
 
@@ -68,8 +74,13 @@ defmodule UformWeb.GapsLive do
 
   def handle_event("include", %{"key" => key}, socket) when is_binary(key) do
     if removed?(socket.assigns, key) do
-      {_result, socket} = change_plan(socket, &include(&1, key))
-      {:noreply, socket}
+      case change_plan(socket, &include(&1, key)) do
+        {:ok, socket} ->
+          {:noreply, push_event(socket, "focus", %{to: after_include(socket, key)})}
+
+        {:error, socket} ->
+          {:noreply, socket}
+      end
     else
       {:noreply, put_flash(socket, :error, "That skill isn't removed.")}
     end
@@ -87,8 +98,13 @@ defmodule UformWeb.GapsLive do
 
   def handle_event("add_catalog", %{"key" => key} = params, socket) when is_binary(key) do
     case parse_level(params["level"] || @default_level) do
-      {:ok, level} -> socket |> change_plan(&add_catalog_skill(&1, key, level)) |> close_add()
-      :error -> {:noreply, put_flash(socket, :error, "Pick a target level from 1 to 4.")}
+      {:ok, level} ->
+        socket
+        |> change_plan(&add_catalog_skill(&1, key, level))
+        |> close_add(socket.assigns.goal_keys)
+
+      :error ->
+        {:noreply, put_flash(socket, :error, "Pick a target level from 1 to 4.")}
     end
   end
 
@@ -104,8 +120,13 @@ defmodule UformWeb.GapsLive do
 
   def handle_event("add_custom", %{"custom_skill" => params}, socket) when is_map(params) do
     case parse_level(params["level"] || @default_level) do
-      {:ok, level} -> socket |> change_plan(&add_custom_skill(&1, params, level)) |> close_add()
-      :error -> {:noreply, put_flash(socket, :error, "Pick a target level from 1 to 4.")}
+      {:ok, level} ->
+        socket
+        |> change_plan(&add_custom_skill(&1, params, level))
+        |> close_add(socket.assigns.goal_keys)
+
+      :error ->
+        {:noreply, put_flash(socket, :error, "Pick a target level from 1 to 4.")}
     end
   end
 
@@ -211,8 +232,35 @@ defmodule UformWeb.GapsLive do
   end
 
   defp exclude_now(socket, key) do
-    {_result, socket} = socket |> assign(confirm: nil) |> change_plan(&exclude(&1, key))
-    socket
+    order = Enum.map(gaps(socket.assigns), & &1.key)
+
+    case socket |> assign(confirm: nil) |> change_plan(&exclude(&1, key)) do
+      {:ok, socket} -> push_event(socket, "focus", %{to: after_exclude(socket, order, key)})
+      {:error, socket} -> socket
+    end
+  end
+
+  # Where focus goes once `key`'s row is gone: the remove button of the row
+  # that followed it (or, after the last row, the one before), else the
+  # skill's Add back under Removed.
+  defp after_exclude(socket, order, key) do
+    {before, rest} = Enum.split_while(order, &(&1 != key))
+    left = MapSet.new(gaps(socket.assigns), & &1.key)
+
+    case Enum.find(Enum.drop(rest, 1) ++ Enum.reverse(before), &(&1 in left)) do
+      nil -> if removed?(socket.assigns, key), do: "#include-#{key}", else: "#add-skill"
+      next -> "#remove-#{next}"
+    end
+  end
+
+  # Once `key` is back in the plan: its row's remove button, or, when what you
+  # know already covers it, the next Add back.
+  defp after_include(%{assigns: assigns}, key) do
+    case {find_gap(assigns, key), assigns} do
+      {%Requirement{}, _assigns} -> "#remove-#{key}"
+      {nil, %{status: :ready, removed: [next | _]}} -> "#include-#{next.key}"
+      _none -> "#add-skill"
+    end
   end
 
   defp exclude(%{current_scope: scope} = assigns, key) do
@@ -261,6 +309,7 @@ defmodule UformWeb.GapsLive do
     socket
     |> assign(custom_form: to_form(changeset))
     |> put_flash(:error, "Couldn't add your skill. Fix the fields marked below.")
+    |> push_event("focus", %{to: "#custom-name"})
   end
 
   defp put_error(socket, :unknown_skill),
@@ -271,9 +320,20 @@ defmodule UformWeb.GapsLive do
   defp put_error(socket, _reason),
     do: put_flash(socket, :error, "Couldn't change your goal. Try again.")
 
-  # The sheet closes once the skill is added; on an error it stays open.
-  defp close_add({:ok, socket}), do: {:noreply, assign(socket, adding?: false)}
-  defp close_add({:error, socket}), do: {:noreply, socket}
+  # The sheet closes once the skill is added, and focus goes to the new
+  # row's remove button (or back to "Add a skill" when what you know already
+  # covers it); on an error the sheet stays open.
+  defp close_add({:ok, socket}, goal_keys_before) do
+    added =
+      socket.assigns.goal_keys
+      |> MapSet.difference(goal_keys_before)
+      |> Enum.find(&find_gap(socket.assigns, &1))
+
+    to = if added, do: "#remove-#{added}", else: "#add-skill"
+    {:noreply, socket |> assign(adding?: false) |> push_event("focus", %{to: to})}
+  end
+
+  defp close_add({:error, socket}, _goal_keys_before), do: {:noreply, socket}
 
   ## Adding a skill (params are untrusted)
 
@@ -330,8 +390,18 @@ defmodule UformWeb.GapsLive do
 
   ## Text
 
-  defp skill_count(1), do: "1 skill"
-  defp skill_count(n), do: "#{n} skills"
+  defp skills_word(1), do: "skill"
+  defp skills_word(_n), do: "skills"
+
+  # Years of experience scale every estimate alike, so the list says it once.
+  defp experience_factor(gaps, steps) do
+    Enum.find_value(gaps, fn gap ->
+      case steps[gap.key] do
+        %{experience_factor: factor} when factor != 1.0 -> factor
+        _other -> nil
+      end
+    end)
+  end
 
   defp builds_on_line(names, [_one] = keys),
     do: PlanText.join(names_of(names, keys)) <> " builds on it"
@@ -370,20 +440,17 @@ defmodule UformWeb.GapsLive do
       <.header>
         Your gaps
         <:subtitle :if={@status == :ready}>
-          Your goal is {@goal_title}. Add or remove a skill and your path updates.
+          Your goal is <span class="text-ink">{@goal_title}</span>.
+          Add or remove a skill and your path updates.
         </:subtitle>
-        <:actions :if={@status == :ready}>
-          <.button id="add-skill" phx-click={JS.push_focus() |> JS.push("open_add")}>
-            <.icon name="hero-plus-mini" class="size-4" /> Add a skill
-          </.button>
-        </:actions>
+        <:subtitle :if={@status == :loading}>
+          <span class="skeleton inline-block h-4 w-80 max-w-full align-middle" aria-hidden="true" />
+        </:subtitle>
       </.header>
 
       <%= case @status do %>
         <% :loading -> %>
-          <.panel id="gaps-loading" class="p-5 sm:p-6">
-            <.skeleton lines={6} label="Loading your gaps" />
-          </.panel>
+          <.gaps_skeleton />
         <% :no_profile -> %>
           <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
@@ -434,6 +501,9 @@ defmodule UformWeb.GapsLive do
     """
   end
 
+  # What stands between you and the goal, as one ledger: the goal's own
+  # skills, then the ones they build on, each row's hours in the right-hand
+  # column. "Add a skill" heads it, since a new skill lands in it.
   attr :for_goal, :list, required: true
   attr :needed_first, :list, required: true
   attr :steps, :map, required: true
@@ -442,27 +512,36 @@ defmodule UformWeb.GapsLive do
   attr :origins, :map, required: true
 
   defp to_learn(assigns) do
+    gaps = assigns.for_goal ++ assigns.needed_first
+
+    assigns =
+      assign(assigns, count: length(gaps), experience: experience_factor(gaps, assigns.steps))
+
     ~H"""
     <section id="to-learn" aria-labelledby="to-learn-title">
-      <div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="to-learn-title" class="font-display text-xl font-semibold tracking-tight text-ink">
-          To learn
-        </h2>
-        <p :if={@for_goal ++ @needed_first != []} class="text-sm text-ink-muted tabular-nums">
-          {skill_count(length(@for_goal) + length(@needed_first))}, {Format.duration(@total_minutes)} of study
-        </p>
+      <div class="flex items-center justify-between gap-4">
+        <h2 id="to-learn-title" class="text-lg text-ink">To learn</h2>
+        <.button
+          id="add-skill"
+          variant="primary"
+          phx-click={JS.push_focus() |> JS.push("open_add")}
+          class="shrink-0"
+        >
+          <.icon name="hero-plus-mini" class="size-4" /> Add a skill
+        </.button>
       </div>
+      <p :if={@count > 0} id="to-learn-total" class="mt-1 text-sm text-ink-muted text-pretty">
+        <.reading text={to_string(@count)} class="text-ink" /> {skills_word(@count)},
+        <.reading minutes={@total_minutes} class="text-ink" /> of study.
+        <span :if={@experience}>
+          Estimates include <.experience_note factor={@experience} />.
+        </span>
+      </p>
 
-      <.panel
-        :if={@for_goal ++ @needed_first == []}
-        id="nothing-to-learn"
-        tone="sunk"
-        class="p-5 text-sm text-ink-muted"
-      >
-        Nothing to learn. You already have every skill this goal needs.
-      </.panel>
-
-      <div class="space-y-8">
+      <.panel class="mt-3">
+        <p :if={@count == 0} id="nothing-to-learn" class="px-4 py-4 text-sm text-ink-muted sm:px-5">
+          Nothing to learn. You already have every skill this goal needs.
+        </p>
         <.gap_group
           :if={@for_goal != []}
           id="for-goal"
@@ -481,8 +560,9 @@ defmodule UformWeb.GapsLive do
           steps={@steps}
           names={@names}
           origins={@origins}
+          class={@for_goal != [] && "border-t border-line"}
         />
-      </div>
+      </.panel>
     </section>
     """
   end
@@ -494,13 +574,16 @@ defmodule UformWeb.GapsLive do
   attr :steps, :map, required: true
   attr :names, :map, required: true
   attr :origins, :map, required: true
+  attr :class, :any, default: nil
 
   defp gap_group(assigns) do
     ~H"""
-    <div id={@id}>
-      <h3 class="font-display text-base font-semibold text-ink">{@title}</h3>
-      <p :if={@hint} class="text-sm text-ink-muted">{@hint}</p>
-      <ul class="mt-3 space-y-3">
+    <div id={@id} class={@class}>
+      <div class="flex flex-wrap items-baseline gap-x-2 px-4 pt-3.5 sm:px-5">
+        <h3 class="text-sm text-ink">{@title}</h3>
+        <p :if={@hint} class="text-sm text-ink-muted">{@hint}</p>
+      </div>
+      <ul class="divide-y divide-line">
         <.gap_row
           :for={gap <- @gaps}
           gap={gap}
@@ -513,55 +596,82 @@ defmodule UformWeb.GapsLive do
     """
   end
 
+  # A gap as a row of the ledger: the skill and its level change; on the
+  # right its hours (the reading beside the struck baseline, and a small
+  # bar whose hatch is the time transfer saves) and the remove button; under
+  # the name the transfer that explains the hours and why the goal needs it.
   attr :gap, Requirement, required: true
   attr :step, :any, default: nil, doc: "the plan step for this skill, if any"
   attr :names, :map, required: true
   attr :origin, :atom, default: :kit
 
   defp gap_row(assigns) do
-    assigns = assign(assigns, :name, PlanText.skill_name(assigns.names, assigns.gap.key))
+    %{gap: gap, step: step, names: names} = assigns
+
+    assigns =
+      assign(assigns,
+        name: PlanText.skill_name(names, gap.key),
+        from: step && step.transfer_from && PlanText.skill_name(names, step.transfer_from),
+        note: step && step.discount > 0 && step.transfer_note
+      )
 
     ~H"""
-    <li id={"gap-#{@gap.key}"} class="rounded-card border border-line bg-surface p-4 sm:p-5">
-      <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h4 class="font-display text-lg font-semibold tracking-tight text-ink">{@name}</h4>
-            <.origin_tag origin={@origin} />
-            <.tag :if={@gap.importance == :recommended}>optional</.tag>
-          </div>
-          <.level_change from={@gap.current} to={@gap.target} class="mt-1" />
-        </div>
+    <li
+      id={"gap-#{@gap.key}"}
+      class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-6 sm:px-5"
+    >
+      <div class="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <h4 class="text-lg text-ink">{@name}</h4>
+        <.origin_tag origin={@origin} />
+        <.tag :if={@gap.importance == :recommended}>Optional</.tag>
+        <.level_change
+          from={@gap.current}
+          to={@gap.target}
+          class="basis-full sm:ml-1 sm:basis-auto"
+        />
+      </div>
+
+      <div class="col-start-2 row-start-1 pt-1 sm:col-start-3">
         <.remove_button
           id={"remove-#{@gap.key}"}
           label={"Remove #{@name}"}
           phx-click={remove_click(@gap)}
         />
       </div>
-      <.estimate_bar
+
+      <%!-- the hours: under the name on phones, a right-hand column from sm --%>
+      <div
         :if={@step}
-        minutes={@step.minutes}
-        base_minutes={@step.base_minutes}
-        experience_factor={@step.experience_factor}
-        discount={@step.discount}
-        transfer_from={@step.transfer_from && PlanText.skill_name(@names, @step.transfer_from)}
-        class="mt-3"
-      />
-      <p
-        :if={@step && @step.transfer_note && @step.discount > 0}
-        class="mt-2 text-sm text-ink-muted text-pretty"
+        class="col-start-1 col-end-3 row-start-2 mt-2 min-w-0 sm:col-start-2 sm:col-end-3 sm:row-start-1 sm:row-end-3 sm:mt-0.5 sm:text-right"
       >
-        {@step.transfer_note}
-      </p>
-      <ul class="mt-2 space-y-0.5 text-sm text-ink-muted">
-        <li
-          :for={reason <- PlanText.reasons(@gap.reasons, @names, @gap.importance)}
-          class="flex items-start gap-1.5"
-        >
-          <.icon name="hero-link-mini" class="mt-0.5 size-3.5 shrink-0 text-ink-faint" />
-          <span>{reason}</span>
-        </li>
-      </ul>
+        <p class="flex flex-wrap items-baseline gap-x-2 sm:flex-row-reverse">
+          <.reading minutes={@step.minutes} class="text-base text-ink" />
+          <.struck :if={@step.base_minutes > @step.minutes} minutes={@step.base_minutes} />
+        </p>
+        <.estimate_bar
+          minutes={@step.minutes}
+          base_minutes={@step.base_minutes}
+          discount={@step.discount}
+          show_label={false}
+          class="mt-2 w-full sm:ml-auto sm:w-28"
+        />
+      </div>
+
+      <div class="col-start-1 col-end-3 row-start-3 min-w-0 sm:col-end-2 sm:row-start-2">
+        <p :if={@step && @step.discount > 0} class="mt-2 text-sm">
+          <.transfer_phrase discount={@step.discount} from={@from} />
+        </p>
+        <p :if={@note} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">{@note}</p>
+        <ul class="mt-2 max-w-prose space-y-0.5 text-sm text-ink-muted">
+          <li
+            :for={reason <- PlanText.reasons(@gap.reasons, @names, @gap.importance)}
+            class="flex items-start gap-1.5"
+          >
+            <.icon name="hero-link-mini" class="mt-0.5 size-3.5 shrink-0 text-ink-faint" />
+            <span>{reason}</span>
+          </li>
+        </ul>
+      </div>
     </li>
     """
   end
@@ -574,29 +684,28 @@ defmodule UformWeb.GapsLive do
   defp known(assigns) do
     ~H"""
     <section id="known" aria-labelledby="known-title">
-      <h2 id="known-title" class="font-display text-xl font-semibold tracking-tight text-ink">
-        You already know
-      </h2>
-      <p class="mb-3 text-sm text-ink-muted">uform leaves these out of your path.</p>
-      <.panel :if={@met != []} class="px-4 sm:px-5">
-        <ul class="divide-y divide-line">
-          <li :for={req <- @met} id={"known-#{req.key}"} class="py-3">
+      <h2 id="known-title" class="text-lg text-ink">You already know</h2>
+      <p class="mt-0.5 text-sm text-ink-muted">uform leaves these out of your path.</p>
+      <.panel class="mt-3">
+        <ul :if={@met != []} class="divide-y divide-line">
+          <li :for={req <- @met} id={"known-#{req.key}"} class="px-4 py-3 sm:px-5">
             <.known_name name={PlanText.skill_name(@names, req.key)} origin={@origins[req.key]} />
             <%= case Map.fetch(@done_in_path, req.key) do %>
               <% {:ok, level} -> %>
-                <.level_change from={level} to={req.target} class="mt-1" />
-                <p class="mt-1 text-sm text-ink">
-                  <.icon name="hero-check-mini" class="-mt-0.5 size-4 text-primary" />
-                  Done in your path.
+                <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <.level_change from={level} to={req.target} />
+                  <span class="inline-flex items-center gap-1 text-ok">
+                    <.icon name="hero-check-mini" class="size-4" /> Done in your path.
+                  </span>
                 </p>
               <% :error -> %>
                 <p class="mt-0.5 text-sm text-ink-muted">{met_line(req)}</p>
             <% end %>
           </li>
         </ul>
-      </.panel>
-      <.panel :if={@met == []} tone="sunk" class="p-5 text-sm text-ink-muted">
-        None of this goal's skills are covered by what you know yet.
+        <p :if={@met == []} class="px-4 py-4 text-sm text-ink-muted sm:px-5">
+          None of this goal's skills are covered by what you know yet.
+        </p>
       </.panel>
     </section>
     """
@@ -609,22 +718,23 @@ defmodule UformWeb.GapsLive do
   defp covered(assigns) do
     ~H"""
     <section id="covered" aria-labelledby="covered-title">
-      <h2 id="covered-title" class="font-display text-xl font-semibold tracking-tight text-ink">
-        Covered by what you know
-      </h2>
-      <p class="mb-3 text-sm text-ink-muted">
+      <h2 id="covered-title" class="text-lg text-ink">Covered by what you know</h2>
+      <p class="mt-0.5 text-sm text-ink-muted">
         What you know carries over, so uform leaves these out of your path.
       </p>
-      <.panel class="px-4 sm:px-5">
+      <.panel class="mt-3">
         <ul class="divide-y divide-line">
-          <li :for={step <- @skipped} id={"known-#{step.key}"} class="py-3">
+          <li :for={step <- @skipped} id={"known-#{step.key}"} class="px-4 py-3 sm:px-5">
             <.known_name name={PlanText.skill_name(@names, step.key)} origin={@origins[step.key]} />
             <.level_change from={step.from} to={step.to} class="mt-1" />
-            <p class="mt-1 text-sm text-ink">
-              <.icon name="hero-bolt-mini" class="-mt-0.5 size-4 text-sun-soft-ink" />
-              {PlanText.skipped_reason(step, @names)}
+            <p class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
+              <.why_skipped
+                reason={PlanText.skipped_reason(step, @names)}
+                discount={step.discount}
+                transfer_from={step.transfer_from && PlanText.skill_name(@names, step.transfer_from)}
+              />
             </p>
-            <p :if={step.transfer_note} class="mt-0.5 text-sm text-ink-muted text-pretty">
+            <p :if={step.transfer_note} class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
               {step.transfer_note}
             </p>
           </li>
@@ -639,8 +749,8 @@ defmodule UformWeb.GapsLive do
 
   defp known_name(assigns) do
     ~H"""
-    <p class="flex flex-wrap items-center gap-2">
-      <span class="font-medium text-ink">{@name}</span>
+    <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span class="min-w-0 font-medium text-ink wrap-break-word">{@name}</span>
       <.origin_tag origin={@origin} />
     </p>
     """
@@ -653,37 +763,36 @@ defmodule UformWeb.GapsLive do
   defp removed(assigns) do
     ~H"""
     <section id="removed" aria-labelledby="removed-title">
-      <h2 id="removed-title" class="font-display text-xl font-semibold tracking-tight text-ink">
-        Removed
-      </h2>
-      <p class="mb-3 text-sm text-ink-muted">Left out of your path. Add one back any time.</p>
-      <ul class="space-y-2">
-        <li
-          :for={item <- @removed}
-          id={"removed-#{item.key}"}
-          class="flex items-center justify-between gap-3 rounded-card border border-dashed border-line-strong/60 px-4 py-3"
-        >
-          <div class="min-w-0">
-            <p class="flex flex-wrap items-center gap-2">
-              <span class="font-medium text-ink-muted line-through decoration-ink-faint/60">
-                {PlanText.skill_name(@names, item.key)}
-              </span>
-              <.origin_tag origin={@origins[item.key]} />
-            </p>
-            <p class="mt-0.5 text-sm text-ink-muted">
-              {removed_line(item, @names)}
-            </p>
-          </div>
-          <.button
-            id={"include-#{item.key}"}
-            size="sm"
-            aria-label={"Add back #{PlanText.skill_name(@names, item.key)}"}
-            phx-click={JS.push("include", value: %{key: item.key})}
+      <h2 id="removed-title" class="text-lg text-ink">Removed</h2>
+      <p class="mt-0.5 text-sm text-ink-muted">Left out of your path. Add one back any time.</p>
+      <.panel class="mt-3">
+        <ul class="divide-y divide-line">
+          <li
+            :for={item <- @removed}
+            id={"removed-#{item.key}"}
+            class="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
           >
-            Add back
-          </.button>
-        </li>
-      </ul>
+            <div class="min-w-0">
+              <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span class="min-w-0 font-medium text-ink-muted line-through decoration-ink-faint wrap-break-word">
+                  {PlanText.skill_name(@names, item.key)}
+                </span>
+                <.origin_tag origin={@origins[item.key]} />
+              </p>
+              <p class="mt-0.5 text-sm text-ink-muted">{removed_line(item, @names)}</p>
+            </div>
+            <.button
+              id={"include-#{item.key}"}
+              size="sm"
+              aria-label={"Add back #{PlanText.skill_name(@names, item.key)}"}
+              phx-click={JS.push("include", value: %{key: item.key})}
+              class="shrink-0"
+            >
+              Add back
+            </.button>
+          </li>
+        </ul>
+      </.panel>
     </section>
     """
   end
@@ -700,7 +809,8 @@ defmodule UformWeb.GapsLive do
       <p class="text-ink-muted text-pretty">
         {builds_on_line(@names, @confirm.dependents)}, so uform will treat {@name} as already known.
       </p>
-      <%!-- The buttons sit in the content so the sheet focuses "Keep it" first. --%>
+      <%!-- The buttons sit in the content so the sheet focuses "Keep it" first.
+           A long name truncates in the button; the title above holds it whole. --%>
       <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <.button id="cancel-remove" phx-click={JS.exec("data-cancel", to: "#confirm-remove")}>
           Keep it
@@ -709,8 +819,9 @@ defmodule UformWeb.GapsLive do
           id="confirm-remove-button"
           variant="danger"
           phx-click={JS.push("exclude", value: %{key: @confirm.key})}
+          class="max-w-full"
         >
-          Remove {@name}
+          <span class="min-w-0 truncate">Remove {@name}</span>
         </.button>
       </div>
     </.sheet>
@@ -736,7 +847,7 @@ defmodule UformWeb.GapsLive do
         phx-change="catalog_change"
         phx-submit="add_catalog"
       >
-        <h3 class="mb-3 font-display text-base font-semibold text-ink">From the catalog</h3>
+        <h3 class="mb-3 text-base text-ink">From the catalog</h3>
         <.input
           field={@catalog_form[:q]}
           id="catalog-search"
@@ -748,16 +859,18 @@ defmodule UformWeb.GapsLive do
         />
         <fieldset :if={@catalog_results != []} id="catalog-results" class="mb-4">
           <legend class="sr-only">Pick a skill</legend>
-          <div class="flex flex-wrap gap-2">
+          <div class="flex flex-wrap gap-1.5">
             <label
               :for={{key, name} <- @catalog_results}
               for={"catalog-#{key}"}
               class={[
-                "group inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line-strong/60 bg-surface py-1.5 pr-3 pl-3",
-                "text-sm font-medium text-ink transition-colors duration-(--motion-fast) hover:border-primary",
-                "has-checked:border-primary has-checked:bg-primary-soft has-checked:text-primary-soft-ink",
+                "group inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-sm font-medium max-sm:min-h-11",
+                "border-line-strong bg-surface text-ink",
+                "transition-[background-color,border-color,color,box-shadow,translate] duration-(--motion-fast) ease-out-soft",
+                "hover:bg-sunk active:translate-y-px",
+                "has-checked:border-primary has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-selected",
                 "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary",
-                "has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:text-ink-muted"
+                "has-disabled:cursor-not-allowed has-disabled:opacity-55 has-disabled:hover:bg-surface has-disabled:active:translate-none"
               ]}
             >
               <input
@@ -769,9 +882,9 @@ defmodule UformWeb.GapsLive do
                 disabled={key in @goal_keys}
                 class="sr-only"
               />
-              <.icon name="hero-check-mini" class="hidden size-4 group-has-checked:block" />
-              {name}
-              <.tag :if={key in @goal_keys}>in your goal</.tag>
+              <.icon name="hero-check-mini" class="hidden size-4 shrink-0 group-has-checked:block" />
+              <span class="min-w-0 wrap-break-word">{name}</span>
+              <.tag :if={key in @goal_keys}>Already in your goal</.tag>
             </label>
           </div>
         </fieldset>
@@ -779,7 +892,7 @@ defmodule UformWeb.GapsLive do
           :if={@catalog_results == [] && @query != ""}
           id="no-catalog-match"
           role="status"
-          class="mb-4 text-sm text-ink-muted"
+          class="mb-4 text-sm text-ink-muted wrap-break-word"
         >
           No skill matches “{@query}”. Add it as your own skill below.
         </p>
@@ -804,17 +917,14 @@ defmodule UformWeb.GapsLive do
         </.button>
       </.form>
 
-      <div class="my-6 flex items-center gap-3 text-sm text-ink-faint" aria-hidden="true">
-        <span class="h-px flex-1 bg-line" /> or <span class="h-px flex-1 bg-line" />
-      </div>
-
       <.form
         for={@custom_form}
         id="custom-skill-form"
         phx-change="custom_change"
         phx-submit="add_custom"
+        class="mt-6 border-t border-line pt-5"
       >
-        <h3 class="mb-3 font-display text-base font-semibold text-ink">Your own skill</h3>
+        <h3 class="mb-3 text-base text-ink">Your own skill</h3>
         <.input
           field={@custom_form[:name]}
           id="custom-name"
@@ -841,11 +951,42 @@ defmodule UformWeb.GapsLive do
             size="sm"
           />
         </.field>
-        <.button type="submit" id="add-custom-button" variant="primary" class="w-full sm:w-auto">
+        <.button type="submit" id="add-custom-button" class="w-full sm:w-auto">
           Create and add
         </.button>
       </.form>
     </.sheet>
+    """
+  end
+
+  # The ledger's shape while the socket connects: the head with its action,
+  # then four rows with their hours column.
+  defp gaps_skeleton(assigns) do
+    ~H"""
+    <div id="gaps-loading" role="status" aria-label="Loading your gaps" aria-busy="true">
+      <div class="flex items-center justify-between gap-4">
+        <div class="skeleton h-5 w-24" />
+        <div class="skeleton h-10 w-32 shrink-0 max-sm:h-11" />
+      </div>
+      <div class="skeleton mt-1.5 h-3.5 w-72 max-w-full" />
+      <div class="mt-3 rounded-card border border-line bg-surface">
+        <div class="px-4 pt-3.5 sm:px-5"><div class="skeleton h-3.5 w-24" /></div>
+        <div class="divide-y divide-line">
+          <div :for={_ <- 1..4} class="flex gap-3 px-4 py-4 sm:gap-6 sm:px-5">
+            <div class="min-w-0 flex-1">
+              <div class="skeleton h-5 w-56 max-w-full" />
+              <div class="skeleton mt-3 h-3.5 w-40 max-w-full" />
+              <div class="skeleton mt-2 h-3.5 w-32" />
+            </div>
+            <div class="hidden w-28 sm:block">
+              <div class="skeleton ml-auto h-4 w-14" />
+              <div class="skeleton mt-3 h-2 w-full" />
+            </div>
+            <div class="skeleton size-6 shrink-0" />
+          </div>
+        </div>
+      </div>
+    </div>
     """
   end
 end

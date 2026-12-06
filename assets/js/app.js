@@ -68,12 +68,17 @@ new MutationObserver(records => {
 }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ["class"]})
 
 // The server moves focus when an action replaces the control that had it
-// (Mark done, Skip, Undo, skipping a step on the path):
-// push_event(socket, "focus", %{to: selector}). LiveView dispatches it once
-// the page is patched, so the target exists.
+// (Mark done, Skip, Undo, skipping a step on the path, removing or adding a
+// gap, a wizard step): push_event(socket, "focus", %{to: selector}).
+// LiveView dispatches it once the page is patched, so the target exists.
+// It waits a frame: after a form submit LiveView gives focus back to the
+// control that submitted, even one inside a sheet that is closing, and that
+// would otherwise land on <body> once the sheet is gone.
 window.addEventListener("phx:focus", ({detail}) => {
-  const target = detail && document.querySelector(detail.to)
-  if (target) target.focus()
+  requestAnimationFrame(() => {
+    const target = detail && document.querySelector(detail.to)
+    if (target) target.focus()
+  })
 })
 
 // connect if there are any LiveViews on the page

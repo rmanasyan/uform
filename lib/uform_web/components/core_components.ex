@@ -62,7 +62,7 @@ defmodule UformWeb.CoreComponents do
         />
         <div class="min-w-0 flex-1 py-2 text-sm">
           <p :if={@title} class="font-medium">{@title}</p>
-          <p class="text-pretty">{msg}</p>
+          <p class="text-pretty wrap-break-word">{msg}</p>
         </div>
         <button
           type="button"

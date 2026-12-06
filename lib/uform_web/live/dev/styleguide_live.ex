@@ -287,6 +287,20 @@ defmodule UformWeb.Dev.StyleguideLive do
             <.estimate_bar minutes={1782} base_minutes={1980} experience_factor={0.9} />
             <.estimate_bar minutes={720} base_minutes={600} experience_factor={1.2} />
           </div>
+          <div class="mt-8 max-w-3xl space-y-2 text-sm">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+              <.struck minutes={840} />
+              <.reading minutes={660} class="text-base text-ink" />
+              <.transfer_phrase discount={0.13} from="Docker" />
+            </p>
+            <p class="text-ink-muted">
+              <.why_skipped
+                reason="−50% from React.js leaves under 30 min."
+                discount={0.5}
+                transfer_from="React.js"
+              />
+            </p>
+          </div>
           <p class="mt-4 max-w-prose text-sm text-ink-muted">
             Cool is what the planner measured, hatched where a known skill saves time; amber is
             yours: the time you've studied and the skill the saving came from.
