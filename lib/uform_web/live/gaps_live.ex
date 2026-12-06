@@ -22,11 +22,13 @@ defmodule UformWeb.GapsLive do
   back, or added from the sheet, takes focus to its row's remove button;
   closing the sheet without adding returns focus to "Add a skill".
 
-  A toggle under the header patches `?view=graph` (any other value is the
-  list), which draws the same skills as a graph (`UformWeb.SkillGraph`,
-  laid out by `UformWeb.GraphLayout`), recomputed with every outcome. The
-  graph has no remove buttons, so a skill added there takes focus back to
-  "Add a skill".
+  A compact toggle among the header's actions patches `?view=graph` (any
+  other value is the list), which draws the same skills as a graph
+  (`UformWeb.SkillGraph`, laid out by `UformWeb.GraphLayout`), recomputed
+  with every outcome. From `lg` a graph wider than the column overhangs it
+  on both sides, up to the wide column; past that it scrolls, and a caption
+  says so. The graph has no remove buttons, so a skill added there takes
+  focus back to "Add a skill".
   """
   use UformWeb, :live_view
 
@@ -34,6 +36,7 @@ defmodule UformWeb.GapsLive do
   alias Uform.Planning.Requirement
   alias Uform.Profiles
   alias Uform.Profiles.CustomSkill
+  alias Uform.Skills.Graph
   alias UformWeb.{GraphLayout, PlanText, PlanUpdates, SkillGraph, UformComponents}
 
   @default_level 2
@@ -175,14 +178,14 @@ defmodule UformWeb.GapsLive do
       )
 
     case Paths.preview(scope, today) do
-      {:ok, outcome} -> assign_outcome(socket, Profiles.get_profile(scope), outcome)
+      {:ok, outcome} -> assign_outcome(socket, Profiles.get_profile(scope), outcome, graph)
       {:error, :no_profile} -> assign(socket, status: :no_profile)
       {:error, :no_goal} -> assign(socket, status: :no_goal)
       {:error, {:cycle, _keys}} -> assign(socket, status: :cycle)
     end
   end
 
-  defp assign_outcome(socket, profile, %{analysis: analysis, plan: plan}) do
+  defp assign_outcome(socket, profile, %{analysis: analysis, plan: plan}, graph) do
     steps = Map.new(plan.steps ++ plan.skipped, &{&1.key, &1})
     skipped = MapSet.new(plan.skipped, & &1.key)
 
@@ -196,6 +199,7 @@ defmodule UformWeb.GapsLive do
     assumed = Map.new(analysis.assumed, &{&1.key, &1.needed_by})
     confirm = socket.assigns.confirm
     levels = Map.new(profile.skills, &{&1.skill_key, &1.level})
+    removed = Enum.map(excluded, &%{key: &1.skill_key, needed_by: assumed[&1.skill_key]})
 
     socket
     |> assign(
@@ -208,12 +212,21 @@ defmodule UformWeb.GapsLive do
       met: analysis.met,
       done_in_path: done_in_path(analysis.met, levels),
       skipped: plan.skipped,
-      removed: Enum.map(excluded, &%{key: &1.skill_key, needed_by: assumed[&1.skill_key]}),
+      removed: removed,
+      requires: removed_requires(graph, removed),
       goal_keys: MapSet.new(included, & &1.skill_key),
       # another tab may have removed the skill being confirmed
       confirm: if(confirm && Enum.any?(gaps, &(&1.key == confirm.key)), do: confirm)
     )
     |> assign_graph()
+  end
+
+  # What each removed skill builds on (its direct prerequisites' keys), so
+  # the graph keeps it right of them rather than in the first column.
+  defp removed_requires(graph, removed) do
+    Map.new(removed, fn %{key: key} ->
+      {key, for({prerequisite, _min} <- Graph.requires(graph, key), do: prerequisite)}
+    end)
   end
 
   # The graph is laid out only while it shows, from the outcome's lists.
@@ -474,19 +487,19 @@ defmodule UformWeb.GapsLive do
         <:subtitle :if={@status == :loading}>
           <span class="skeleton inline-block h-4 w-80 max-w-full align-middle" aria-hidden="true" />
         </:subtitle>
+        <:actions :if={@status in [:loading, :ready]}>
+          <.segmented
+            id="gaps-view"
+            label="Show your skills as"
+            event="set_view"
+            selected={@view}
+            size={:sm}
+          >
+            <:option value={:list}>List</:option>
+            <:option value={:graph}>Graph</:option>
+          </.segmented>
+        </:actions>
       </.header>
-
-      <.segmented
-        :if={@status in [:loading, :ready]}
-        id="gaps-view"
-        label="Show your skills as"
-        event="set_view"
-        selected={@view}
-        class="mb-8 auto-cols-fr grid-flow-col sm:max-w-xs [&>button]:justify-center"
-      >
-        <:option value={:list}>List</:option>
-        <:option value={:graph}>Graph</:option>
-      </.segmented>
 
       <%= case @status do %>
         <% :loading -> %>
@@ -631,11 +644,21 @@ defmodule UformWeb.GapsLive do
   end
 
   # The same skills as a graph, each to the right of what it builds on. The
-  # graph keeps its size and scrolls sideways in its panel once it outgrows
-  # it (on a phone, or from four columns on).
+  # graph keeps its size. From lg its panel alone may overhang the column on
+  # both sides, sized to the graph (its width, 2 x 20 px padding and the
+  # border), from the column's width up to the wide column's (61rem); the
+  # text and actions keep the column's edge. Where it can't fit (a phone,
+  # four columns below lg, five or more at lg) it scrolls sideways in the
+  # panel, and the caption says so.
   attr :layout, GraphLayout, required: true
 
   defp graph_view(assigns) do
+    assigns =
+      assign(assigns,
+        columns: GraphLayout.columns(assigns.layout),
+        figure_width: assigns.layout.width + 42
+      )
+
     ~H"""
     <section id="graph-view" aria-labelledby="graph-view-title">
       <div class="flex items-center justify-between gap-4">
@@ -646,11 +669,27 @@ defmodule UformWeb.GapsLive do
         Each skill sits to the right of the skills it builds on, and your goal's own
         skills have an amber edge. To remove one, use the list.
       </p>
-      <.panel class="mt-3">
+      <p
+        :if={@columns > 1}
+        id="graph-scroll-hint"
+        class={[
+          "mt-2 hidden items-center gap-1.5 text-sm text-ink-muted",
+          "max-sm:flex",
+          @columns > 3 && "sm:max-lg:flex",
+          @columns > 4 && "lg:flex"
+        ]}
+      >
+        <.icon name="hero-arrows-right-left-mini" class="size-4 shrink-0 text-ink-faint" />
+        Scroll sideways to see all {@columns} columns.
+      </p>
+      <.panel
+        class="mt-3 lg:ml-[calc((100%_-_var(--graph-figure))/2)] lg:w-(--graph-figure)"
+        style={"--graph-figure: clamp(100%, #{@figure_width}px, 61rem)"}
+      >
         <.skill_graph
           id="skill-graph"
           layout={@layout}
-          label="How your skills connect"
+          label="Your goal's skills as a graph"
           class="rounded-card p-4 sm:p-5"
         />
       </.panel>

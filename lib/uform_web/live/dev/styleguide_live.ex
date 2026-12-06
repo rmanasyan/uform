@@ -66,6 +66,7 @@ defmodule UformWeb.Dev.StyleguideLive do
        tokens: @tokens,
        today: Date.utc_today(),
        pace: "steady",
+       view: "list",
        note_names: %{"reactjs" => "React.js"},
        form: form,
        sheet_open?: false,
@@ -79,6 +80,9 @@ defmodule UformWeb.Dev.StyleguideLive do
   @impl true
   def handle_event("pace", %{"option" => pace}, socket),
     do: {:noreply, assign(socket, pace: pace)}
+
+  def handle_event("view", %{"option" => view}, socket),
+    do: {:noreply, assign(socket, view: view)}
 
   def handle_event("change", %{"sample" => params}, socket),
     do: {:noreply, assign(socket, form: to_form(params, as: :sample))}
@@ -271,11 +275,23 @@ defmodule UformWeb.Dev.StyleguideLive do
               <.field label="Study days">
                 <.day_picker id="sample-days" field={@form[:study_days]} />
               </.field>
-              <.field label="Pace" class="mb-0">
+              <.field label="Pace">
                 <.segmented id="sg-pace" label="Pace" event="pace" selected={@pace} class="max-w-md">
                   <:option value="sprint" detail="28 Apr">Sprint</:option>
                   <:option value="steady" detail="8 Jul">Steady</:option>
                   <:option value="gentle" detail="30 Nov">Gentle</:option>
+                </.segmented>
+              </.field>
+              <.field label="Compact switch (Gaps' view)" class="mb-0">
+                <.segmented
+                  id="sg-view"
+                  label="Show your skills as"
+                  event="view"
+                  selected={@view}
+                  size={:sm}
+                >
+                  <:option value="list">List</:option>
+                  <:option value="graph">Graph</:option>
                 </.segmented>
               </.field>
             </div>
@@ -731,13 +747,13 @@ defmodule UformWeb.Dev.StyleguideLive do
   end
 
   # Six skills in three columns, every tone: the goal's own (amber edge),
-  # one to learn first, one known, one the planner skipped and one removed,
-  # which still sits left of what needs it.
+  # one to learn first, one known, one covered (the planner skipped it) and
+  # one removed, which still sits left of what needs it.
   defp sample_graph do
     nodes = [
       %{key: "elixir", label: "Elixir", detail: "known", tone: :known},
-      %{key: "html", label: "HTML", detail: "skipped", tone: :known},
-      %{key: "sql", label: "SQL", detail: "left out", tone: :excluded},
+      %{key: "html", label: "HTML", detail: "covered", tone: :known},
+      %{key: "sql", label: "SQL", detail: "removed", tone: :excluded},
       %{key: "phoenix", label: "Phoenix", detail: Format.duration(720), tone: :gap},
       %{key: "ecto", label: "Ecto", detail: Format.duration(384), tone: :goal},
       %{

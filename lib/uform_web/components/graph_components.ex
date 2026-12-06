@@ -8,14 +8,16 @@ defmodule UformWeb.GraphComponents do
   """
   use Phoenix.Component
 
-  alias UformWeb.{Format, GraphLayout}
+  alias UformWeb.{Format, GraphLayout, PlanText}
 
   @doc """
   A placed skill graph, prerequisites on the left. The SVG is one image to
-  assistive tech, named by `label` and described by its size ("9 skills in
-  4 columns, prerequisites on the left"); the screen that shows it keeps a
-  list of the same skills. The scrolling box takes focus, so a keyboard can
-  scroll it too.
+  assistive tech, named by `label` (its `<title>`) and described by its size
+  ("9 skills in 4 columns, prerequisites on the left", its `<desc>`). An
+  `sr-only` list after it (`<id>-list`) gives each skill in the image's
+  order: its name, its detail and what it builds on ("Ecto, 6.4 h, builds on
+  Elixir and SQL"). The scrolling box is a region of its own name ("Skill
+  graph, scrolls sideways") and takes focus, so a keyboard can scroll it.
 
   Each node is a `<g id="<id>-node-<key>" data-tone>` holding a box, the
   (truncated) name, the detail and a `<title>` with the full name. Each edge
@@ -33,8 +35,8 @@ defmodule UformWeb.GraphComponents do
 
   def skill_graph(assigns) do
     {node_w, node_h} = GraphLayout.node_size()
-    %GraphLayout{nodes: nodes} = assigns.layout
-    columns = nodes |> Enum.uniq_by(& &1.layer) |> length()
+    %GraphLayout{nodes: nodes} = layout = assigns.layout
+    columns = GraphLayout.columns(layout)
 
     assigns =
       assign(assigns,
@@ -42,20 +44,22 @@ defmodule UformWeb.GraphComponents do
         node_h: node_h,
         summary:
           "#{length(nodes)} #{Format.noun(length(nodes), "skill")} in #{columns} " <>
-            "#{Format.noun(columns, "column")}, prerequisites on the left"
+            "#{Format.noun(columns, "column")}, prerequisites on the left",
+        items: items(layout)
       )
 
     ~H"""
     <div
       class={["overflow-x-auto", @class]}
       role="region"
-      aria-labelledby={"#{@id}-title"}
+      aria-label="Skill graph, scrolls sideways"
       tabindex="0"
     >
       <svg
         id={@id}
         role="img"
-        aria-labelledby={"#{@id}-title #{@id}-desc"}
+        aria-labelledby={"#{@id}-title"}
+        aria-describedby={"#{@id}-desc"}
         width={@layout.width}
         height={@layout.height}
         viewBox={"0 0 #{@layout.width} #{@layout.height}"}
@@ -95,8 +99,30 @@ defmodule UformWeb.GraphComponents do
           </g>
         </g>
       </svg>
+      <ul id={"#{@id}-list"} class="sr-only">
+        <li :for={item <- @items}>{item}</li>
+      </ul>
     </div>
     """
+  end
+
+  # One line per skill for screen readers: name, detail, and the skills
+  # it builds on (by name, alphabetically).
+  defp items(%GraphLayout{nodes: nodes, edges: edges}) do
+    titles = Map.new(nodes, &{&1.key, &1.title})
+    builds_on = Enum.group_by(edges, & &1.to, &Map.fetch!(titles, &1.from))
+
+    for node <- nodes do
+      prerequisites = builds_on |> Map.get(node.key, []) |> Enum.sort()
+
+      [
+        node.title,
+        node.detail,
+        prerequisites != [] && "builds on " <> PlanText.join(prerequisites)
+      ]
+      |> Enum.filter(& &1)
+      |> Enum.join(", ")
+    end
   end
 
   attr :tone, :atom, required: true

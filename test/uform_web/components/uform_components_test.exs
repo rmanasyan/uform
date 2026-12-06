@@ -250,6 +250,24 @@ defmodule UformWeb.UformComponentsTest do
     assert doc |> LazyHTML.query(".opacity-80") |> Enum.empty?()
   end
 
+  test "segmented/1 at size sm is one compact row: 32 px, 44 px on phones" do
+    assigns = %{}
+
+    doc =
+      rendered_to_string(~H"""
+      <UformComponents.segmented id="view" label="Show as" event="v" selected="list" size={:sm}>
+        <:option value="list">List</:option>
+        <:option value="graph">Graph</:option>
+      </UformComponents.segmented>
+      """)
+      |> LazyHTML.from_fragment()
+
+    assert doc |> LazyHTML.query("#view.grid-flow-col") |> Enum.count() == 1
+    assert doc |> LazyHTML.query("button.h-8.max-sm\\:h-11") |> Enum.count() == 2
+    assert doc |> LazyHTML.query("button.min-h-12") |> Enum.empty?()
+    assert doc |> LazyHTML.query("#view-list[aria-pressed=true]") |> Enum.count() == 1
+  end
+
   test "setup_needed/1 keeps each screen's ids and its own sentence" do
     assigns = %{}
 

@@ -1741,11 +1741,16 @@ defmodule UformWeb.UformComponents do
   option takes the amber edge and tint; the `detail` (a finish date) is a
   reading. On phones the options stack as rows, the detail at the right, so
   a full date fits.
+
+  `size={:sm}` is a compact switch for short labels with no detail (Gaps'
+  List / Graph): one row of equal options, 32 px tall like a small button
+  and 44 px on phones.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true
   attr :event, :string, required: true
   attr :selected, :any, required: true
+  attr :size, :atom, default: :default, values: [:default, :sm]
   attr :class, :any, default: nil
 
   slot :option, required: true do
@@ -1761,7 +1766,13 @@ defmodule UformWeb.UformComponents do
       id={@id}
       role="group"
       aria-label={@label}
-      class={["grid gap-1 sm:auto-cols-fr sm:grid-flow-col", @class]}
+      class={[
+        if(@size == :sm,
+          do: "inline-grid auto-cols-fr grid-flow-col gap-1",
+          else: "grid gap-1 sm:auto-cols-fr sm:grid-flow-col"
+        ),
+        @class
+      ]}
     >
       <button
         :for={opt <- @option}
@@ -1771,8 +1782,14 @@ defmodule UformWeb.UformComponents do
         phx-value-option={opt.value}
         aria-pressed={to_string(to_string(opt.value) == to_string(@selected))}
         class={[
-          "flex min-h-12 min-w-0 items-center justify-between gap-3 rounded-control border px-3 py-1.5 text-sm",
-          "sm:flex-col sm:justify-center sm:gap-0 sm:px-2",
+          "min-w-0 items-center rounded-control border text-sm",
+          if(@size == :sm,
+            do: "flex h-8 justify-center px-3 max-sm:h-11",
+            else: [
+              "flex min-h-12 justify-between gap-3 px-3 py-1.5",
+              "sm:flex-col sm:justify-center sm:gap-0 sm:px-2"
+            ]
+          ),
           @option_classes,
           "not-aria-pressed:hover:bg-sunk hover:text-ink active:translate-y-px",
           "aria-pressed:border-primary aria-pressed:bg-sun-soft aria-pressed:text-sun-soft-ink aria-pressed:shadow-selected",

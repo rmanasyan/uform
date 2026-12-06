@@ -23,8 +23,9 @@ defmodule UformWeb.SkillGraphTest do
   end
 
   # Gaps' assigns for a small goal: Phoenix and Ecto for the goal, Elixir
-  # needed first, HTML known, functional programming skipped, and SQL (a
-  # prerequisite of Ecto) and Docker removed.
+  # needed first, HTML known, functional programming covered (skipped by the
+  # planner), and SQL (a prerequisite of Ecto) and Docker removed. Docker
+  # builds on HTML, a node, and on Linux, which isn't one.
   defp assigns do
     fp = step("functional-programming", 20, [{:prerequisite_of, "elixir"}])
 
@@ -34,6 +35,7 @@ defmodule UformWeb.SkillGraphTest do
       met: [req("html", [{:prerequisite_of, "phoenix"}], 3)],
       skipped: [fp],
       removed: [%{key: "sql", needed_by: ["ecto"]}, %{key: "docker", needed_by: nil}],
+      requires: %{"sql" => [], "docker" => ["html", "linux"]},
       steps: %{
         "phoenix" => step("phoenix", 384),
         "ecto" => step("ecto", 45),
@@ -55,18 +57,18 @@ defmodule UformWeb.SkillGraphTest do
     {nodes, _edges} = SkillGraph.from_gaps(assigns())
 
     assert Enum.sort_by(nodes, & &1.key) == [
-             %{key: "docker", label: "docker", detail: "left out", tone: :excluded},
+             %{key: "docker", label: "docker", detail: "removed", tone: :excluded},
              %{key: "ecto", label: "Ecto", detail: "45 min", tone: :goal},
              %{key: "elixir", label: "Elixir", detail: "10 h", tone: :gap},
              %{
                key: "functional-programming",
                label: "Functional programming",
-               detail: "skipped",
+               detail: "covered",
                tone: :known
              },
              %{key: "html", label: "HTML", detail: "known", tone: :known},
              %{key: "phoenix", label: "Phoenix", detail: "6.4 h", tone: :goal},
-             %{key: "sql", label: "SQL", detail: "left out", tone: :excluded}
+             %{key: "sql", label: "SQL", detail: "removed", tone: :excluded}
            ]
   end
 
@@ -77,9 +79,17 @@ defmodule UformWeb.SkillGraphTest do
              {"elixir", "ecto"},
              {"elixir", "phoenix"},
              {"functional-programming", "elixir"},
+             {"html", "docker"},
              {"html", "phoenix"},
              {"sql", "ecto"}
            ]
+  end
+
+  test "a removed skill sits right of what it builds on, not in the first column" do
+    {nodes, edges} = SkillGraph.from_gaps(assigns())
+    placed = nodes |> GraphLayout.layout(edges) |> Map.fetch!(:nodes) |> Map.new(&{&1.key, &1})
+
+    assert placed["docker"].layer > placed["html"].layer
   end
 
   test "a removed prerequisite still sits left of the skill that needs it" do
@@ -88,6 +98,5 @@ defmodule UformWeb.SkillGraphTest do
 
     assert placed["sql"].tone == :excluded
     assert placed["sql"].layer < placed["ecto"].layer
-    assert placed["docker"].layer == 0
   end
 end

@@ -20,7 +20,9 @@ defmodule UformWeb.GapsGraphTest do
   test "the toggle offers the list and the graph, the list first", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/gaps")
 
-    assert has_element?(view, "#gaps-view[role=group]")
+    # a compact control among the header's actions, not the screen's lead
+    assert has_element?(view, "main > header #gaps-view[role=group]")
+    assert has_element?(view, "#gaps-view-list.h-8")
     assert has_element?(view, "#gaps-view-list[aria-pressed=true][phx-click=set_view]")
     assert has_element?(view, "#gaps-view-graph[aria-pressed=false][phx-click=set_view]")
     assert has_element?(view, "#to-learn")
@@ -56,6 +58,27 @@ defmodule UformWeb.GapsGraphTest do
     refute has_element?(view, "#to-learn")
     refute has_element?(view, "#left-out")
     assert has_element?(view, "#add-skill")
+
+    # four columns can't fit a phone, or the column below lg: a caption says so
+    assert has_element?(view, "#graph-scroll-hint", "Scroll sideways to see all 4 columns")
+  end
+
+  test "the graph names itself once and lists its skills for screen readers", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/gaps?view=graph")
+
+    assert has_element?(
+             view,
+             "[role=region][aria-label='Skill graph, scrolls sideways'] > svg#skill-graph"
+           )
+
+    assert has_element?(
+             view,
+             "svg#skill-graph[aria-labelledby=skill-graph-title][aria-describedby=skill-graph-desc]"
+           )
+
+    refute has_element?(view, "#skill-graph-title", "How your skills connect")
+    assert has_element?(view, "ul#skill-graph-list.sr-only li", "Ecto")
+    assert has_element?(view, "#skill-graph-list li", "builds on Elixir and SQL")
   end
 
   test "the list button patches back to the list", %{conn: conn} do
@@ -97,8 +120,18 @@ defmodule UformWeb.GapsGraphTest do
     view |> element("#confirm-remove-button") |> render_click()
     view |> element("#gaps-view-graph") |> render_click()
 
-    assert has_element?(view, "#skill-graph-node-sql[data-tone=excluded]", "left out")
+    assert has_element?(view, "#skill-graph-node-sql[data-tone=excluded]", "removed")
     assert has_element?(view, "#skill-graph-edge-sql-ecto")
+  end
+
+  test "a removed goal skill stays right of the skill it builds on", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/gaps")
+
+    view |> element("#remove-liveview") |> render_click()
+    view |> element("#gaps-view-graph") |> render_click()
+
+    assert has_element?(view, "#skill-graph-node-liveview[data-tone=excluded]")
+    assert has_element?(view, "#skill-graph-edge-phoenix-liveview")
   end
 
   test "a skill added in the graph view joins the graph, its full name in the title", %{
@@ -120,7 +153,7 @@ defmodule UformWeb.GapsGraphTest do
 
     node = "#skill-graph-node-u-distributed-systems-with-elixir"
     assert has_element?(view, "#{node}[data-tone=goal] title", "Distributed systems with Elixir")
-    assert has_element?(view, "#{node} text", "Distributed systems w…")
+    assert has_element?(view, "#{node} text", "Distributed systems…")
     assert has_element?(view, "#skill-graph-edge-elixir-u-distributed-systems-with-elixir")
     # no remove button to land on in the graph, so focus returns to the action
     assert_push_event(view, "focus", %{to: "#add-skill"})
