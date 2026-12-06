@@ -128,6 +128,26 @@ defmodule UformWeb.CoreComponents do
     end
   end
 
+  @doc """
+  A text link: amber, underlined in the strong line, the line turning amber
+  under the pointer (`.link` in `app.css`), with a 44 px target on phones.
+  It takes `navigate`, `patch` or `href` like `<.link>`; `class` is
+  appended (a size, a margin).
+
+      <.text_link navigate={~p"/path"} id="see-path" class="text-sm">See the whole path</.text_link>
+  """
+  attr :class, :any, default: nil
+  attr :rest, :global, include: ~w(href navigate patch method)
+  slot :inner_block, required: true
+
+  def text_link(assigns) do
+    ~H"""
+    <.link class={["link inline-flex items-center font-medium max-sm:min-h-11", @class]} {@rest}>
+      {render_slot(@inner_block)}
+    </.link>
+    """
+  end
+
   @doc false
   def button_classes(variant, size, extra) do
     [
@@ -236,7 +256,7 @@ defmodule UformWeb.CoreComponents do
     default: true,
     doc:
       "false leaves the messages to the caller, which renders them with the ids " <>
-        "the field points at (`<id>-error-<n>`), say under a whole row"
+        "the field points at (`error_id/2`), say under a whole row"
 
   attr :checked, :boolean, doc: "the checked flag for checkbox inputs"
   attr :prompt, :string, default: nil, doc: "the prompt for select inputs"
@@ -304,7 +324,9 @@ defmodule UformWeb.CoreComponents do
         />
         <span>{@label}</span>
       </label>
-      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} :if={@inline_errors} id={error_id}>
+        {msg}
+      </.error>
     </div>
     """
   end
@@ -332,7 +354,9 @@ defmodule UformWeb.CoreComponents do
           {Form.options_for_select(@options, @value)}
         </select>
       </label>
-      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} :if={@inline_errors} id={error_id}>
+        {msg}
+      </.error>
     </div>
     """
   end
@@ -356,7 +380,9 @@ defmodule UformWeb.CoreComponents do
           {@rest}
         >{Form.normalize_value("textarea", @value)}</textarea>
       </label>
-      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} :if={@inline_errors} id={error_id}>
+        {msg}
+      </.error>
     </div>
     """
   end
@@ -394,7 +420,7 @@ defmodule UformWeb.CoreComponents do
   # reader reads what to fix with the field. Without an `id` there is nothing
   # to point from, and the errors render without ids.
   defp assign_error_ids(%{errors: errors, id: id} = assigns) do
-    ids = for {_msg, i} <- Enum.with_index(errors), do: id && "#{id}-error-#{i}"
+    ids = for {_msg, i} <- Enum.with_index(errors), do: id && error_id(id, i)
 
     assign(assigns,
       indexed_errors: Enum.zip(errors, ids),
@@ -436,9 +462,17 @@ defmodule UformWeb.CoreComponents do
   end
 
   @doc """
+  The id of a field's `n`th error message (from 0), which the field points
+  at with `aria-describedby`: `"years-elixir-error-0"`. Inputs, the custom
+  controls and a caller that renders a field's errors itself all use it.
+  """
+  @spec error_id(String.t(), non_neg_integer()) :: String.t()
+  def error_id(id, n) when is_binary(id) and is_integer(n), do: "#{id}-error-#{n}"
+
+  @doc """
   Renders a field error message. Used by inputs and by custom controls in
   `UformWeb.UformComponents`. `id` lets a field point at it with
-  `aria-describedby`.
+  `aria-describedby` (see `error_id/2`).
   """
   attr :id, :string, default: nil
   slot :inner_block, required: true

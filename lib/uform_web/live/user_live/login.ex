@@ -19,12 +19,8 @@ defmodule UformWeb.UserLive.Login do
           <%= if @current_scope do %>
             You need to reauthenticate to change your email or password.
           <% else %>
-            No account yet? <.link
-              id="to-register"
-              navigate={~p"/users/register"}
-              class="link inline-flex items-center font-medium max-sm:min-h-11"
-              phx-no-format
-            >Sign up</.link>
+            No account yet?
+            <.text_link id="to-register" navigate={~p"/users/register"}>Sign up</.text_link>
           <% end %>
         </:subtitle>
       </.header>

@@ -28,7 +28,7 @@ defmodule UformWeb.ProfileLive do
   alias Uform.Profiles
   alias Uform.Profiles.Profile
   alias Uform.Skills.Catalog
-  alias UformWeb.{PlanText, PlanUpdates}
+  alias UformWeb.{CoreComponents, PlanText, PlanUpdates}
 
   @steps [skills: "Skills", goal: "Goal", availability: "Your week"]
   @kinds [role: "Roles", project: "Projects", stack: "Stacks"]
@@ -769,7 +769,10 @@ defmodule UformWeb.ProfileLive do
         />
       </div>
       <div :if={@years_errors != []} class="col-start-1 col-end-4 row-start-3 md:col-end-5">
-        <.error :for={{msg, i} <- Enum.with_index(@years_errors)} id={"years-#{@key}-error-#{i}"}>
+        <.error
+          :for={{msg, i} <- Enum.with_index(@years_errors)}
+          id={CoreComponents.error_id("years-#{@key}", i)}
+        >
           {msg}
         </.error>
       </div>
@@ -777,17 +780,12 @@ defmodule UformWeb.ProfileLive do
     """
   end
 
-  # The years field's errors once used, in words that say what to fix.
+  # The years field's errors once used, in the changeset's words, which say
+  # what to fix ("Years can't be negative.").
   defp years_errors(%Phoenix.HTML.FormField{} = field) do
     if Phoenix.Component.used_input?(field),
-      do: Enum.map(field.errors, &years_error/1),
+      do: Enum.map(field.errors, &translate_error/1),
       else: []
-  end
-
-  defp years_error({_msg, opts} = error) do
-    if opts[:kind] == :greater_than_or_equal_to,
-      do: "Years can't be negative.",
-      else: translate_error(error)
   end
 
   # The active goal's title when it didn't come from a template (typed or AI).

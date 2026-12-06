@@ -11,12 +11,8 @@ defmodule UformWeb.UserLive.Registration do
       <.header>
         Sign up
         <:subtitle>
-          Registered before? <.link
-            id="to-log-in"
-            navigate={~p"/users/log-in"}
-            class="link inline-flex items-center font-medium max-sm:min-h-11"
-            phx-no-format
-          >Log in</.link>
+          Registered before?
+          <.text_link id="to-log-in" navigate={~p"/users/log-in"}>Log in</.text_link>
         </:subtitle>
       </.header>
 

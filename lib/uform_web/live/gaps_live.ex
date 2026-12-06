@@ -960,18 +960,12 @@ defmodule UformWeb.GapsLive do
       <div class="mt-3 rounded-card border border-line bg-surface">
         <div class="px-4 pt-3.5 sm:px-5"><div class="skeleton h-3.5 w-24" /></div>
         <div class="divide-y divide-line">
-          <div :for={_ <- 1..4} class="flex gap-3 px-4 py-4 sm:gap-6 sm:px-5">
-            <div class="min-w-0 flex-1">
-              <div class="skeleton h-5 w-56 max-w-full" />
-              <div class="skeleton mt-3 h-3.5 w-40 max-w-full" />
-              <div class="skeleton mt-2 h-3.5 w-32" />
-            </div>
-            <div class="hidden w-28 sm:block">
-              <div class="skeleton ml-auto h-4 w-14" />
-              <div class="skeleton mt-3 h-2 w-full" />
-            </div>
-            <div class="skeleton size-6 shrink-0" />
-          </div>
+          <.skeleton_rows
+            marker={false}
+            lines={["h-5 w-56", "mt-3 h-3.5 w-40", "mt-2 h-3.5 w-32"]}
+            hours_from_sm
+            remove
+          />
         </div>
       </div>
     </div>

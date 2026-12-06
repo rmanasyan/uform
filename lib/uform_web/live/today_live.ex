@@ -514,7 +514,9 @@ defmodule UformWeb.TodayLive do
     <section id="standing" aria-labelledby="standing-title" class="mt-10">
       <div class="flex flex-wrap items-center justify-between gap-x-4">
         <h2 id="standing-title" class="text-lg text-ink">Your path</h2>
-        <.link navigate={~p"/path"} id="see-path" class={link_class()}>See the whole path</.link>
+        <.text_link navigate={~p"/path"} id="see-path" class="text-sm">
+          See the whole path
+        </.text_link>
       </div>
       <.budget_meter
         id="budget"
@@ -524,14 +526,14 @@ defmodule UformWeb.TodayLive do
         remaining_minutes={@progress.remaining_minutes}
         class="mt-3"
       />
-      <.link
+      <.text_link
         :if={@schedule && @schedule.fits_deadline == false}
         navigate={~p"/path#suggestions"}
         id="fix-budget"
-        class={["mt-2", link_class()]}
+        class="mt-2 text-sm"
       >
         Get back on schedule
-      </.link>
+      </.text_link>
       <div class="mt-6 divide-y divide-line border-y border-line text-sm">
         <div id="next-up" class="flex items-baseline gap-x-4 py-3">
           <p class="w-20 shrink-0 text-ink-muted">Next up</p>
@@ -561,9 +563,6 @@ defmodule UformWeb.TodayLive do
     </section>
     """
   end
-
-  # The shared text link, with a 44 px target on phones.
-  defp link_class, do: "link inline-flex items-center text-sm font-medium max-sm:min-h-11"
 
   # The loaded layout's shape while the socket connects: the session panel
   # with its missed-day zone, then "Your path".

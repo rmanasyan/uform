@@ -478,17 +478,7 @@ defmodule UformWeb.PathLive do
       </div>
       <div class="skeleton mt-10 h-5 w-24" />
       <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
-        <div :for={_ <- 1..4} class="flex gap-3 px-4 py-4 sm:gap-6 sm:px-5">
-          <div class="skeleton size-7 shrink-0" />
-          <div class="min-w-0 flex-1">
-            <div class="skeleton h-5 w-40 max-w-full" />
-            <div class="skeleton mt-2.5 h-3.5 w-28" />
-          </div>
-          <div class="w-16 sm:w-28">
-            <div class="skeleton ml-auto h-4 w-14" />
-            <div class="skeleton mt-3 h-2 w-full" />
-          </div>
-        </div>
+        <.skeleton_rows />
       </div>
     </div>
     """

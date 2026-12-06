@@ -264,7 +264,7 @@ defmodule UformWeb.UformComponents do
 
   # Each message with the id its control points at (aria-describedby).
   defp indexed_errors(id, errors),
-    do: for({msg, i} <- Enum.with_index(errors), do: {msg, "#{id}-error-#{i}"})
+    do: for({msg, i} <- Enum.with_index(errors), do: {msg, CoreComponents.error_id(id, i)})
 
   defp described_by([]), do: nil
   defp described_by(indexed), do: Enum.map_join(indexed, " ", &elem(&1, 1))
@@ -1663,6 +1663,40 @@ defmodule UformWeb.UformComponents do
         class="skeleton h-3.5"
         style={"width: #{if n == @lines and @lines > 1, do: 60, else: 100}%"}
       />
+    </div>
+    """
+  end
+
+  @doc """
+  The rows of a ledger while it loads, in the loaded rows' shape so nothing
+  jumps when they arrive: an optional step marker, the text lines (`lines`,
+  each a height and width, the first the name), and the right-hand column:
+  `aside` `:hours` (a reading over a small bar; under the text on phones
+  unless `hours_from_sm`), `:date` (one short line) or `nil`, then the
+  remove button's place when `remove`. Render it inside the surface that
+  frames the rows (`divide-y`): it returns the rows only.
+  """
+  attr :count, :integer, default: 4
+  attr :marker, :boolean, default: true, doc: "the step marker's square"
+  attr :lines, :list, default: ["h-5 w-40", "mt-2.5 h-3.5 w-28"]
+  attr :aside, :atom, default: :hours, values: [:hours, :date, nil]
+  attr :hours_from_sm, :boolean, default: false, doc: "hide the hours column on phones"
+  attr :remove, :boolean, default: false, doc: "leave the remove button's place"
+  attr :class, :any, default: "py-4"
+
+  def skeleton_rows(assigns) do
+    ~H"""
+    <div :for={_ <- 1..@count//1} class={["flex gap-3 px-4 sm:gap-6 sm:px-5", @class]}>
+      <div :if={@marker} class="skeleton size-7 shrink-0" />
+      <div class="min-w-0 flex-1">
+        <div :for={line <- @lines} class={["skeleton max-w-full", line]} />
+      </div>
+      <div :if={@aside == :hours} class={["w-16 sm:w-28", @hours_from_sm && "hidden sm:block"]}>
+        <div class="skeleton ml-auto h-4 w-14" />
+        <div class="skeleton mt-3 h-2 w-full" />
+      </div>
+      <div :if={@aside == :date} class="skeleton h-3.5 w-20" />
+      <div :if={@remove} class="skeleton size-6 shrink-0" />
     </div>
     """
   end

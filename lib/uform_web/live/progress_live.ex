@@ -147,13 +147,9 @@ defmodule UformWeb.ProgressLive do
       <.panel class="mt-3">
         <div :if={@steps == []} id="no-done-steps" class="px-4 py-4 sm:px-5">
           <p class="text-sm text-ink-muted">Nothing done yet.</p>
-          <.link
-            navigate={~p"/today"}
-            id="open-today"
-            class="link mt-1 inline-flex items-center text-sm font-medium max-sm:min-h-11"
-          >
+          <.text_link navigate={~p"/today"} id="open-today" class="mt-1 text-sm">
             Start your first step on Today
-          </.link>
+          </.text_link>
         </div>
         <ul :if={@steps != []} id="done-steps" class="divide-y divide-line">
           <li
@@ -258,14 +254,12 @@ defmodule UformWeb.ProgressLive do
       </div>
       <div class="skeleton mt-10 h-5 w-32" />
       <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
-        <div :for={_ <- 1..3} class="flex items-start gap-3 px-4 py-3 sm:gap-6 sm:px-5">
-          <div class="skeleton size-7 shrink-0" />
-          <div class="min-w-0 flex-1">
-            <div class="skeleton h-4 w-36 max-w-full" />
-            <div class="skeleton mt-2 h-3.5 w-44 max-w-full" />
-          </div>
-          <div class="skeleton h-3.5 w-20" />
-        </div>
+        <.skeleton_rows
+          count={3}
+          lines={["h-4 w-36", "mt-2 h-3.5 w-44"]}
+          aside={:date}
+          class="items-start py-3"
+        />
       </div>
       <div class="skeleton mt-10 h-5 w-24" />
       <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />

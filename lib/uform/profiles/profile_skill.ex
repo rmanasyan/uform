@@ -28,7 +28,7 @@ defmodule Uform.Profiles.ProfileSkill do
     |> cast(attrs, [:skill_key, :level, :years])
     |> validate_required([:skill_key, :level])
     |> validate_number(:level, greater_than_or_equal_to: 0, less_than_or_equal_to: 4)
-    |> validate_number(:years, greater_than_or_equal_to: 0)
+    |> validate_number(:years, greater_than_or_equal_to: 0, message: "Years can't be negative.")
     |> SkillKey.validate(:skill_key, graph)
     |> unique_constraint(:skill_key, name: :profile_skills_profile_id_skill_key_index)
   end
