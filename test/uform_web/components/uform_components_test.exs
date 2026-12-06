@@ -267,6 +267,12 @@ defmodule UformWeb.UformComponentsTest do
       assert text =~ "run 3 h"
     end
 
+    test "a number stays with its unit in text with an unmatched backtick" do
+      doc = coach_html("Spend 20 minutes with `mix, then 2 h more")
+
+      assert LazyHTML.text(doc) =~ "20\u00A0minutes with `mix, then 2\u00A0h more"
+    end
+
     test "an unmatched backtick stays as written, with no code" do
       doc = coach_html("Run `mix new calc and stop")
 

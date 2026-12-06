@@ -110,7 +110,7 @@ defmodule UformWeb.TodayCoachTest do
 
     assert has_element?(view, "#coach-notes-badge[data-status=fallback]", "Standard notes")
     assert has_element?(view, "#coach-notes-badge", "AI is overloaded")
-    assert has_element?(view, "#coach-notes", "20 minutes")
+    assert has_element?(view, "#coach-notes", "20\u00A0minutes")
 
     view |> element("#mark-done") |> render_click()
     assert has_element?(view, "#notice", "Marked #{next.name} done")
@@ -276,7 +276,7 @@ defmodule UformWeb.TodayCoachTest do
       render_async(view)
 
       assert has_element?(view, "#coach-notes [data-status=fallback]")
-      assert has_element?(view, "#coach-notes", "20 minutes")
+      assert has_element?(view, "#coach-notes", "20\u00A0minutes")
     end)
   end
 

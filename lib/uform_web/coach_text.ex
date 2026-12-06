@@ -62,11 +62,11 @@ defmodule UformWeb.CoachText do
 
   def adjust(_none_or_keep, _minutes, _skip_label), do: nil
 
-  @unit ~r/(\d) (h|min|days?|weeks?)\b/u
+  @unit ~r/(\d) (h|min|minutes?|hours?|hrs?|days?|weeks?)\b/u
 
   @doc """
   `text` with a no-break space (U+00A0) between a number and its unit (`7.2 h`,
-  `40 min`, `11 days`, `2 weeks`), so a phone's line never breaks between
+  `40 min`, `20 minutes`, `2 hours`, `11 days`, `2 weeks`), so a phone's line never breaks between
   them. The model copies the app's figures with plain spaces; `UformWeb.Format`
   keeps its own plain space.
   """

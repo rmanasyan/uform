@@ -59,6 +59,8 @@ defmodule UformWeb.TodayLive do
   alias Uform.Profiles
   alias UformWeb.{CoachText, PlanText, PlanUpdates}
 
+  @max_answer 1000
+
   @impl true
   def mount(_params, _session, socket) do
     socket =
@@ -69,8 +71,7 @@ defmodule UformWeb.TodayLive do
         notice: nil,
         missed_yesterday?: false,
         notes: %{},
-        readiness: nil,
-        readiness_form: answers_form(%{})
+        readiness: nil
       )
 
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
@@ -148,18 +149,30 @@ defmodule UformWeb.TodayLive do
 
   def handle_event("refresh_notes", _params, socket), do: {:noreply, socket}
 
-  # Opens the readiness check for the current step. A check already open on
-  # that step stays as it is, so a second press makes no second call.
+  # Opens the readiness check for the current step. A check kept for that
+  # step (closed with its sheet) reopens as it was, so pressing again makes
+  # no second call.
   def handle_event(
         "check_me",
         _params,
         %{assigns: %{status: :ready, progress: %Progress{next_step: %PathStep{id: id}}}} = socket
       ) do
     case socket.assigns.readiness do
-      %{step_id: ^id} -> {:noreply, socket}
-      _none_or_other -> {:noreply, start_questions(socket, id)}
+      %{step_id: ^id} = readiness ->
+        {:noreply, socket |> assign(readiness: %{readiness | open?: true}) |> focus_readiness()}
+
+      _none_or_other ->
+        {:noreply, start_questions(socket, id)}
     end
   end
+
+  # The learner's drafts are kept, so closing the sheet loses nothing.
+  def handle_event(
+        "answers_changed",
+        params,
+        %{assigns: %{readiness: %{phase: :answering} = readiness}} = socket
+      ),
+      do: {:noreply, assign(socket, readiness: %{readiness | drafts: typed_answers(params)})}
 
   def handle_event(
         "submit_answers",
@@ -167,10 +180,11 @@ defmodule UformWeb.TodayLive do
         %{assigns: %{readiness: %{phase: :answering} = readiness}} = socket
       ) do
     typed = typed_answers(params)
+    readiness = %{readiness | drafts: typed}
 
     case Coach.check_answers(typed) do
       {:ok, answers} -> {:noreply, start_grade(socket, readiness, answers)}
-      {:error, :bad_answers} -> {:noreply, bad_answers(socket, typed)}
+      {:error, :bad_answers} -> {:noreply, bad_answers(socket, readiness)}
     end
   end
 
@@ -188,11 +202,20 @@ defmodule UformWeb.TodayLive do
     end
   end
 
-  def handle_event("close_readiness", _params, socket),
+  # Escape, the X or a click outside hide the sheet and keep the check.
+  def handle_event(
+        "close_readiness",
+        _params,
+        %{assigns: %{readiness: %{} = readiness}} = socket
+      ),
+      do: {:noreply, assign(socket, readiness: %{readiness | open?: false})}
+
+  # Keep studying ends the check.
+  def handle_event("finish_readiness", _params, socket),
     do: {:noreply, assign(socket, readiness: nil)}
 
   def handle_event(event, _params, socket)
-      when event in ~w(check_me submit_answers readiness_done),
+      when event in ~w(check_me answers_changed submit_answers readiness_done close_readiness),
       do: {:noreply, socket}
 
   # Malformed params (no step id), or a step action with nothing loaded,
@@ -224,12 +247,15 @@ defmodule UformWeb.TodayLive do
     do: {:noreply, readiness_gone(socket, id)}
 
   def handle_async({:readiness, :questions}, {:exit, _reason}, socket) do
-    with %{step_id: id} <- socket.assigns.readiness,
-         {:ok, %Result{} = result} <-
-           Coach.readiness_questions_fallback(socket.assigns.current_scope, id, :unavailable) do
-      {:noreply, questions_arrived(socket, id, result)}
-    else
-      _none_or_gone -> {:noreply, assign(socket, readiness: nil)}
+    case socket.assigns.readiness do
+      %{step_id: id} ->
+        case Coach.readiness_questions_fallback(socket.assigns.current_scope, id, :unavailable) do
+          {:ok, %Result{} = result} -> {:noreply, questions_arrived(socket, id, result)}
+          {:error, :not_found} -> {:noreply, readiness_gone(socket, id)}
+        end
+
+      nil ->
+        {:noreply, socket}
     end
   end
 
@@ -256,7 +282,8 @@ defmodule UformWeb.TodayLive do
     scope = socket.assigns.current_scope
 
     socket
-    |> assign(readiness: new_readiness(id), readiness_form: answers_form(%{}))
+    |> assign(readiness: new_readiness(id))
+    |> focus_readiness()
     |> start_async({:readiness, :questions}, fn -> {id, Coach.readiness_questions(scope, id)} end,
       supervisor: Uform.TaskSupervisor
     )
@@ -265,15 +292,19 @@ defmodule UformWeb.TodayLive do
   defp new_readiness(id) do
     %{
       step_id: id,
+      open?: true,
       phase: :asking,
       result: nil,
       questions: nil,
+      self_check: nil,
+      drafts: ["", "", ""],
       answers: nil,
       grade: nil,
       error: nil
     }
   end
 
+  # The form stays on screen (read-only) while the answers are graded.
   defp start_grade(
          socket,
          %{step_id: id, questions: %Readiness{} = questions} = readiness,
@@ -283,6 +314,7 @@ defmodule UformWeb.TodayLive do
 
     socket
     |> assign(readiness: %{readiness | phase: :grading, answers: answers, error: nil})
+    |> focus_readiness()
     |> start_async(
       {:readiness, :grade},
       fn -> {id, Coach.grade_readiness(scope, id, questions, answers)} end,
@@ -290,34 +322,50 @@ defmodule UformWeb.TodayLive do
     )
   end
 
-  defp bad_answers(socket, typed) do
-    assign(socket,
-      readiness: %{
-        socket.assigns.readiness
-        | error: "Answer at least one question, and keep each answer under 1,000 characters."
-      },
-      readiness_form: answers_form(typed)
-    )
+  # One message per cause, on the field that needs the fix.
+  defp bad_answers(socket, %{drafts: drafts} = readiness) do
+    error =
+      case Enum.find_index(drafts, &(String.length(String.trim(&1)) > @max_answer)) do
+        nil ->
+          %{field: 1, message: "Answer at least one question."}
+
+        index ->
+          count = drafts |> Enum.at(index) |> String.trim() |> String.length()
+
+          %{
+            field: index + 1,
+            message:
+              "Answer #{index + 1} is #{thousands(count)} characters; keep it to " <>
+                "#{thousands(@max_answer)} or fewer."
+          }
+      end
+
+    socket
+    |> assign(readiness: %{readiness | error: error})
+    |> push_event("focus", %{to: "#answer-#{error.field}"})
+  end
+
+  defp thousands(n) do
+    n
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
   end
 
   defp questions_arrived(socket, id, %Result{} = result) do
     case socket.assigns.readiness do
       %{step_id: ^id, phase: :asking} = readiness ->
-        case result do
-          %Result{status: :ai, value: %Readiness{} = questions} ->
-            socket
-            |> assign(
-              readiness: %{readiness | phase: :answering, result: result, questions: questions}
-            )
-            |> push_event("focus", %{to: "#answer-1"})
+        readiness =
+          case result do
+            %Result{status: :ai, value: %Readiness{} = questions} ->
+              %{readiness | phase: :answering, result: result, questions: questions}
 
-          %Result{status: :fallback, value: lines} ->
-            socket
-            |> assign(
-              readiness: %{readiness | phase: :self_check, result: result, questions: lines}
-            )
-            |> push_event("focus", %{to: "#self-check-1"})
-        end
+            %Result{status: :fallback, value: lines} ->
+              %{readiness | phase: :self_check, result: result, self_check: lines}
+          end
+
+        socket |> assign(readiness: readiness) |> focus_readiness()
 
       _closed_or_moved_on ->
         socket
@@ -327,11 +375,9 @@ defmodule UformWeb.TodayLive do
   defp grade_arrived(socket, id, %Result{} = result) do
     case socket.assigns.readiness do
       %{step_id: ^id, phase: :grading} = readiness ->
-        focus = if pass?(result), do: "#readiness-mark-done", else: "#readiness-keep-studying"
-
         socket
         |> assign(readiness: %{readiness | phase: :graded, grade: result})
-        |> push_event("focus", %{to: focus})
+        |> focus_readiness()
 
       _closed_or_moved_on ->
         socket
@@ -343,7 +389,28 @@ defmodule UformWeb.TodayLive do
 
   defp readiness_gone(socket, _other), do: socket
 
-  # A check on a step that isn't current any more (replanned, done elsewhere).
+  # Moves focus into the sheet, onto what the phase leaves to do: the loading
+  # region (so Tab never reaches the page behind the modal), the first
+  # answer, or the lead action of a result.
+  defp focus_readiness(%{assigns: %{readiness: %{open?: true} = readiness}} = socket),
+    do: push_event(socket, "focus", %{to: readiness_focus(readiness)})
+
+  defp focus_readiness(socket), do: socket
+
+  defp readiness_focus(%{phase: :asking}), do: "#readiness-loading"
+  defp readiness_focus(%{phase: :answering}), do: "#answer-1"
+  defp readiness_focus(%{phase: :grading}), do: "#submit-answers"
+  defp readiness_focus(%{phase: :self_check}), do: "#readiness-mark-done"
+
+  defp readiness_focus(%{phase: :graded, grade: result}),
+    do:
+      if(pass?(result) or result.status == :fallback,
+        do: "#readiness-mark-done",
+        else: "#readiness-keep-studying"
+      )
+
+  # A check on a step that isn't current any more (replanned, done elsewhere),
+  # or with no path left.
   defp drop_stale_readiness(
          %{assigns: %{readiness: %{step_id: id}, progress: %Progress{next_step: next}}} = socket
        ) do
@@ -361,12 +428,6 @@ defmodule UformWeb.TodayLive do
 
   defp typed_answers(_params), do: ["", "", ""]
 
-  defp answers_form(typed) when is_list(typed),
-    do:
-      typed |> Enum.with_index(1) |> Map.new(fn {text, n} -> {"#{n}", text} end) |> answers_form()
-
-  defp answers_form(%{} = typed), do: to_form(typed, as: :answers)
-
   ## Loading
 
   defp load(socket) do
@@ -379,7 +440,7 @@ defmodule UformWeb.TodayLive do
         socket |> assign_progress(progress) |> drop_stale_readiness() |> ensure_notes()
 
       {:error, missing} ->
-        assign(socket, status: missing, progress: nil)
+        assign(socket, status: missing, progress: nil, readiness: nil)
     end
   end
 
@@ -684,9 +745,8 @@ defmodule UformWeb.TodayLive do
             next_up={@next_up}
           />
           <.readiness_sheet
-            :if={@readiness}
+            :if={@readiness && @readiness.open?}
             readiness={@readiness}
-            form={@readiness_form}
             step={@progress.next_step}
           />
       <% end %>
@@ -732,33 +792,35 @@ defmodule UformWeb.TodayLive do
         frame={false}
         class="border-t border-line px-4 py-5 sm:px-6"
       >
-        <%!-- on phones the two study actions share the first row and Skip
-             takes the full row under them --%>
+        <%!-- on phones the actions sit in two columns (Mark done and Log, then
+             Check me and Skip); from sm up they share one row --%>
         <:actions>
-          <.button
-            id="mark-done"
-            variant="primary"
-            phx-click="done"
-            phx-value-id={@step.id}
-            class="max-sm:flex-1"
-          >
-            Mark done
-          </.button>
-          <.button id="log-session" phx-click="log" phx-value-id={@step.id} class="max-sm:flex-1">
-            Log {Format.duration(@session_minutes)}
-          </.button>
-          <.button id="check-me" phx-click="check_me" class="max-sm:flex-1">
-            Check me
-          </.button>
-          <.button
-            id="skip-step"
-            variant="ghost"
-            phx-click="skip"
-            phx-value-id={@step.id}
-            class="max-sm:w-full"
-          >
-            Skip, I know it
-          </.button>
+          <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+            <.button
+              id="mark-done"
+              variant="primary"
+              phx-click="done"
+              phx-value-id={@step.id}
+              class="max-sm:w-full"
+            >
+              Mark done
+            </.button>
+            <.button id="log-session" phx-click="log" phx-value-id={@step.id} class="max-sm:w-full">
+              Log {Format.duration(@session_minutes)}
+            </.button>
+            <.button id="check-me" phx-click="check_me" class="max-sm:w-full">
+              Check me
+            </.button>
+            <.button
+              id="skip-step"
+              variant="ghost"
+              phx-click="skip"
+              phx-value-id={@step.id}
+              class="max-sm:w-full"
+            >
+              Skip, I know it
+            </.button>
+          </div>
         </:actions>
       </.path_step>
       <.notice_toast :if={@notice && @notice.at == :step} notice={@notice} inset class="sm:px-6" />
@@ -802,26 +864,26 @@ defmodule UformWeb.TodayLive do
     """
   end
 
-  # The readiness check's sheet: questions loading, the three questions with
-  # a textarea each, the grade, or (when a call failed) the self-check and
-  # the answers beside what to look for. Every outcome ends in Mark done,
-  # which acts on the step the check was opened on.
+  # The readiness check's sheet: the questions loading (drawn in the shape of
+  # the answer), the three questions with a textarea each, the grade, or
+  # (when a call failed) the self-check and the answers beside what to look
+  # for. Every outcome ends in Mark done, which acts on the step the check
+  # was opened on. One short status line announces each phase; the body
+  # itself is not a live region.
   attr :readiness, :map, required: true
-  attr :form, :any, required: true
   attr :step, PathStep, required: true
 
   defp readiness_sheet(assigns) do
     ~H"""
     <.sheet id="readiness-sheet" show on_cancel={JS.push("close_readiness")}>
       <:title>Check what you know</:title>
-      <div id="readiness-body" aria-live="polite">
+      <p id="readiness-status" role="status" class="sr-only">{readiness_status(@readiness.phase)}</p>
+      <div id="readiness-body">
         <%= case @readiness.phase do %>
           <% :asking -> %>
-            <.readiness_loading label="Writing questions" step={@step} />
-          <% :grading -> %>
-            <.readiness_loading label="Checking your answers" step={@step} />
-          <% :answering -> %>
-            <.readiness_form readiness={@readiness} form={@form} step={@step} />
+            <.readiness_loading step={@step} />
+          <% phase when phase in [:answering, :grading] -> %>
+            <.readiness_form readiness={@readiness} step={@step} />
           <% :self_check -> %>
             <.readiness_self_check readiness={@readiness} step={@step} />
           <% :graded -> %>
@@ -832,36 +894,76 @@ defmodule UformWeb.TodayLive do
     """
   end
 
-  attr :label, :string, required: true
+  defp readiness_status(:asking), do: "Writing questions"
+  defp readiness_status(:answering), do: "Questions ready"
+  defp readiness_status(:grading), do: "Checking your answers"
+  defp readiness_status(:self_check), do: "Self-check ready"
+  defp readiness_status(:graded), do: "Answers checked"
+
+  attr :id, :string, default: "readiness-badge"
+  attr :status, :atom, required: true
+  attr :label, :string, default: nil
   attr :step, PathStep, required: true
 
+  # The lede: where the questions will land, so the sheet doesn't jump.
+  defp readiness_lede(assigns) do
+    ~H"""
+    <div class="mb-4 space-y-2">
+      <.ai_badge id={@id} status={@status} label={@label} />
+      <p class="text-sm text-ink-muted text-pretty">
+        Three questions about {@step.name}. Answer in your own words, up to 1,000 characters each.
+      </p>
+    </div>
+    """
+  end
+
+  attr :step, PathStep, required: true
+
+  # The answer's shape: three prompts over three answer wells. It takes
+  # focus, so Tab never reaches the page behind the sheet.
   defp readiness_loading(assigns) do
     ~H"""
-    <div id="readiness-loading" aria-busy="true" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink">
-      <.ai_badge id="readiness-badge" status={:loading} label={@label} />
-      <div class="mt-3 space-y-2" aria-hidden="true">
-        <div class="skeleton skeleton-on-tint h-4 w-full" />
-        <div class="skeleton skeleton-on-tint h-4 w-4/5" />
-        <div class="skeleton skeleton-on-tint h-4 w-3/5" />
+    <div id="readiness-loading" tabindex="-1" aria-busy="true" class="outline-none">
+      <.readiness_lede status={:loading} label="Writing questions" step={@step} />
+      <div :for={n <- 1..3} class="mb-4" aria-hidden="true">
+        <div class="skeleton mb-2 h-4 w-full" />
+        <div class="skeleton mb-2 h-4 w-3/5" />
+        <div class="skeleton h-28 w-full" />
+      </div>
+      <div class="mt-4 flex sm:justify-end" aria-hidden="true">
+        <div class="skeleton h-10 w-full sm:w-40 max-sm:h-11" />
       </div>
     </div>
-    <p class="mt-3 text-sm text-ink-muted">About {@step.name}.</p>
     """
   end
 
   attr :readiness, :map, required: true
-  attr :form, :any, required: true
   attr :step, PathStep, required: true
 
   defp readiness_form(assigns) do
+    assigns =
+      assign(assigns,
+        busy?: assigns.readiness.phase == :grading,
+        form:
+          to_form(
+            Map.new(Enum.with_index(assigns.readiness.drafts, 1), fn {t, n} -> {"#{n}", t} end),
+            as: :answers
+          )
+      )
+
     ~H"""
-    <div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-      <.ai_badge id="readiness-badge" status={:ai} />
-      <p class="text-sm text-ink-muted">
-        Three questions about {@step.name}. Answer in your own words.
-      </p>
-    </div>
-    <.form for={@form} id="readiness-form" phx-submit="submit_answers">
+    <.readiness_lede
+      status={if @busy?, do: :loading, else: :ai}
+      label={if @busy?, do: "Checking your answers"}
+      step={@step}
+    />
+    <.form
+      for={@form}
+      id="readiness-form"
+      phx-change="answers_changed"
+      phx-submit="submit_answers"
+      aria-busy={to_string(@busy?)}
+    >
       <div
         :for={{question, n} <- Enum.with_index(@readiness.questions.questions, 1)}
         id={"question-#{n}"}
@@ -871,19 +973,38 @@ defmodule UformWeb.TodayLive do
           {n}. <.coach_text text={question.prompt} />
         </p>
         <.input
-          field={@form["#{n}"]}
           id={"answer-#{n}"}
+          name={"answers[#{n}]"}
+          value={Enum.at(@readiness.drafts, n - 1)}
           type="textarea"
+          errors={answer_errors(@readiness.error, n)}
+          readonly={@busy?}
+          phx-debounce="300"
           aria-labelledby={"question-#{n}-prompt"}
         />
       </div>
-      <.error :if={@readiness.error} id="readiness-error">{@readiness.error}</.error>
       <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
-        <.button id="submit-answers" type="submit" variant="primary">Check my answers</.button>
+        <.button
+          id="submit-answers"
+          type="submit"
+          variant="primary"
+          aria-busy={to_string(@busy?)}
+          data-busy-server
+          class={@busy? && "cursor-progress"}
+        >
+          <.icon
+            :if={@busy?}
+            name="hero-arrow-path-mini"
+            class="size-4 shrink-0 motion-safe:animate-spin"
+          /> Check my answers
+        </.button>
       </div>
     </.form>
     """
   end
+
+  defp answer_errors(%{field: n, message: message}, n), do: [message]
+  defp answer_errors(_error, _n), do: []
 
   attr :readiness, :map, required: true
   attr :step, PathStep, required: true
@@ -898,20 +1019,12 @@ defmodule UformWeb.TodayLive do
         reason={CoachText.reason(@readiness.result.reason)}
       />
       <p class="text-sm text-ink-muted text-pretty">
-        The coach couldn't write questions. Check yourself on {@step.name}, then decide.
+        The coach couldn't write questions. Can you do each of these on {@step.name} without help?
       </p>
     </div>
-    <ul id="readiness-self-check" class="mb-2">
-      <li :for={{line, n} <- Enum.with_index(@readiness.questions, 1)}>
-        <.input
-          type="checkbox"
-          id={"self-check-#{n}"}
-          name={"self-check-#{n}"}
-          value={false}
-          label={line}
-        />
-      </li>
-    </ul>
+    <ol id="readiness-self-check" class="list-decimal space-y-2 pl-5 text-ink text-pretty">
+      <li :for={line <- @readiness.self_check}>{line}</li>
+    </ol>
     <.readiness_actions primary={:mark_done} />
     """
   end
@@ -954,11 +1067,11 @@ defmodule UformWeb.TodayLive do
           <p class="mt-3 text-sm text-ink-muted text-pretty">
             The coach couldn't grade your answers. Compare each with what a good answer covers, then decide.
           </p>
-          <ol id="readiness-compare" class="mt-3 space-y-4">
+          <ol id="readiness-compare" class="mt-3 divide-y divide-line border-y border-line">
             <li
               :for={{question, n} <- Enum.with_index(@readiness.questions.questions, 1)}
               id={"compare-#{n}"}
-              class="rounded-card border border-line p-3"
+              class="py-3"
             >
               <p class="font-medium text-ink text-pretty"><.coach_text text={question.prompt} /></p>
               <div class="mt-2 grid gap-3 text-sm sm:grid-cols-2">
@@ -997,7 +1110,7 @@ defmodule UformWeb.TodayLive do
         :if={not @pass}
         id="readiness-keep-studying"
         variant={if @primary == :keep_studying, do: "primary", else: "secondary"}
-        phx-click="close_readiness"
+        phx-click="finish_readiness"
       >
         Keep studying
       </.button>

@@ -107,7 +107,7 @@ defmodule UformWeb.TodayReadinessTest do
     assert has_element?(view, "#readiness-self-check li", "in your own words")
     assert has_element?(view, "#readiness-self-check li", "official docs")
     assert has_element?(view, "#readiness-self-check li", "differs from")
-    assert has_element?(view, "#readiness-self-check input[type=checkbox]")
+    refute has_element?(view, "#readiness-self-check input")
     refute has_element?(view, "#readiness-form")
 
     view |> element("#readiness-mark-done") |> render_click()
@@ -139,27 +139,46 @@ defmodule UformWeb.TodayReadinessTest do
     assert {:ok, %{status: :pending}} = Paths.get_step(scope, other.id)
   end
 
-  test "bad answers show an inline error and ask nothing", %{conn: conn} do
+  test "bad answers show one message per cause on the field, and ask nothing", %{conn: conn} do
     script_llm(self())
     view = open_check(conn)
 
-    html =
-      view
-      |> form("#readiness-form", %{"answers" => %{"1" => " ", "2" => "", "3" => "  "}})
-      |> render_submit()
-
-    assert html =~ "Answer at least one question"
-    assert has_element?(view, "#readiness-form")
-    assert calls(:readiness_grade) == 0
-
-    too_long = String.duplicate("x", 1001)
-
     view
-    |> form("#readiness-form", %{"answers" => %{"1" => too_long, "2" => "b", "3" => "c"}})
+    |> form("#readiness-form", %{"answers" => %{"1" => " ", "2" => "", "3" => "  "}})
     |> render_submit()
 
-    assert has_element?(view, "#readiness-error")
+    assert has_element?(view, "#answer-1-error-0", "Answer at least one question.")
+    assert has_element?(view, "#answer-1[aria-invalid=true][aria-describedby=answer-1-error-0]")
+    assert_push_event(view, "focus", %{to: "#answer-1"})
     assert calls(:readiness_grade) == 0
+
+    too_long = String.duplicate("x", 1081)
+
+    view
+    |> form("#readiness-form", %{"answers" => %{"1" => "a", "2" => too_long, "3" => "c"}})
+    |> render_submit()
+
+    assert has_element?(
+             view,
+             "#answer-2-error-0",
+             "Answer 2 is 1,081 characters; keep it to 1,000 or fewer."
+           )
+
+    assert has_element?(view, "#answer-2[aria-invalid=true]")
+    refute has_element?(view, "#answer-1[aria-invalid]")
+    assert has_element?(view, "#readiness-sheet", "up to 1,000 characters")
+    assert calls(:readiness_grade) == 0
+
+    # exactly 1000 is allowed
+    exact = String.duplicate("x", 1000)
+
+    view
+    |> form("#readiness-form", %{"answers" => %{"1" => exact, "2" => "b", "3" => "c"}})
+    |> render_submit()
+
+    render_async(view)
+    assert has_element?(view, "#readiness-result")
+    assert calls(:readiness_grade) == 1
   end
 
   test "while questions load the sheet shows a skeleton, and a second press asks nothing", %{
@@ -180,17 +199,21 @@ defmodule UformWeb.TodayReadinessTest do
     assert has_element?(view, "#readiness-sheet [data-status=loading]")
     assert has_element?(view, "#readiness-sheet .skeleton")
 
-    # a second press, and the sheet's own state, start nothing
+    # the loading region takes focus, so Tab can't reach the page behind
+    assert has_element?(view, "#readiness-loading[tabindex='-1']")
+    assert_push_event(view, "focus", %{to: "#readiness-loading"})
+
+    # a second press starts nothing
     render_click(view, "check_me", %{})
-    refute_receive {:llm_call, :readiness_questions, _}, 50
 
     send(pid, :go)
     render_async(view)
+    refute_received {:llm_call, :readiness_questions, _}
     refute has_element?(view, "#readiness-sheet .skeleton")
     assert has_element?(view, "#readiness-form")
   end
 
-  test "an answer that lands after the sheet closed shows nothing", %{conn: conn} do
+  test "an answer that lands while the sheet is closed waits for the reopen", %{conn: conn} do
     script_llm(self(), %{
       readiness_questions: fn _ ->
         receive do
@@ -206,8 +229,76 @@ defmodule UformWeb.TodayReadinessTest do
     render_click(view, "close_readiness", %{})
     send(pid, :go)
     render_async(view)
+    refute has_element?(view, "#readiness-sheet")
+
+    view |> element("#check-me") |> render_click()
+    assert has_element?(view, "#readiness-form")
+    refute_received {:llm_call, :readiness_questions, _}
+  end
+
+  test "closing keeps the questions and the typed answers, and reopening asks nothing", %{
+    conn: conn
+  } do
+    script_llm(self())
+    view = open_check(conn)
+    assert calls(:readiness_questions) == 1
+
+    view |> form("#readiness-form", @answers) |> render_change()
+    render_click(view, "close_readiness", %{})
+    refute has_element?(view, "#readiness-sheet")
+
+    view |> element("#check-me") |> render_click()
+    assert has_element?(view, "#readiness-form", "Where does a LiveView keep its state")
+    assert has_element?(view, "#answer-1", "On the server.")
+    assert has_element?(view, "#answer-3", "Long lists.")
+    assert calls(:readiness_questions) == 0
+
+    # finishing the check (Keep studying) ends it: the next press asks again
+    submit_answers(view)
+    render_click(view, "finish_readiness", %{})
+    view |> element("#check-me") |> render_click()
+    render_async(view)
+    assert calls(:readiness_questions) == 1
+  end
+
+  test "grading keeps the answers on screen, read-only, with a busy button, and one press asks once",
+       %{conn: conn} do
+    script_llm(self(), %{
+      readiness_grade: fn _ ->
+        receive do
+          :go -> {:ok, response(:readiness_grade)}
+        end
+      end
+    })
+
+    view = open_check(conn)
+    view |> form("#readiness-form", @answers) |> render_submit()
+    assert_receive {:llm_call, :readiness_grade, pid}
+
+    assert has_element?(view, "#answer-1[readonly]", "On the server.")
+    assert has_element?(view, "#submit-answers[aria-busy=true][data-busy-server]")
+
+    # submitting again while it grades makes no second call
+    render_submit(view, "submit_answers", @answers)
+    send(pid, :go)
+    render_async(view)
+
+    assert has_element?(view, "#readiness-result")
+    assert_push_event(view, "focus", %{to: "#readiness-mark-done"})
+    refute_received {:llm_call, :readiness_grade, _}
+  end
+
+  test "completing the step elsewhere closes the check", %{conn: conn, scope: scope, next: next} do
+    script_llm(self())
+    view = open_check(conn)
+    assert has_element?(view, "#readiness-sheet")
+
+    {:ok, _} = Paths.complete_step(scope, next.id)
+    # the broadcast reloads Today
+    _ = render(view)
 
     refute has_element?(view, "#readiness-sheet")
+    refute has_element?(view, "#readiness-mark-done")
   end
 
   test "events without a check open do nothing", %{conn: conn} do
@@ -216,6 +307,7 @@ defmodule UformWeb.TodayReadinessTest do
 
     render_click(view, "readiness_done", %{})
     render_click(view, "close_readiness", %{})
+    render_click(view, "finish_readiness", %{})
     render_submit(view, "submit_answers", @answers)
 
     refute has_element?(view, "#notice")

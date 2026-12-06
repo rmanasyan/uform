@@ -101,8 +101,13 @@ defmodule UformWeb.CoachTextTest do
     end
 
     test "leaves other words and a number's other neighbours alone" do
-      text = "Read 3 chapters in 2 hours, then the hash 5 of 5 hits, a 2 hx."
+      text = "Read 3 chapters, then the hash 5 of 5 hits, a 2 hx, 4 hourly."
       assert CoachText.glue_units(text) == text
+    end
+
+    test "joins the spelled-out units too" do
+      assert CoachText.glue_units("Spend 20 minutes, then 2 hours or 3 hrs.") ==
+               "Spend 20#{@nbsp}minutes, then 2#{@nbsp}hours or 3#{@nbsp}hrs."
     end
 
     test "keeps the plain space in the app's own figures" do
