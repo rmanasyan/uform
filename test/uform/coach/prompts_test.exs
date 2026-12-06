@@ -98,6 +98,22 @@ defmodule Uform.Coach.PromptsTest do
       assert prompt =~ "week or deadline changed"
     end
 
+    test "a skill whose target level changed is one line, not an add and a removal" do
+      diff = %{
+        "added" => [%{"key" => "docker", "to" => 2}, %{"key" => "ecto", "to" => 3}],
+        "removed" => [%{"key" => "ecto", "to" => 2}],
+        "moved" => [],
+        "delta_minutes" => 120,
+        "delta_finish_days" => 2
+      }
+
+      names = Map.put(@names, "ecto", "Ecto")
+      %{prompt: prompt} = Prompts.explain_replan(diff, names, @context)
+      assert prompt =~ "Added skills: Docker\n"
+      assert prompt =~ "Changed target level: Ecto from 2 (working) to 3 (proficient)"
+      refute prompt =~ "Removed skills"
+    end
+
     test "the system prompt asks what it means, not a recap, and not what didn't change" do
       %{system: system} = Prompts.explain_replan(%{}, @names, @context)
       assert system =~ "Don't recap"

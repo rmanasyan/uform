@@ -6,7 +6,7 @@ defmodule UformWeb.PlanText do
   durations, dates and levels are formatted by `UformWeb.Format`.
   """
 
-  alias Uform.Paths.{PathStep, Progress}
+  alias Uform.Paths.{LearningPath, PathStep, Progress}
   alias Uform.Planning.{Estimator, Schedule, Step}
   alias Uform.Skills.Graph
   alias UformWeb.Format
@@ -252,8 +252,10 @@ defmodule UformWeb.PlanText do
   @doc """
   What a replan changed, in one or two sentences built from its stored `diff`,
   for when the coach can't explain it. `names` maps skill keys to names. A
-  version that changed only the week says so; the second sentence gives the
-  change in study time and finish date.
+  skill whose target level changed is raised or lowered, not added and
+  dropped (`Uform.Paths.LearningPath.level_changes/1`). A version that changed
+  only the week says so; the second sentence gives the change in study time
+  and finish date.
 
   ## Examples
 
@@ -263,8 +265,8 @@ defmodule UformWeb.PlanText do
   """
   @spec replan_sentences(map(), %{String.t() => String.t()}) :: [String.t()]
   def replan_sentences(diff, names) do
-    added = diff_names(diff["added"], names)
-    removed = diff_names(diff["removed"], names)
+    %{changed: changed, added: added, removed: removed} = LearningPath.level_changes(diff)
+    {raised, lowered} = Enum.split_with(changed, &(&1["to"] > &1["from"]))
     moved = List.wrap(diff["moved"])
     minutes = diff["delta_minutes"]
     days = diff["delta_finish_days"]
@@ -272,8 +274,10 @@ defmodule UformWeb.PlanText do
     changes =
       Enum.reject(
         [
-          added != [] && "adds " <> join(added),
-          removed != [] && "drops " <> join(removed),
+          added != [] && "adds " <> join(diff_names(added, names)),
+          raised != [] && "raises " <> join(level_targets(raised, names)),
+          lowered != [] && "lowers " <> join(level_targets(lowered, names)),
+          removed != [] && "drops " <> join(diff_names(removed, names)),
           moved != [] && "reorders #{Format.count(length(moved), "step")}"
         ],
         &(&1 == false)
@@ -320,6 +324,13 @@ defmodule UformWeb.PlanText do
 
   defp diff_names(items, names),
     do: for(%{"key" => key} <- List.wrap(items), do: skill_name(names, key))
+
+  defp level_targets(changed, names),
+    do:
+      for(
+        %{"key" => key, "to" => to} <- changed,
+        do: "#{skill_name(names, key)} to #{Format.level_name(to)}"
+      )
 
   defp change_sentence(minutes, days) do
     case {study_phrase(minutes), finish_phrase(days)} do

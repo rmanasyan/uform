@@ -7,6 +7,7 @@ defmodule Uform.Coach.Prompts do
   """
 
   alias Uform.Coach.DocLinks
+  alias Uform.Paths.LearningPath
   alias Uform.Skills.Graph
 
   @level_names %{0 => "none", 1 => "aware", 2 => "working", 3 => "proficient", 4 => "expert"}
@@ -84,7 +85,9 @@ defmodule Uform.Coach.Prompts do
   stored diff map; `names` maps skill keys to display names. `figures` may
   carry the study time and finish change already formatted the app's way
   (`%{study: "−7.2 h", finish: "11 days sooner"}`); the prompt gives them as
-  they are. Groups with nothing in them are left out.
+  they are. A skill whose target level changed is one line of its own, not an
+  addition and a removal (`Uform.Paths.LearningPath.level_changes/1`). Groups
+  with nothing in them are left out.
   """
   @spec explain_replan(map(), %{String.t() => String.t()}, %{
           required(:goal_title) => String.t(),
@@ -104,11 +107,14 @@ defmodule Uform.Coach.Prompts do
     Answer with the JSON object only.
     """
 
+    %{changed: changed, added: added, removed: removed} = LearningPath.level_changes(diff)
+
     lines =
       Enum.reject(
         [
-          group_line("Added skills", diff["added"], names),
-          group_line("Removed skills", diff["removed"], names),
+          group_line("Added skills", added, names),
+          changed_line(changed, names),
+          group_line("Removed skills", removed, names),
           group_line("Moved in the order", diff["moved"], names),
           figure_line(
             "Study time",
@@ -230,6 +236,18 @@ defmodule Uform.Coach.Prompts do
   end
 
   defp group_line(_title, _items, _names), do: nil
+
+  defp changed_line([], _names), do: nil
+
+  defp changed_line(changed, names) do
+    list =
+      Enum.map_join(changed, ", ", fn %{"key" => key, "from" => from, "to" => to} ->
+        name = strip_angles(Map.get(names, key, to_string(key)))
+        "#{name} from #{level_label(from)} to #{level_label(to)}"
+      end)
+
+    "Changed target level: #{list}"
+  end
 
   defp figure(context, key, raw, fallback) do
     case context |> Map.get(:figures, %{}) |> Map.get(key) do

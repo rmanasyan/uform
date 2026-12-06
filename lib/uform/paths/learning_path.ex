@@ -65,6 +65,42 @@ defmodule Uform.Paths.LearningPath do
     }
   end
 
+  @doc """
+  A stored `diff`'s added and removed steps, with each skill whose target
+  level changed paired up. Steps are told apart by skill and target level, so
+  a replan that moves Ecto's target from 2 to 3 stores Ecto in both groups;
+  here it is one `changed` entry, `%{"key", "from", "to"}`, and in neither
+  of the others. Each version holds one pending step per skill, so a key
+  appears at most once in each group.
+
+  ## Examples
+
+      iex> Uform.Paths.LearningPath.level_changes(%{
+      ...>   "added" => [%{"key" => "ecto", "to" => 3}],
+      ...>   "removed" => [%{"key" => "ecto", "to" => 2}, %{"key" => "sql", "to" => 1}]
+      ...> })
+      %{changed: [%{"key" => "ecto", "from" => 2, "to" => 3}], added: [], removed: [%{"key" => "sql", "to" => 1}]}
+  """
+  @spec level_changes(map()) :: %{changed: [map()], added: [map()], removed: [map()]}
+  def level_changes(diff) when is_map(diff) do
+    added = List.wrap(diff["added"])
+    removed = List.wrap(diff["removed"])
+    removed_to = Map.new(removed, &{&1["key"], &1["to"]})
+
+    changed =
+      for %{"key" => key, "to" => to} <- added,
+          is_map_key(removed_to, key),
+          do: %{"key" => key, "from" => Map.fetch!(removed_to, key), "to" => to}
+
+    keys = MapSet.new(changed, & &1["key"])
+
+    %{
+      changed: changed,
+      added: Enum.reject(added, &MapSet.member?(keys, &1["key"])),
+      removed: Enum.reject(removed, &MapSet.member?(keys, &1["key"]))
+    }
+  end
+
   @doc "The availability this version was planned with, read back from its `budget_snapshot`."
   @spec availability(t()) :: Availability.t()
   def availability(%__MODULE__{budget_snapshot: snapshot}) do

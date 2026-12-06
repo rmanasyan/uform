@@ -250,6 +250,28 @@ defmodule UformWeb.PlanTextTest do
                ]
     end
 
+    test "a skill whose target went up is raised, not added and dropped" do
+      diff = %{
+        @diff
+        | "added" => [%{"key" => "ecto", "to" => 3}],
+          "removed" => [%{"key" => "ecto", "to" => 2}]
+      }
+
+      assert [first, _] = PlanText.replan_sentences(diff, @replan_names)
+      assert first == "This version raises Ecto to proficient."
+    end
+
+    test "a lowered target sits with what else changed" do
+      diff = %{
+        @diff
+        | "added" => [%{"key" => "docker", "to" => 2}, %{"key" => "ecto", "to" => 1}],
+          "removed" => [%{"key" => "ecto", "to" => 3}, %{"key" => "sql", "to" => 2}]
+      }
+
+      assert [first, _] = PlanText.replan_sentences(diff, @replan_names)
+      assert first == "This version adds Docker, lowers Ecto to aware and drops SQL."
+    end
+
     test "moved steps are counted" do
       diff = %{
         "added" => [],
