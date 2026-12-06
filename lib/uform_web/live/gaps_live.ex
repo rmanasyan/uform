@@ -523,7 +523,7 @@ defmodule UformWeb.GapsLive do
           <.graph_view layout={@graph_layout} />
         <% :ready -> %>
           <%!-- what to learn leads; from lg what's left out sits beside it --%>
-          <Layouts.split>
+          <Layouts.split id="gaps-split">
             <:main>
               <.to_learn
                 for_goal={@for_goal}
@@ -1082,11 +1082,12 @@ defmodule UformWeb.GapsLive do
   end
 
   # The ledger's shape while the socket connects: the head with its action,
-  # then four rows with their hours column.
+  # then four rows with their hours column; beside it from lg, "Left out of
+  # your path".
   defp gaps_skeleton(assigns) do
     ~H"""
     <div id="gaps-loading" role="status" aria-label="Loading your gaps" aria-busy="true">
-      <Layouts.split>
+      <Layouts.split id="gaps-loading-split">
         <:main>
           <div>
             <div class="flex items-center justify-between gap-4">

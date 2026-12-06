@@ -170,8 +170,7 @@ defmodule UformWeb.ProgressLive do
         <% :ready -> %>
           <div class="space-y-10">
             <.figures progress={@progress} today={@today} />
-            <%!-- from lg what's done and how the plan changed sit side by side --%>
-            <div id="progress-columns" class="grid gap-10 lg:grid-cols-2 lg:items-start lg:gap-x-12">
+            <.columns id="progress-columns">
               <.done_so_far steps={@done_steps} today={@today} />
               <.versions
                 versions={@versions}
@@ -180,7 +179,7 @@ defmodule UformWeb.ProgressLive do
                 today={@today}
                 explanations={@explanations}
               />
-            </div>
+            </.columns>
           </div>
       <% end %>
     </Layouts.app>
@@ -470,10 +469,7 @@ defmodule UformWeb.ProgressLive do
           <div class="skeleton mt-2.5 h-6 w-28" />
         </div>
       </div>
-      <div
-        id="progress-columns-loading"
-        class="mt-10 grid gap-10 lg:grid-cols-2 lg:items-start lg:gap-x-12"
-      >
+      <.columns id="progress-columns-loading" class="mt-10">
         <div>
           <div class="skeleton h-5 w-32" />
           <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
@@ -496,7 +492,22 @@ defmodule UformWeb.ProgressLive do
             </div>
           </div>
         </div>
-      </div>
+      </.columns>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  # Under the figures, what's done and how the plan changed: stacked, done
+  # first, then side by side in two equal columns from lg. The loaded page
+  # and its skeleton share it, so the columns don't move when data arrives.
+  defp columns(assigns) do
+    ~H"""
+    <div id={@id} class={["grid gap-10 lg:grid-cols-2 lg:items-start lg:gap-x-12", @class]}>
+      {render_slot(@inner_block)}
     </div>
     """
   end

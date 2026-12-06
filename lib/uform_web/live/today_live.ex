@@ -708,7 +708,7 @@ defmodule UformWeb.TodayLive do
           <.notice_toast :if={@notice} notice={@notice} class="mt-4" />
         <% :ready -> %>
           <%!-- the session leads; from lg the path's standing sits beside it --%>
-          <Layouts.split>
+          <Layouts.split id="today-split">
             <:main>
               <.session
                 progress={@progress}
@@ -1158,7 +1158,7 @@ defmodule UformWeb.TodayLive do
     """
   end
 
-  # Beneath the session: the path's remaining hours and finish date against
+  # Beside the session from lg (under it on phones): the path's remaining hours and finish date against
   # the deadline, then the step after this one and the steps done.
   attr :progress, Progress, required: true
   attr :schedule, Schedule, default: nil
@@ -1226,7 +1226,7 @@ defmodule UformWeb.TodayLive do
   defp session_skeleton(assigns) do
     ~H"""
     <div id="today-loading" role="status" aria-label="Loading today's session" aria-busy="true">
-      <Layouts.split>
+      <Layouts.split id="today-loading-split">
         <:main>
           <div class="rounded-card border border-line bg-surface">
             <%!-- each placeholder centred in its text's line box --%>

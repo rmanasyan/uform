@@ -2,7 +2,8 @@ defmodule UformWeb.Layouts do
   @moduledoc """
   The app shell: the top bar with the wordmark, the section tabs and the
   account menu (the tabs move to a bottom tab bar under 60rem, `shell:`),
-  a guest's log-out confirmation, and the flash toasts. Light only.
+  a guest's log-out confirmation, and the flash toasts; and `split/1`, the
+  main and side columns a screen lays out inside it. Light only.
   """
   use UformWeb, :html
 
@@ -201,29 +202,25 @@ defmodule UformWeb.Layouts do
 
   `main` holds the screen's leading object (Today's session, Path's
   steps); `aside` holds what supports it (the path's standing, the pace).
-  Each stacks its sections 2.5rem apart, as a page does.
+  Each stacks its sections 2.5rem apart, as a page does. The columns are
+  `<id>-main` and `<id>-aside`.
 
   ## Examples
 
-      <Layouts.split>
+      <Layouts.split id="path-split">
         <:main><.steps ... /></:main>
         <:aside><.plan_fit ... /></:aside>
       </Layouts.split>
   """
-  attr :id, :string, default: nil
-  attr :class, :any, default: nil
-  slot :main, required: true
-  slot :aside, required: true
+  attr :id, :string, required: true, doc: "the split's id; its columns take `-main` and `-aside`"
+  slot :main, required: true, doc: "the screen's leading object"
+  slot :aside, required: true, doc: "what supports it, beside it from `lg`"
 
   def split(assigns) do
     ~H"""
-    <div
-      id={@id}
-      data-split
-      class={["grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-x-12", @class]}
-    >
-      <div data-split-main class="min-w-0 space-y-10">{render_slot(@main)}</div>
-      <div data-split-aside class="min-w-0 space-y-10">{render_slot(@aside)}</div>
+    <div id={@id} class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-x-12">
+      <div id={"#{@id}-main"} class="min-w-0 space-y-10">{render_slot(@main)}</div>
+      <div id={"#{@id}-aside"} class="min-w-0 space-y-10">{render_slot(@aside)}</div>
     </div>
     """
   end

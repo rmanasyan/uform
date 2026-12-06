@@ -26,7 +26,8 @@ defmodule UformWeb.PathLive do
   rows. Ids from the page are checked against the loaded path's pending
   steps; anything else changes nothing.
 
-  Export, at the bottom, downloads the plan from the same derived schedule
+  Export, under the pace (beside the steps from lg, after them on phones),
+  downloads the plan from the same derived schedule
   (`UformWeb.ExportController`): a calendar, one event per study day from
   the time the learner picks (`@export_at`), and a Markdown checklist. Both
   are `download` links carrying the local `today`, which LiveView leaves
@@ -352,7 +353,7 @@ defmodule UformWeb.PathLive do
           <.setup_needed status={:no_path} />
         <% :ready -> %>
           <%!-- the steps lead; from lg the pace and the export sit beside them --%>
-          <Layouts.split>
+          <Layouts.split id="path-split">
             <:main>
               <.steps
                 planned={@planned}
@@ -500,7 +501,7 @@ defmodule UformWeb.PathLive do
       )
 
     ~H"""
-    <section aria-labelledby="steps-title">
+    <section id="steps-section" aria-labelledby="steps-title">
       <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="steps-title" class="text-lg text-ink">Steps</h2>
         <p class="text-sm text-ink-muted">
@@ -692,11 +693,12 @@ defmodule UformWeb.PathLive do
     """
   end
 
-  # The pace panel's and the steps' shape while the socket connects.
+  # The steps' shape, and the pace panel's beside them, while the socket
+  # connects.
   defp path_skeleton(assigns) do
     ~H"""
     <div id="path-loading" role="status" aria-label="Loading your path" aria-busy="true">
-      <Layouts.split>
+      <Layouts.split id="path-loading-split">
         <:main>
           <div>
             <div class="skeleton h-5 w-24" />
@@ -710,7 +712,7 @@ defmodule UformWeb.PathLive do
             <div class="skeleton h-5 w-40" />
             <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
             <div class="mt-3 rounded-card border border-line bg-surface p-4 sm:p-5">
-              <div class="grid grid-cols-3 gap-1 lg:grid-cols-1">
+              <div class="grid gap-1 sm:grid-cols-3 lg:grid-cols-1">
                 <div :for={_ <- 1..3} class="skeleton h-12" />
               </div>
               <div class="skeleton mt-6 h-4 w-64 max-w-full" />
