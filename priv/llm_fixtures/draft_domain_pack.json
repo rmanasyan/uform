@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_draft_domain_pack",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"title\": \"Underwater photography\", \"kind\": \"project\", \"skills\": [{\"id\": \"dive-certification\", \"name\": \"Dive certification\", \"level\": 2, \"hours\": 16, \"requires\": [], \"why\": \"You need to dive safely on your own before you can think about a camera.\"}, {\"id\": \"buoyancy-control\", \"name\": \"Buoyancy control\", \"level\": 3, \"hours\": 30, \"requires\": [\"dive-certification\"], \"why\": \"Hovering still keeps you off the reef and your shots sharp.\"}, {\"id\": \"marine-life\", \"name\": \"Marine life and reef etiquette\", \"level\": 2, \"hours\": 6, \"requires\": [\"dive-certification\"], \"why\": \"Knowing how animals behave gets you close without harming them.\"}, {\"id\": \"camera-basics\", \"name\": \"Exposure and camera settings\", \"level\": 2, \"hours\": 10, \"requires\": [], \"why\": \"Aperture, shutter speed and ISO matter even more in low light.\"}, {\"id\": \"camera-housing\", \"name\": \"Camera housing and care\", \"level\": 2, \"hours\": 6, \"requires\": [\"camera-basics\"], \"why\": \"A flooded housing ends the dive and can end the camera.\"}, {\"id\": \"light-underwater\", \"name\": \"Light and colour underwater\", \"level\": 2, \"hours\": 5, \"requires\": [], \"why\": \"Water absorbs red first, so colour fades with every metre.\"}, {\"id\": \"strobe-lighting\", \"name\": \"Strobe lighting\", \"level\": 3, \"hours\": 24, \"requires\": [\"camera-housing\", \"light-underwater\"], \"why\": \"Strobes bring back colour and freeze motion close to the subject.\"}, {\"id\": \"wide-angle\", \"name\": \"Wide-angle composition\", \"level\": 3, \"hours\": 20, \"requires\": [\"buoyancy-control\", \"strobe-lighting\"], \"why\": \"Reefs, wrecks and divers need you close, low and shooting upward.\"}, {\"id\": \"macro\", \"name\": \"Macro photography\", \"level\": 2, \"hours\": 12, \"requires\": [\"buoyancy-control\", \"strobe-lighting\"], \"why\": \"Small subjects need steady hands and careful focus.\"}, {\"id\": \"colour-correction\", \"name\": \"Colour correction in post\", \"level\": 2, \"hours\": 10, \"requires\": [\"light-underwater\", \"camera-basics\"], \"why\": \"White balance and editing recover what the water took.\"}]}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 620,
+    "output_tokens": 1450
+  }
+}

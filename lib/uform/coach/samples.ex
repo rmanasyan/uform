@@ -2,7 +2,8 @@ defmodule Uform.Coach.Samples do
   @moduledoc """
   The sample requests `mix uform.llm.record` sends to the model and the live
   smoke test replays: Alex's goal text and Alex's planned `liveview` step. Pure:
-  the plan comes from `Uform.Demo.plan/1`, read-only.
+  the plan comes from `Uform.Demo.plan/1`, read-only. A skill map is drafted
+  for a field outside software, underwater photography.
 
   To record a new kind, add its sample to `all/1`.
   """
@@ -52,6 +53,9 @@ defmodule Uform.Coach.Samples do
     "When the list is long, so it isn't kept in memory."
   ]
 
+  # A field outside software, for a drafted skill map.
+  @topic "underwater photography"
+
   @doc "One request per kind that has a builder, each with `user_id: nil`."
   @spec all(Date.t()) :: [Request.t()]
   def all(today \\ ~D[2026-12-07]) do
@@ -71,7 +75,8 @@ defmodule Uform.Coach.Samples do
       Requests.transfer_notes(path_step(step), names, levels, context),
       Requests.explain_replan(@replan_diff, names, %{goal_title: template.title, version: 2}),
       Requests.readiness_questions(path_step(step), names, levels),
-      Requests.readiness_grade(path_step(step), @readiness, @answers)
+      Requests.readiness_grade(path_step(step), @readiness, @answers),
+      Requests.draft_domain_pack(@topic)
     ]
   end
 

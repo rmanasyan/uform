@@ -110,6 +110,20 @@ defmodule Uform.LLMTest do
     assert [%{error_reason: :timeout, outcome: :error}] = rows()
   end
 
+  test "a request with its own deadline times out on it, not on the configured one" do
+    expect(Mock, :complete, fn _ ->
+      receive do
+        :never -> :ok
+      end
+    end)
+
+    started = System.monotonic_time(:millisecond)
+    assert {:error, %Error{reason: :timeout}} = LLM.ask(request(timeout_ms: 50))
+    assert System.monotonic_time(:millisecond) - started < config()[:timeout_ms] - 100
+
+    assert [%{error_reason: :timeout, outcome: :error}] = rows()
+  end
+
   test "a crashing adapter is unavailable" do
     expect(Mock, :complete, fn _ -> raise "boom" end)
 

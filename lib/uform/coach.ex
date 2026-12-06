@@ -30,10 +30,12 @@ defmodule Uform.Coach do
   alias Uform.Profiles
   alias Uform.Profiles.Goal
   alias Uform.Skills.Catalog
+  alias Uform.Skills.Pack
 
   @min_goal_chars 3
   @max_goal_chars 500
   @max_answer_chars 1000
+  @max_topic_chars 120
 
   @doc """
   Trims the goal text and checks its length: under 3 characters is `:blank`,
@@ -326,6 +328,45 @@ defmodule Uform.Coach do
   @doc "The result for a grading task that crashed: a `:fallback` with no value."
   @spec grade_fallback(Error.reason()) :: Result.t()
   def grade_fallback(reason), do: %Result{status: :fallback, value: nil, reason: reason}
+
+  @doc """
+  Trims the name of a field to draft a skill map for and checks it: blank is
+  `:blank`, over 120 characters `:too_long`. Check with it before
+  `draft_domain_pack/2`, so bad text makes no call.
+  """
+  @spec check_topic(term()) :: {:ok, String.t()} | {:error, :blank | :too_long}
+  def check_topic(text) when is_binary(text) do
+    trimmed = String.trim(text)
+
+    cond do
+      trimmed == "" -> {:error, :blank}
+      String.length(trimmed) > @max_topic_chars -> {:error, :too_long}
+      true -> {:ok, trimmed}
+    end
+  end
+
+  def check_topic(_other), do: {:error, :blank}
+
+  @doc """
+  Drafts a skill map for `topic`, a field outside the catalog that
+  `check_topic/1` passed. An answer that clamps into a valid pack
+  (`Uform.Coach.DomainDraft.parse/2`) is `:ai` with the `Uform.Skills.Pack`.
+  Any failure, a prerequisite loop in the answer included, is `:fallback`
+  with the reason and `Uform.Skills.Pack.blank/1`: one empty row, to build
+  the map by hand. Nothing is stored. A model failure never raises.
+  """
+  @spec draft_domain_pack(Scope.t(), String.t()) :: Result.t()
+  def draft_domain_pack(%Scope{} = scope, topic) when is_binary(topic) do
+    topic = String.trim(topic)
+
+    case ask(scope, Requests.draft_domain_pack(topic)) do
+      {:ok, %Response{value: %Pack{} = pack, model: model}} ->
+        %Result{status: :ai, value: pack, model: model}
+
+      {:error, %Error{} = error} ->
+        %Result{status: :fallback, value: Pack.blank(topic), reason: Error.shown_reason(error)}
+    end
+  end
 
   defp explanation_without_answer(path, fallback, reason) do
     case cached_explanation(path) do
