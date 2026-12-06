@@ -68,9 +68,10 @@ defmodule UformWeb.GapsGraphTest do
 
     assert has_element?(view, "#graph-view .overflow-x-auto > svg#skill-graph")
     refute has_element?(view, ~s(#graph-view [style*="--graph-figure"]))
-    # four columns fit from 946 px (the graph, its panel and the page's
-    # padding), so the caption hides there, not at lg
-    assert has_element?(view, "#graph-scroll-hint.sm\\:max-\\[59\\.125rem\\]\\:flex")
+    # four columns fit from about 946 px (the graph, its panel and the page's
+    # padding) plus room for a classic scrollbar, so the caption hides from
+    # 60.25rem, not at lg
+    assert has_element?(view, "#graph-scroll-hint.sm\\:max-\\[60\\.25rem\\]\\:flex")
     refute has_element?(view, "#graph-scroll-hint.sm\\:max-lg\\:flex")
   end
 

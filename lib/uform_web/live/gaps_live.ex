@@ -647,18 +647,11 @@ defmodule UformWeb.GapsLive do
     """
   end
 
-  # The same skills as a graph, each to the right of what it builds on. The
-  # graph keeps its size, and its panel takes the column's width. Where it
-  # can't fit it scrolls sideways in the panel, and the caption says so: two
-  # or more columns below sm; four or more below 59.125rem (946 px), where
-  # four columns (856 px), the panel's padding and border (42 px) and the
-  # page's padding (48 px) first fit; five or more above that, since the
-  # column stops at 61rem.
+  # The same skills as a graph, each to the right of what it builds on, as a
+  # figure at the column's width that scrolls past it (`graph_figure/1`).
   attr :layout, GraphLayout, required: true
 
   defp graph_view(assigns) do
-    assigns = assign(assigns, :columns, GraphLayout.columns(assigns.layout))
-
     ~H"""
     <section id="graph-view" aria-labelledby="graph-view-title">
       <div class="flex items-center justify-between gap-4">
@@ -669,27 +662,12 @@ defmodule UformWeb.GapsLive do
         Each skill sits to the right of the skills it builds on, and your goal's own
         skills have an amber edge. To remove one, use the list.
       </p>
-      <p
-        :if={@columns > 1}
-        id="graph-scroll-hint"
-        class={[
-          "mt-2 hidden items-center gap-1.5 text-sm text-ink-muted",
-          "max-sm:flex",
-          @columns > 3 && "sm:max-[59.125rem]:flex",
-          @columns > 4 && "min-[59.125rem]:flex"
-        ]}
-      >
-        <.icon name="hero-arrows-right-left-mini" class="size-4 shrink-0 text-ink-faint" />
-        Scroll sideways to see all {@columns} columns.
-      </p>
-      <.panel class="mt-3">
-        <.skill_graph
-          id="skill-graph"
-          layout={@layout}
-          label="Your goal's skills as a graph"
-          class="rounded-card p-4 sm:p-5"
-        />
-      </.panel>
+      <.graph_figure
+        id="skill-graph"
+        hint_id="graph-scroll-hint"
+        layout={@layout}
+        label="Your goal's skills as a graph"
+      />
     </section>
     """
   end

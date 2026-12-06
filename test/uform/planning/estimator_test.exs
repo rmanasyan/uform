@@ -64,6 +64,13 @@ defmodule Uform.Planning.EstimatorTest do
     assert f.(10) == 0.85
   end
 
+  test "nil years means experience doesn't apply" do
+    est = Estimator.estimate(req(0, 1), graph(), %{}, nil)
+
+    assert est.experience_factor == 1.0
+    assert est.minutes == est.base_minutes
+  end
+
   test "experience factor boundaries at exactly 1, 3 and 7 years" do
     f = fn years -> Estimator.estimate(req(0, 1), graph(), %{}, years).experience_factor end
     assert f.(1) == 1.0

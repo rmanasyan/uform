@@ -73,7 +73,8 @@ defmodule UformWeb.Dev.StyleguideLive do
        diff: @sample_diff,
        names: @names,
        sessions: @sessions,
-       graph: sample_graph()
+       graph: sample_graph(),
+       map_graph: sample_map_graph()
      )}
   end
 
@@ -628,6 +629,19 @@ defmodule UformWeb.Dev.StyleguideLive do
               class="rounded-card p-4 sm:p-5"
             />
           </.panel>
+          <p class="mt-8 mb-3 max-w-prose text-sm text-ink-muted">
+            A skill map's preview as a <code>graph_figure</code>: names on two lines
+            (<code>label_lines: 2</code>) in taller boxes, each with the plan's estimate. Where it
+            can't fit, it scrolls sideways and the caption says so.
+          </p>
+          <div class="max-w-3xl">
+            <.graph_figure
+              id="sg-map-graph"
+              hint_id="sg-map-graph-hint"
+              layout={@map_graph}
+              label="A sample skill map"
+            />
+          </div>
         </.guide_section>
 
         <.guide_section id="sg-surfaces" title="Panels">
@@ -773,6 +787,32 @@ defmodule UformWeb.Dev.StyleguideLive do
     ]
 
     GraphLayout.layout(nodes, edges)
+  end
+
+  # A skill map from outside the catalog, whose names run long: some wrap
+  # onto a second line, and one is cut there.
+  defp sample_map_graph do
+    nodes = [
+      %{key: "u-dive", label: "Scuba diving certification", detail: "16 h", tone: :gap},
+      %{key: "u-buoyancy", label: "Buoyancy control", detail: "30 h", tone: :gap},
+      %{key: "u-housing", label: "Camera housing and care", detail: "6 h", tone: :gap},
+      %{
+        key: "u-reef",
+        label: "Marine life and reef etiquette for photographers",
+        detail: "6 h",
+        tone: :goal
+      },
+      %{key: "u-macro", label: "Macro photography", detail: "12 h", tone: :goal}
+    ]
+
+    edges = [
+      {"u-dive", "u-buoyancy"},
+      {"u-dive", "u-reef"},
+      {"u-buoyancy", "u-macro"},
+      {"u-housing", "u-macro"}
+    ]
+
+    GraphLayout.layout(nodes, edges, label_lines: 2)
   end
 
   # A saved answer's shape, for the coach-notes states.

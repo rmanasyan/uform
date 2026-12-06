@@ -5,10 +5,10 @@ defmodule Uform.ProfilesTest do
 
   alias Uform.Demo.Personas
   alias Uform.Planning
-  alias Uform.Planning.{Outcome, Target}
+  alias Uform.Planning.{Outcome, Schedule, Target}
   alias Uform.Profiles
   alias Uform.Profiles.{CustomSkill, Goal, GoalSkill, Profile}
-  alias Uform.Skills.{Catalog, Graph}
+  alias Uform.Skills.{Catalog, Graph, Pack}
 
   defp alex_attrs do
     alex = Personas.alex()
@@ -432,6 +432,50 @@ defmodule Uform.ProfilesTest do
       refute target.skill_key in keys
       refute "functional-programming" in keys
       assert {:ok, %Outcome{}} = Planning.build(input)
+    end
+  end
+
+  describe "preview_pack/3" do
+    defp pottery_pack do
+      %Pack{
+        topic: "pottery",
+        title: "Pottery",
+        skills: [
+          %Pack.Skill{id: "glazing", name: "Glazing", level: 2, hours: 8, requires: ["throwing"]},
+          %Pack.Skill{
+            id: "throwing",
+            name: "Throwing",
+            level: 2,
+            hours: 12,
+            requires: ["wedging"]
+          },
+          %Pack.Skill{id: "wedging", name: "Wedging clay", level: 1, hours: 2}
+        ]
+      }
+    end
+
+    test "plans the pack's skills in prerequisite order on the profile's week" do
+      scope = profile_scope()
+      today = ~D[2026-12-07]
+
+      assert {:ok, %Outcome{plan: plan, paces: paces}} =
+               Profiles.preview_pack(scope, pottery_pack(), today)
+
+      assert Enum.map(plan.steps, & &1.key) == ["u-wedging-clay", "u-throwing", "u-glazing"]
+      # nothing the learner knows counts in a new field: every step starts at zero
+      assert Enum.map(plan.steps, &{&1.from, &1.to}) == [{0, 1}, {0, 2}, {0, 2}]
+      assert {:ok, %Schedule{finish_on: %Date{} = finish_on}} = paces.steady
+      assert Date.after?(finish_on, today)
+      # years as a developer don't count in another field: no experience factor
+      assert Enum.all?(plan.steps, &(&1.experience_factor == 1.0))
+      # so a row's planned time is about the hours it asked for
+      assert Enum.map(plan.steps, & &1.minutes) == [120, 720, 480]
+    end
+
+    test "is :no_profile for a user without a profile" do
+      scope = user_scope_fixture()
+
+      assert {:error, :no_profile} = Profiles.preview_pack(scope, pottery_pack(), ~D[2026-12-07])
     end
   end
 end

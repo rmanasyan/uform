@@ -43,6 +43,7 @@ defmodule UformWeb.PageWidthTest do
         ~p"/gaps",
         ~p"/progress",
         ~p"/profile",
+        ~p"/domain",
         ~p"/users/settings"
       ]
 
