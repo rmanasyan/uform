@@ -74,7 +74,6 @@ defmodule UformWeb.Dev.StyleguideLive do
        names: @names,
        sessions: @sessions,
        graph: sample_graph(),
-       card_variants: card_variants(),
        card_samples: card_samples(),
        card_picks: %{}
      )}
@@ -550,9 +549,9 @@ defmodule UformWeb.Dev.StyleguideLive do
         <.guide_section id="sg-session-card" title="Session card">
           <p class="mb-4 max-w-prose text-sm text-ink-muted">
             One card per session on Today, under the step's actions: where the session sits in its
-            topic, the idea, a hands-on task and a quick check that answers at once. Three looks for
-            review, each in every state; the one picked goes on Today. Each look's fresh card comes
-            first at Today's width; pick a choice on it to see it answer.
+            topic, the idea, a hands-on task and a quick check that answers at once, in a compact
+            block on the coach's tint like the coach notes beside it. Every state it can show; the
+            fresh card comes first at Today's width, so pick a choice on it to see it answer.
           </p>
           <%!-- always there, so a pick never moves the cards under the pointer --%>
           <.button
@@ -562,28 +561,12 @@ defmodule UformWeb.Dev.StyleguideLive do
             disabled={@card_picks == %{}}
             class="mb-6"
           >
-            Reset the fresh cards
+            Reset the fresh card
           </.button>
-          <div class="space-y-12">
-            <div :for={{variant, title, note} <- @card_variants} id={"sg-card-#{variant}"}>
-              <h3 class="text-base font-medium text-ink">{title}</h3>
-              <p class="mt-1 max-w-prose text-sm text-ink-muted">{note}</p>
-              <%!-- Today's column is max-w-3xl --%>
-              <.card_sample
-                variant={variant}
-                sample={hd(@card_samples)}
-                picks={@card_picks}
-                class="mt-4 max-w-3xl"
-              />
-              <div class="mt-8 grid gap-x-6 gap-y-8 lg:grid-cols-2">
-                <.card_sample
-                  :for={sample <- tl(@card_samples)}
-                  variant={variant}
-                  sample={sample}
-                  picks={@card_picks}
-                />
-              </div>
-            </div>
+          <%!-- Today's column is max-w-3xl --%>
+          <.card_sample sample={hd(@card_samples)} picks={@card_picks} class="max-w-3xl" />
+          <div class="mt-8 grid gap-x-6 gap-y-8 lg:grid-cols-2">
+            <.card_sample :for={sample <- tl(@card_samples)} sample={sample} picks={@card_picks} />
           </div>
         </.guide_section>
 
@@ -829,16 +812,15 @@ defmodule UformWeb.Dev.StyleguideLive do
     GraphLayout.layout(nodes, edges)
   end
 
-  # One state of one look, captioned, as a zone in a plain panel (on Today it
+  # One state of the card, captioned, as a zone in a plain panel (on Today it
   # is a zone of the session panel). A sample's own pick wins until a click
   # on its fresh card records one.
-  attr :variant, :string, required: true
   attr :sample, :map, required: true
   attr :picks, :map, required: true
   attr :class, :any, default: "min-w-0"
 
   defp card_sample(assigns) do
-    assigns = assign(assigns, :id, "sg-card-#{assigns.variant}-#{assigns.sample.key}")
+    assigns = assign(assigns, :id, "sg-card-#{assigns.sample.key}")
 
     ~H"""
     <figure class={@class}>
@@ -847,7 +829,6 @@ defmodule UformWeb.Dev.StyleguideLive do
         <.session_card
           id={@id}
           step_id={@id}
-          variant={@variant}
           picked={Map.get(@picks, @id, @sample.picked)}
           class="px-4 py-4 sm:px-6"
           {@sample.attrs}
@@ -855,21 +836,6 @@ defmodule UformWeb.Dev.StyleguideLive do
       </.panel>
     </figure>
     """
-  end
-
-  # The three looks under review, each with what sets it apart.
-  defp card_variants do
-    [
-      {"a", "a: compact, on the coach's tint",
-       "Like the coach notes beside it: the badge, the topic, the idea and the task in one " <>
-         "tinted block, the choices in two columns."},
-      {"b", "b: the check as chips",
-       "On the surface: the idea and the task side by side between hairlines (stacked on " <>
-         "phones), the check under them as a row of chips."},
-      {"c", "c: a session ribbon",
-       "On the surface: a numbered ribbon of the topic's sessions over the topic, the check as " <>
-         "stacked full-width choices. A topic of more than 12 sessions is a thin bar per session."}
-    ]
   end
 
   # Every state a session card can show, as Today would pass it: a fresh

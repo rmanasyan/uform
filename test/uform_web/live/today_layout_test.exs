@@ -19,12 +19,14 @@ defmodule UformWeb.TodayLayoutTest do
   end
 
   describe "Today" do
-    test "the notice follows the step's actions inside the session panel", %{conn: conn} do
+    test "the notice follows the step's actions and its card inside the session panel", %{
+      conn: conn
+    } do
       {:ok, view, _html} = live(conn, ~p"/today")
 
       view |> element("#log-session") |> render_click()
 
-      assert has_element?(view, "#session > article[aria-current=step] + #notice")
+      assert has_element?(view, "#session > article[aria-current=step] + #session-card + #notice")
     end
 
     test "after the last step the notice and its Undo stay on screen", %{

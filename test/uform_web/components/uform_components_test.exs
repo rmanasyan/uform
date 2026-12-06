@@ -4,7 +4,7 @@ defmodule UformWeb.UformComponentsTest do
   import Phoenix.Component
   import Phoenix.LiveViewTest
 
-  alias Uform.Coach.{Result, TopicCards}
+  alias Uform.Coach.{Result, TopicCards, TransferNotes}
   alias UformWeb.UformComponents
 
   defp html(component, assigns),
@@ -389,130 +389,199 @@ defmodule UformWeb.UformComponentsTest do
     end
   end
 
-  # Every variant draws the same parts under the same ids, so the tests run
-  # once per variant: Task 8 keeps one of them.
-  for variant <- ~w(a b c) do
-    describe "session_card/1, variant #{variant}" do
-      @describetag variant: variant
+  describe "session_card/1" do
+    test "shows topic, session, idea and task" do
+      doc = card_html()
 
-      test "shows topic, session, idea and task", %{variant: variant} do
-        doc = card_html(variant: variant)
+      assert text(doc, "#c-topic") =~ "Topic 3 of 12 · Pattern matching"
+      assert text(doc, "#c-session") =~ "Session 2 of 7 · practise"
+      assert text(doc, "#c-idea") =~ "The idea"
+      assert text(doc, "#c-idea") =~ "A case tries each pattern in order"
+      assert text(doc, "#c-task") =~ "Your task"
+      assert text(doc, "#c-task") =~ "Write a function that takes {:ok, value}"
+      assert text(doc, "#c-question") =~ "What happens when no clause of a case matches?"
 
-        assert text(doc, "#c-topic") =~ "Topic 3 of 12 · Pattern matching"
-        assert text(doc, "#c-session") =~ "Session 2 of 7 · practise"
-        assert text(doc, "#c-idea") =~ "The idea"
-        assert text(doc, "#c-idea") =~ "A case tries each pattern in order"
-        assert text(doc, "#c-task") =~ "Your task"
-        assert text(doc, "#c-task") =~ "Write a function that takes {:ok, value}"
-        assert text(doc, "#c-question") =~ "What happens when no clause of a case matches?"
+      [link] = doc |> LazyHTML.query("#c-doc") |> Enum.to_list()
 
-        [link] = doc |> LazyHTML.query("#c-doc") |> Enum.to_list()
+      assert LazyHTML.attribute(link, "href") == [
+               "https://hexdocs.pm/elixir/pattern-matching.html"
+             ]
 
-        assert LazyHTML.attribute(link, "href") == [
-                 "https://hexdocs.pm/elixir/pattern-matching.html"
-               ]
+      assert LazyHTML.attribute(link, "rel") == ["noopener noreferrer"]
 
-        assert LazyHTML.attribute(link, "rel") == ["noopener noreferrer"]
+      choices = doc |> LazyHTML.query("#c-check button") |> Enum.to_list()
+      assert length(choices) == 4
 
-        choices = doc |> LazyHTML.query("#c-check button") |> Enum.to_list()
-        assert length(choices) == 4
-
-        for {choice, n} <- Enum.with_index(choices) do
-          assert LazyHTML.attribute(choice, "id") == ["c-choice-#{n}"]
-          assert LazyHTML.attribute(choice, "type") == ["button"]
-          assert LazyHTML.attribute(choice, "phx-click") == ["pick_choice"]
-          assert LazyHTML.attribute(choice, "phx-value-step") == ["step-1"]
-          assert LazyHTML.attribute(choice, "phx-value-topic") == ["2"]
-          assert LazyHTML.attribute(choice, "phx-value-card") == ["1"]
-          assert LazyHTML.attribute(choice, "phx-value-index") == ["#{n}"]
-        end
-
-        # the result region is there before a pick, empty, so the pick is announced
-        assert LazyHTML.attribute(LazyHTML.query(doc, "#c-result"), "role") == ["status"]
-        assert text(doc, "#c-result") == ""
-        assert count(doc, "#c [data-state]") == 0
+      for {choice, n} <- Enum.with_index(choices) do
+        assert LazyHTML.attribute(choice, "id") == ["c-choice-#{n}"]
+        assert LazyHTML.attribute(choice, "type") == ["button"]
+        assert LazyHTML.attribute(choice, "phx-click") == ["pick_choice"]
+        assert LazyHTML.attribute(choice, "phx-value-step") == ["step-1"]
+        assert LazyHTML.attribute(choice, "phx-value-topic") == ["2"]
+        assert LazyHTML.attribute(choice, "phx-value-card") == ["1"]
+        assert LazyHTML.attribute(choice, "phx-value-index") == ["#{n}"]
       end
 
-      test "a picked right answer marks it and says Right.", %{variant: variant} do
-        doc = card_html(variant: variant, picked: 1)
+      # the result region is there before a pick, empty, so the pick is announced
+      assert LazyHTML.attribute(LazyHTML.query(doc, "#c-result"), "role") == ["status"]
+      assert text(doc, "#c-result") == ""
+      assert count(doc, "#c [data-state]") == 0
+    end
 
-        assert count(doc, "#c-choice-1[data-state=right]") == 1
-        assert count(doc, "[data-state=wrong], [data-state=missed]") == 0
-        assert text(doc, "#c-choice-1") =~ "your pick, right"
+    test "a picked right answer marks it and says Right." do
+      doc = card_html(picked: 1)
 
-        result = text(doc, "#c-result[role=status]")
-        assert result =~ "Right."
-        assert result =~ "A case must match"
-        refute result =~ "Not quite."
+      assert count(doc, "#c-choice-1[data-state=right]") == 1
+      assert count(doc, "[data-state=wrong], [data-state=missed]") == 0
+      assert text(doc, "#c-choice-1") =~ "your pick, right"
+
+      result = text(doc, "#c-result[role=status]")
+      assert result =~ "Right."
+      assert result =~ "A case must match"
+      refute result =~ "Not quite."
+    end
+
+    test "a picked wrong answer marks both and says Not quite." do
+      doc = card_html(picked: 0)
+
+      assert count(doc, "#c-choice-0[data-state=wrong]") == 1
+      assert count(doc, "#c-choice-1[data-state=missed]") == 1
+      assert count(doc, "[data-state=right]") == 0
+      assert text(doc, "#c-choice-0") =~ "your pick, not right"
+      assert text(doc, "#c-choice-1") =~ "the right answer"
+
+      result = text(doc, "#c-result[role=status]")
+      assert result =~ "Not quite."
+      assert result =~ "A case must match"
+    end
+
+    test "buttons are disabled once picked" do
+      assert count(card_html(), "#c-check button[disabled]") == 0
+      assert count(card_html(picked: 2), "#c-check button[disabled]") == 4
+    end
+
+    test "a fallback card shows the write-it-down line and the Standard session badge" do
+      doc =
+        card_html(
+          card: fallback_card(),
+          result: %Result{status: :fallback, reason: :overloaded}
+        )
+
+      assert text(doc, "#c-reflect") =~ "Before you log it, write down one thing you learned."
+      assert count(doc, "#c-check") == 0
+      assert count(doc, "button[phx-click=pick_choice]") == 0
+      assert count(doc, "#c-doc") == 0
+
+      [badge] = doc |> LazyHTML.query("#c-badge") |> Enum.to_list()
+      assert LazyHTML.attribute(badge, "data-status") == ["fallback"]
+      assert LazyHTML.text(badge) =~ "Standard session"
+      assert LazyHTML.text(badge) =~ "AI is overloaded"
+    end
+
+    test "loading shows the skeleton" do
+      doc = card_html(state: :loading, card: nil, slot: nil, result: nil)
+
+      assert count(doc, "#c-skeleton[aria-hidden=true]") == 1
+      assert LazyHTML.attribute(LazyHTML.query(doc, "section#c"), "aria-busy") == ["true"]
+      assert text(doc, "#c-badge[role=status]") =~ "Writing this session"
+      assert count(doc, "#c-idea, #c-task, #c-check, #c-topic") == 0
+    end
+
+    test "while the cards load, a known topic keeps its lines" do
+      doc = card_html(state: :loading, card: nil, result: nil)
+
+      assert count(doc, "#c-skeleton") == 1
+      assert text(doc, "#c-topic") =~ "Topic 3 of 12 · Pattern matching"
+      assert text(doc, "#c-session") =~ "Session 2 of 7 · practise"
+    end
+
+    test "a doc link shows only when it passes the allow-list" do
+      card = %{sample_card() | doc_url: "https://example.com/elixir"}
+      assert count(card_html(card: card), "#c-doc") == 0
+    end
+
+    test "the topic's tally shows once it has answers" do
+      assert count(card_html(), "#c-tally") == 0
+
+      doc = card_html(tally: %{right: 1, answered: 2})
+      assert text(doc, "#c-tally") =~ "1 of 2 right"
+    end
+
+    test "the result line can take focus, since a pick disables the button pressed" do
+      for picked <- [nil, 1] do
+        doc = card_html(picked: picked)
+        assert LazyHTML.attribute(LazyHTML.query(doc, "#c-result"), "tabindex") == ["-1"]
       end
+    end
+  end
 
-      test "a picked wrong answer marks both and says Not quite.", %{variant: variant} do
-        doc = card_html(variant: variant, picked: 0)
+  describe "coach_notes/1 as reference" do
+    @full_notes %{
+      "carries_over" => [
+        %{"from" => "reactjs", "note" => "Components map to function components."},
+        %{"from" => "experience", "note" => "You think in events."}
+      ],
+      "differs" => ["State lives on the server."],
+      "pitfalls" => ["Large lists in assigns."],
+      "adjust" => %{"action" => "shorten", "pct" => 20, "reason" => "You know components."},
+      "micro_task" => "Build a counter.",
+      "doc_links" => [%{"title" => "Ecto docs", "url" => "https://hexdocs.pm/ecto"}]
+    }
 
-        assert count(doc, "#c-choice-0[data-state=wrong]") == 1
-        assert count(doc, "#c-choice-1[data-state=missed]") == 1
-        assert count(doc, "[data-state=right]") == 0
-        assert text(doc, "#c-choice-0") =~ "your pick, not right"
-        assert text(doc, "#c-choice-1") =~ "the right answer"
+    defp notes_html(reference, stored \\ @full_notes) do
+      notes = TransferNotes.load(stored)
 
-        result = text(doc, "#c-result[role=status]")
-        assert result =~ "Not quite."
-        assert result =~ "A case must match"
-      end
+      html(&UformComponents.coach_notes/1, %{
+        id: "n",
+        result: %Result{status: :ai, value: notes},
+        step_id: "step-1",
+        minutes: 600,
+        names: %{"reactjs" => "React.js"},
+        reference: reference
+      })
+    end
 
-      test "buttons are disabled once picked", %{variant: variant} do
-        assert count(card_html(variant: variant), "#c-check button[disabled]") == 0
-        assert count(card_html(variant: variant, picked: 2), "#c-check button[disabled]") == 4
-      end
+    test "keeps the suggestion in view and the rest behind Reference, with no Try this" do
+      doc = notes_html(true)
 
-      test "a fallback card shows the write-it-down line and the Standard session badge",
-           %{variant: variant} do
-        doc =
-          card_html(
-            variant: variant,
-            card: fallback_card(),
-            result: %Result{status: :fallback, reason: :overloaded}
-          )
+      assert text(doc, "#n-adjust") =~ "This step could take about"
+      assert count(doc, "#n-task") == 0
+      refute text(doc, "#n") =~ "Try this"
 
-        assert text(doc, "#c-reflect") =~ "Before you log it, write down one thing you learned."
-        assert count(doc, "#c-check") == 0
-        assert count(doc, "button[phx-click=pick_choice]") == 0
-        assert count(doc, "#c-doc") == 0
+      assert text(doc, "#n-more-toggle[aria-expanded=false]") == "Reference"
+      assert text(doc, "#n-more #n-carries") =~ "from React.js: Components map"
+      assert text(doc, "#n-more #n-carries") =~ "from your experience: You think in events."
+      assert text(doc, "#n-more #n-differs") =~ "State lives on the server."
+      assert text(doc, "#n-more #n-pitfalls") =~ "Large lists in assigns."
+      assert count(doc, ~s|#n-more a[href="https://hexdocs.pm/ecto"]|) == 1
+      assert count(doc, "#n-carries-more") == 0
+    end
 
-        [badge] = doc |> LazyHTML.query("#c-badge") |> Enum.to_list()
-        assert LazyHTML.attribute(badge, "data-status") == ["fallback"]
-        assert LazyHTML.text(badge) =~ "Standard session"
-        assert LazyHTML.text(badge) =~ "AI is overloaded"
-      end
+    test "without it the task and the first carry-over stay in view" do
+      doc = notes_html(false)
 
-      test "loading shows the skeleton", %{variant: variant} do
-        doc = card_html(variant: variant, state: :loading, card: nil, slot: nil, result: nil)
+      assert text(doc, "#n-task") =~ "Try this"
+      assert text(doc, "#n-carries") =~ "Components map"
+      refute text(doc, "#n-more") =~ "Components map"
+      assert text(doc, "#n-more #n-carries-more") =~ "You think in events."
+      assert text(doc, "#n-more-toggle") == "More from the coach"
+    end
 
-        assert count(doc, "#c-skeleton[aria-hidden=true]") == 1
-        assert LazyHTML.attribute(LazyHTML.query(doc, "section#c"), "aria-busy") == ["true"]
-        assert text(doc, "#c-badge[role=status]") =~ "Writing this session"
-        assert count(doc, "#c-idea, #c-task, #c-check, #c-topic") == 0
-      end
+    test "with nothing more than the micro-task, it is the badge row alone" do
+      plain = %{
+        @full_notes
+        | "carries_over" => [],
+          "differs" => [],
+          "pitfalls" => [],
+          "doc_links" => [],
+          "adjust" => %{"action" => "keep", "pct" => 0, "reason" => "Fine."}
+      }
 
-      test "while the cards load, a known topic keeps its lines", %{variant: variant} do
-        doc = card_html(variant: variant, state: :loading, card: nil, result: nil)
+      doc = notes_html(true, plain)
 
-        assert count(doc, "#c-skeleton") == 1
-        assert text(doc, "#c-topic") =~ "Topic 3 of 12 · Pattern matching"
-        assert text(doc, "#c-session") =~ "Session 2 of 7 · practise"
-      end
-
-      test "a doc link shows only when it passes the allow-list", %{variant: variant} do
-        card = %{sample_card() | doc_url: "https://example.com/elixir"}
-        assert count(card_html(variant: variant, card: card), "#c-doc") == 0
-      end
-
-      test "the topic's tally shows once it has answers", %{variant: variant} do
-        assert count(card_html(variant: variant), "#c-tally") == 0
-
-        doc = card_html(variant: variant, tally: %{right: 1, answered: 2})
-        assert text(doc, "#c-tally") =~ "1 of 2 right"
-      end
+      assert count(doc, "#n-badge") == 1
+      assert count(doc, "#n-refresh") == 1
+      assert doc |> LazyHTML.query("#n > div") |> Enum.count() == 1
     end
   end
 
@@ -532,7 +601,7 @@ defmodule UformWeb.UformComponentsTest do
     end
   end
 
-  defp card_html(overrides) do
+  defp card_html(overrides \\ []) do
     assigns =
       Map.merge(
         %{

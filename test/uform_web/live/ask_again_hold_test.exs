@@ -45,6 +45,7 @@ defmodule UformWeb.AskAgainHoldTest do
 
   test "Today's coach notes hold a retry that fails again", %{conn: conn, scope: scope} do
     path_fixture(scope, Date.utc_today())
+    session_cards_fixture(scope)
     script_llm(self(), %{transfer_notes: fn _ -> error(:overloaded) end})
     {:ok, view, _html} = live(conn, ~p"/today")
     render_async(view, 2_000)
