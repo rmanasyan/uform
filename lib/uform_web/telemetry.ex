@@ -75,9 +75,11 @@ defmodule UformWeb.Telemetry do
           "The time the connection spent waiting before being checked out for the query"
       ),
 
-      # LLM Metrics (the facade's `[:uform, :llm, :call]` span)
+      # LLM Metrics (the facade's `[:uform, :llm, :call]` span), without the
+      # faults the chaos panel injects
       counter("llm.call.count",
         event_name: [:uform, :llm, :call, :stop],
+        keep: &real_call?/1,
         tags: [:kind, :outcome],
         tag_values: &llm_tags/1
       ),
@@ -85,21 +87,24 @@ defmodule UformWeb.Telemetry do
         event_name: [:uform, :llm, :call, :stop],
         measurement: :duration,
         unit: {:native, :millisecond},
+        keep: &real_call?/1,
         tags: [:kind]
       ),
       sum("llm.call.input_tokens",
         event_name: [:uform, :llm, :call, :stop],
         measurement: :input_tokens,
+        keep: &real_call?/1,
         tags: [:kind]
       ),
       sum("llm.call.output_tokens",
         event_name: [:uform, :llm, :call, :stop],
         measurement: :output_tokens,
+        keep: &real_call?/1,
         tags: [:kind]
       ),
       counter("llm.call.failures",
         event_name: [:uform, :llm, :call, :stop],
-        keep: &(&1[:outcome] == :error),
+        keep: &(real_call?(&1) and &1[:outcome] == :error),
         tags: [:reason],
         tag_values: &llm_tags/1
       ),
@@ -113,6 +118,9 @@ defmodule UformWeb.Telemetry do
   end
 
   # Tags a reporter can show: a missing value would be dropped, so make it a string.
+  # Every injected fault carries the chaos adapter's model.
+  defp real_call?(metadata), do: metadata[:model] != "chaos"
+
   defp llm_tags(metadata) do
     Map.new(metadata, fn {k, v} -> {k, if(is_nil(v), do: "none", else: v)} end)
   end

@@ -75,4 +75,14 @@ defmodule UformWeb.LLMDashboardPageTest do
     assert [:llm, :call, :input_tokens] in names
     assert [:llm, :call, :output_tokens] in names
   end
+
+  test "the LLM metrics leave out injected chaos calls" do
+    llm = Enum.filter(UformWeb.Telemetry.metrics(), &match?([:llm, :call | _], &1.name))
+    assert length(llm) == 5
+
+    for metric <- llm do
+      refute metric.keep.(%{model: "chaos", outcome: :error}), inspect(metric.name)
+      assert metric.keep.(%{model: "claude-opus-5-5", outcome: :error}), inspect(metric.name)
+    end
+  end
 end

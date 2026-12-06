@@ -1,7 +1,8 @@
 defmodule UformWeb.LLMDashboardPage do
   @moduledoc """
   A LiveDashboard page for the app's LLM calls: today's calls, failures, tokens
-  against the daily budget and average latency, then a table of recent calls.
+  against the daily budget and average latency, without the chaos panel's
+  injected faults, then a table of recent calls, those included.
 
   It reads `Uform.LLM.Usage` only, never the Repo, and shows no user ids. Dev
   only: the router mounts the dashboard under the dev routes.
@@ -26,7 +27,7 @@ defmodule UformWeb.LLMDashboardPage do
     <.row>
       <:col>
         <.fields_card
-          title="Today (UTC)"
+          title="Today (UTC), chaos left out"
           fields={[
             {"Calls", @summary.calls},
             {"Failures", @summary.failures},

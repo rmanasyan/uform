@@ -37,12 +37,18 @@ defmodule Uform.LLM.Usage do
     |> to_int()
   end
 
-  @doc "Counts, failures by reason, tokens and average latency for `date` (UTC)."
+  @doc """
+  Counts, failures by reason, tokens and average latency for `date` (UTC).
+  Faults injected by the chaos panel (`model: "chaos"`) aren't the app's
+  traffic and are left out; `list_calls/1` still lists them.
+  """
   @spec summary(Date.t()) :: summary()
   def summary(%Date{} = date) do
+    day = date |> on_day() |> real()
+
     totals =
       Repo.one(
-        from c in on_day(date),
+        from c in day,
           select: %{
             calls: count(c.id),
             failures: count(c.id) |> filter(c.outcome == :error),
@@ -53,7 +59,7 @@ defmodule Uform.LLM.Usage do
       )
 
     by_reason =
-      from(c in on_day(date),
+      from(c in day,
         where: not is_nil(c.error_reason),
         group_by: c.error_reason,
         select: {c.error_reason, count(c.id)}
@@ -107,6 +113,10 @@ defmodule Uform.LLM.Usage do
     to_dt = DateTime.add(from_dt, 1, :day)
     from c in Call, where: c.inserted_at >= ^from_dt and c.inserted_at < ^to_dt
   end
+
+  # Without the chaos panel's rows. A bare `!=` would drop rows with no model
+  # too, since SQL compares NULL to nothing.
+  defp real(query), do: from(c in query, where: is_nil(c.model) or c.model != "chaos")
 
   defp to_int(%Decimal{} = d), do: Decimal.to_integer(d)
   defp to_int(n) when is_integer(n), do: n
