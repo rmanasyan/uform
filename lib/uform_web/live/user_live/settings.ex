@@ -12,60 +12,87 @@ defmodule UformWeb.UserLive.Settings do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} width="narrow">
-      <div class="text-center">
-        <.header>
-          Account Settings
-          <:subtitle>Manage your account email address and password settings</:subtitle>
-        </.header>
-      </div>
+      <.header>
+        Account Settings
+        <:subtitle :if={@guest}>
+          You're trying the demo. Add your email to keep your path and progress.
+        </:subtitle>
+      </.header>
 
-      <.form for={@email_form} id="email_form" phx-submit="update_email" phx-change="validate_email">
-        <.input
-          field={@email_form[:email]}
-          type="email"
-          label="Email"
-          autocomplete="username"
-          spellcheck="false"
-          required
-        />
-        <.button variant="primary" phx-disable-with="Changing...">Change Email</.button>
-      </.form>
+      <section id="email-settings" aria-labelledby="email-title">
+        <h2 id="email-title" class="text-lg text-ink">Email</h2>
+        <p class="mt-0.5 text-sm text-ink-muted">
+          {if @guest,
+            do: "uform sends a link to confirm it.",
+            else: "uform sends a link to the new address to confirm the change."}
+        </p>
+        <.panel class="mt-3 p-4 sm:p-5">
+          <.form
+            for={@email_form}
+            id="email_form"
+            phx-submit="update_email"
+            phx-change="validate_email"
+          >
+            <.input
+              field={@email_form[:email]}
+              type="email"
+              label="Email"
+              autocomplete="username"
+              spellcheck="false"
+              required
+            />
+            <.button
+              id="update-email"
+              variant={if @guest, do: "primary", else: "secondary"}
+              phx-disable-with="Sending…"
+              class="max-sm:w-full"
+            >
+              {if @guest, do: "Add email", else: "Change Email"}
+            </.button>
+          </.form>
+        </.panel>
+      </section>
 
-      <hr class="my-8 border-line" />
-
-      <p :if={@guest} id="guest_password_note" class="rounded-card bg-sunk p-4 text-sm text-ink-muted">
-        Add your email first to set a password.
-      </p>
-
-      <.form
-        :if={!@guest}
-        for={@password_form}
-        id="password_form"
-        action={~p"/users/update-password"}
-        method="post"
-        phx-change="validate_password"
-        phx-submit="update_password"
-        phx-trigger-action={@trigger_submit}
-      >
-        <.input
-          field={@password_form[:password]}
-          type="password"
-          label="New password"
-          autocomplete="new-password"
-          spellcheck="false"
-          required
-        />
-        <.input
-          field={@password_form[:password_confirmation]}
-          type="password"
-          label="Confirm new password"
-          autocomplete="new-password"
-          spellcheck="false"
-        />
-        <.button variant="primary" phx-disable-with="Saving...">
-          Save Password
-        </.button>
-      </.form>
+      <section id="password-settings" aria-labelledby="password-title" class="mt-10">
+        <h2 id="password-title" class="text-lg text-ink">Password</h2>
+        <p :if={@guest} id="guest_password_note" class="mt-0.5 text-sm text-ink-muted">
+          Add your email first to set a password.
+        </p>
+        <p :if={!@guest} class="mt-0.5 text-sm text-ink-muted">
+          Saving a new password logs you out on your other devices.
+        </p>
+        <.panel :if={!@guest} class="mt-3 p-4 sm:p-5">
+          <.form
+            for={@password_form}
+            id="password_form"
+            action={~p"/users/update-password"}
+            method="post"
+            phx-change="validate_password"
+            phx-submit="update_password"
+            phx-trigger-action={@trigger_submit}
+          >
+            <.input
+              field={@password_form[:password]}
+              type="password"
+              label="New password"
+              hint="At least 12 characters."
+              autocomplete="new-password"
+              spellcheck="false"
+              required
+            />
+            <.input
+              field={@password_form[:password_confirmation]}
+              type="password"
+              label="Confirm new password"
+              autocomplete="new-password"
+              spellcheck="false"
+            />
+            <.button id="update-password" phx-disable-with="Saving…" class="max-sm:w-full">
+              Save Password
+            </.button>
+          </.form>
+        </.panel>
+      </section>
     </Layouts.app>
     """
   end

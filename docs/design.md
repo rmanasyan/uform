@@ -214,6 +214,8 @@ From `uform_components.ex` and `path_components.ex`:
 - **App screens** (everything but `/`):
   - The shell is the top bar, which collapses to the bottom tab bar under 60rem (`shell:`). There is no sidebar: five destinations.
   - The current tab is marked by more than colour: a 2px `primary` indicator (under the top-bar tab, over the bottom tab) and, in the tab bar, the solid icon.
+  - A signed-out page passes `active={:log_in}` or `active={:sign_up}`, so the bar's own Log in or Sign up link takes `aria-current="page"` (ink text, or the sunk fill).
+  - Auth and settings: the head is left-aligned. Log in and Sign up hold their forms to `max-w-sm` on the canvas under it; Settings is a section per form (a head, a lede that says what saving does, the form in a panel) in the held `max-w-xl` column. One primary at most: the email link on Log in, Sign up, a guest's Add email; a member's Settings has none, since no one form leads.
   - The account menu is a disclosure (a button with `aria-expanded`, no `aria-haspopup`); Escape closes it and returns focus to the button. A guest's log out ends the demo for good, so it asks first in the `log-out-sheet`.
   - Tables and rows come before cards.
   - Controls are 32 to 40px with a 44px hit target.
