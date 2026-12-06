@@ -1579,7 +1579,7 @@ defmodule UformWeb.UformComponents do
   Diffs stored before `"budget_changed"` existed lack the key and render
   without the note. `names` maps skill keys to display names.
 
-  A removed step marked `"was" => "done"` (a done step a skill map's goal
+  A removed step marked `"was" => "done"` (a done step a change of field
   left behind) carries a tag, "done, kept in version N" with
   `previous_version` as N, and `data-was="done"` on its row. Entries
   without the mark render as before.
