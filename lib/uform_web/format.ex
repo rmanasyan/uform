@@ -165,6 +165,25 @@ defmodule UformWeb.Format do
   @spec count(integer(), String.t()) :: String.t()
   def count(n, singular) when is_integer(n), do: "#{n} #{noun(n, singular)}"
 
+  @doc """
+  A whole number with a comma between each group of three digits.
+
+      iex> UformWeb.Format.thousands(1000)
+      "1,000"
+      iex> UformWeb.Format.thousands(999)
+      "999"
+      iex> UformWeb.Format.thousands(1234567)
+      "1,234,567"
+  """
+  @spec thousands(integer()) :: String.t()
+  def thousands(n) when is_integer(n) do
+    n
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
   @doc ~s(The noun for `n` of a regular `singular`: "step" for 1, "steps" otherwise.)
   @spec noun(integer(), String.t()) :: String.t()
   def noun(1, singular), do: singular

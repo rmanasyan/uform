@@ -39,13 +39,13 @@ defmodule UformWeb.TodayLive do
   the next step; it is cached on its own step for later.
 
   "Check me" opens the readiness check in `#readiness-sheet`. `@readiness` is
-  `nil` or `%{step_id, phase, result, questions, answers, grade, error}` with
-  `phase` one of `:asking` (questions loading), `:answering`, `:grading`,
-  `:graded` and `:self_check` (the questions failed). It holds the id of the
-  step it was opened on: an answer that arrives for another step or after the
-  sheet closed is dropped, and Mark done in the sheet completes that step,
-  never one named by params. A failed call falls back to a self-check list or
-  to the answers beside what a good answer covers, each with Mark done.
+  `nil` or a `UformWeb.ReadinessCheck`, which holds the check's phase and
+  every transition; this module only runs its calls and moves focus. It holds
+  the id of the step it was opened on: an answer that arrives for another
+  step or after the check ended is dropped, and Mark done in the sheet
+  completes that step, never one named by params. A failed call falls back
+  to a self-check list or to the answers beside what a good answer covers,
+  each with Mark done.
   """
   use UformWeb, :live_view
 
@@ -57,7 +57,7 @@ defmodule UformWeb.TodayLive do
   alias Uform.Paths.{PathStep, Progress}
   alias Uform.Planning.Schedule
   alias Uform.Profiles
-  alias UformWeb.{CoachCalls, CoachText, PlanText, PlanUpdates}
+  alias UformWeb.{CoachCalls, CoachText, PlanText, PlanUpdates, ReadinessCheck}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -156,8 +156,8 @@ defmodule UformWeb.TodayLive do
         %{assigns: %{status: :ready, progress: %Progress{next_step: %PathStep{id: id}}}} = socket
       ) do
     case socket.assigns.readiness do
-      %{step_id: ^id} = readiness ->
-        {:noreply, socket |> assign(readiness: %{readiness | open?: true}) |> focus_readiness()}
+      %ReadinessCheck{step_id: ^id} = check ->
+        {:noreply, show_check(socket, ReadinessCheck.reopen(check))}
 
       _none_or_other ->
         {:noreply, start_questions(socket, id)}
@@ -168,55 +168,55 @@ defmodule UformWeb.TodayLive do
   def handle_event(
         "answers_changed",
         params,
-        %{assigns: %{readiness: %{phase: :answering} = readiness}} = socket
+        %{assigns: %{readiness: %ReadinessCheck{phase: :answering} = check}} = socket
       ),
-      do:
-        {:noreply,
-         assign(socket, readiness: settle_error(%{readiness | drafts: typed_answers(params)}))}
+      do: {:noreply, assign(socket, readiness: ReadinessCheck.edit(check, typed_answers(params)))}
 
   # Ask again on a fallback: the questions again, or the grade again for the
-  # same answers. The fallback stays on screen with Ask again busy; `retrying`
-  # makes a second press do nothing.
+  # same answers. The fallback stays on screen with Ask again busy, and a
+  # second press does nothing.
   def handle_event(
         "retry_readiness",
         _params,
-        %{assigns: %{readiness: %{phase: :self_check, retrying: false, step_id: id} = r}} = socket
-      ),
-      do: {:noreply, retry_questions(socket, r, id)}
+        %{assigns: %{readiness: %ReadinessCheck{} = check}} = socket
+      ) do
+    case ReadinessCheck.retry(check) do
+      {:questions, check} ->
+        {:noreply, socket |> assign(readiness: check) |> ask_questions(check.step_id)}
 
-  def handle_event(
-        "retry_readiness",
-        _params,
-        %{
-          assigns: %{
-            readiness:
-              %{
-                phase: :graded,
-                retrying: false,
-                grade: %Result{status: :fallback},
-                answers: answers
-              } = r
-          }
-        } = socket
-      ),
-      do: {:noreply, retry_grade(socket, r, answers)}
+      {:grade, check, answers} ->
+        {:noreply, socket |> assign(readiness: check) |> ask_grade(check, answers)}
 
+      :ignore ->
+        {:noreply, socket}
+    end
+  end
+
+  # The form stays on screen (read-only) while the answers are graded; bad
+  # answers get one message, on the field that needs the fix.
   def handle_event(
         "submit_answers",
         params,
-        %{assigns: %{readiness: %{phase: :answering} = readiness}} = socket
+        %{assigns: %{readiness: %ReadinessCheck{phase: :answering} = check}} = socket
       ) do
-    typed = typed_answers(params)
-    readiness = %{readiness | drafts: typed}
+    case ReadinessCheck.submit(check, typed_answers(params)) do
+      {:ok, check, answers} ->
+        {:noreply, socket |> show_check(check) |> ask_grade(check, answers)}
 
-    case Coach.check_answers(typed) do
-      {:ok, answers} -> {:noreply, start_grade(socket, readiness, answers)}
-      {:error, :bad_answers} -> {:noreply, bad_answers(socket, readiness)}
+      {:error, check} ->
+        {:noreply,
+         socket
+         |> assign(readiness: check)
+         |> push_event("focus", %{to: "#answer-#{check.error.field}"})}
     end
   end
 
   # Mark done in the sheet completes the step the check was opened on.
-  def handle_event("readiness_done", _params, %{assigns: %{readiness: %{step_id: id}}} = socket) do
+  def handle_event(
+        "readiness_done",
+        _params,
+        %{assigns: %{readiness: %ReadinessCheck{step_id: id}}} = socket
+      ) do
     before = socket.assigns.progress
 
     case Paths.complete_step(socket.assigns.current_scope, id) do
@@ -234,9 +234,9 @@ defmodule UformWeb.TodayLive do
   def handle_event(
         "close_readiness",
         _params,
-        %{assigns: %{readiness: %{} = readiness}} = socket
+        %{assigns: %{readiness: %ReadinessCheck{} = check}} = socket
       ),
-      do: {:noreply, assign(socket, readiness: hide_readiness(readiness))}
+      do: {:noreply, assign(socket, readiness: ReadinessCheck.hide(check))}
 
   # Keep studying ends the check.
   def handle_event("finish_readiness", _params, socket),
@@ -261,7 +261,7 @@ defmodule UformWeb.TodayLive do
   end
 
   def handle_async({:readiness, :questions}, {:ok, {id, {:ok, %Result{} = result}}}, socket),
-    do: {:noreply, questions_arrived(socket, id, result)}
+    do: {:noreply, arrived(socket, id, &ReadinessCheck.questions_arrived(&1, result))}
 
   # the step is gone (replanned away)
   def handle_async({:readiness, :questions}, {:ok, {id, {:error, :not_found}}}, socket),
@@ -269,10 +269,13 @@ defmodule UformWeb.TodayLive do
 
   def handle_async({:readiness, :questions}, {:exit, _reason}, socket) do
     case socket.assigns.readiness do
-      %{step_id: id} ->
+      %ReadinessCheck{step_id: id} ->
         case Coach.readiness_questions_fallback(socket.assigns.current_scope, id, :unavailable) do
-          {:ok, %Result{} = result} -> {:noreply, questions_arrived(socket, id, result)}
-          {:error, :not_found} -> {:noreply, readiness_gone(socket, id)}
+          {:ok, %Result{} = result} ->
+            {:noreply, arrived(socket, id, &ReadinessCheck.questions_arrived(&1, result))}
+
+          {:error, :not_found} ->
+            {:noreply, readiness_gone(socket, id)}
         end
 
       nil ->
@@ -281,15 +284,19 @@ defmodule UformWeb.TodayLive do
   end
 
   def handle_async({:readiness, :grade}, {:ok, {id, {:ok, %Result{} = result}}}, socket),
-    do: {:noreply, grade_arrived(socket, id, result)}
+    do: {:noreply, arrived(socket, id, &ReadinessCheck.grade_arrived(&1, result))}
 
   def handle_async({:readiness, :grade}, {:ok, {id, {:error, _reason}}}, socket),
     do: {:noreply, readiness_gone(socket, id)}
 
   def handle_async({:readiness, :grade}, {:exit, _reason}, socket) do
     case socket.assigns.readiness do
-      %{step_id: id} -> {:noreply, grade_arrived(socket, id, Coach.grade_fallback(:unavailable))}
-      nil -> {:noreply, socket}
+      %ReadinessCheck{step_id: id} ->
+        result = Coach.grade_fallback(:unavailable)
+        {:noreply, arrived(socket, id, &ReadinessCheck.grade_arrived(&1, result))}
+
+      nil ->
+        {:noreply, socket}
     end
   end
 
@@ -299,224 +306,82 @@ defmodule UformWeb.TodayLive do
 
   ## Readiness check
 
-  defp start_questions(socket, id) do
+  defp start_questions(socket, id),
+    do: socket |> show_check(ReadinessCheck.new(id)) |> ask_questions(id)
+
+  defp ask_questions(socket, id) do
     scope = socket.assigns.current_scope
 
-    socket
-    |> assign(readiness: new_readiness(id))
-    |> focus_readiness()
-    |> start_async({:readiness, :questions}, fn -> {id, Coach.readiness_questions(scope, id)} end,
+    start_async(
+      socket,
+      {:readiness, :questions},
+      fn -> {id, Coach.readiness_questions(scope, id)} end,
       supervisor: Uform.TaskSupervisor
     )
   end
 
-  defp retry_questions(socket, readiness, id) do
-    scope = socket.assigns.current_scope
-
-    socket
-    |> assign(readiness: %{readiness | retrying: true})
-    |> start_async({:readiness, :questions}, fn -> {id, Coach.readiness_questions(scope, id)} end,
-      supervisor: Uform.TaskSupervisor
-    )
-  end
-
-  defp retry_grade(
+  defp ask_grade(
          socket,
-         %{step_id: id, questions: %Readiness{} = questions} = readiness,
+         %ReadinessCheck{step_id: id, questions: %Readiness{} = questions},
          answers
        ) do
     scope = socket.assigns.current_scope
 
-    socket
-    |> assign(readiness: %{readiness | retrying: true})
-    |> start_async(
+    start_async(
+      socket,
       {:readiness, :grade},
       fn -> {id, Coach.grade_readiness(scope, id, questions, answers)} end,
       supervisor: Uform.TaskSupervisor
     )
   end
 
-  defp new_readiness(id) do
-    %{
-      retrying: false,
-      step_id: id,
-      open?: true,
-      phase: :asking,
-      result: nil,
-      questions: nil,
-      self_check: nil,
-      drafts: ["", "", ""],
-      answers: nil,
-      grade: nil,
-      error: nil
-    }
-  end
-
-  # The form stays on screen (read-only) while the answers are graded.
-  defp start_grade(
-         socket,
-         %{step_id: id, questions: %Readiness{} = questions} = readiness,
-         answers
-       ) do
-    scope = socket.assigns.current_scope
-
-    socket
-    |> assign(readiness: %{readiness | phase: :grading, answers: answers, error: nil})
-    |> focus_readiness()
-    |> start_async(
-      {:readiness, :grade},
-      fn -> {id, Coach.grade_readiness(scope, id, questions, answers)} end,
-      supervisor: Uform.TaskSupervisor
-    )
-  end
-
-  # One message per cause, on the field that needs the fix.
-  defp bad_answers(socket, %{drafts: drafts} = readiness) do
-    error =
-      case Enum.find_index(drafts, &(String.length(String.trim(&1)) > Coach.max_answer_chars())) do
-        nil ->
-          %{kind: :blank, field: 1, message: "Answer at least one question."}
-
-        index ->
-          count = drafts |> Enum.at(index) |> String.trim() |> String.length()
-
-          %{
-            kind: :long,
-            field: index + 1,
-            message:
-              "Answer #{index + 1} is #{thousands(count)} characters; keep it to " <>
-                "#{thousands(Coach.max_answer_chars())} or fewer."
-          }
-      end
-
-    socket
-    |> assign(readiness: %{readiness | error: error})
-    |> push_event("focus", %{to: "#answer-#{error.field}"})
-  end
-
-  defp thousands(n) do
-    n
-    |> Integer.to_string()
-    |> String.reverse()
-    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
-    |> String.reverse()
-  end
-
-  defp questions_arrived(socket, id, %Result{} = result) do
-    case socket.assigns.readiness do
-      %{step_id: ^id, phase: phase, retrying: retrying} = readiness
-      when phase == :asking or (phase == :self_check and retrying) ->
-        readiness =
-          case result do
-            %Result{status: :ai, value: %Readiness{} = questions} ->
-              %{readiness | phase: :answering, result: result, questions: questions}
-
-            %Result{status: :fallback, value: lines} ->
-              %{readiness | phase: :self_check, result: result, self_check: lines}
-          end
-
-        # a retry that fails again keeps focus on Ask again
-        socket
-        |> assign(readiness: settle_closed(%{readiness | retrying: false}))
-        |> focus_unless_failed_again(phase, result)
-
-      _closed_or_moved_on ->
-        socket
+  # A call's result for the check still on step `id`; one for another step,
+  # or after the check ended, is dropped.
+  defp arrived(socket, id, transition) do
+    with %ReadinessCheck{step_id: ^id} = check <- socket.assigns.readiness,
+         {:ok, next, focus} <- transition.(check) do
+      socket |> assign(readiness: next) |> push_focus(focus)
+    else
+      _stale -> socket
     end
   end
 
-  defp grade_arrived(socket, id, %Result{} = result) do
-    case socket.assigns.readiness do
-      %{step_id: ^id, phase: phase, retrying: retrying} = readiness
-      when phase == :grading or (phase == :graded and retrying) ->
-        socket
-        |> assign(
-          readiness: settle_closed(%{readiness | phase: :graded, grade: result, retrying: false})
-        )
-        |> focus_unless_failed_again(phase, result)
+  defp show_check(socket, %ReadinessCheck{} = check),
+    do: socket |> assign(readiness: check) |> push_focus(ReadinessCheck.focus(check))
 
-      _closed_or_moved_on ->
-        socket
-    end
-  end
+  defp push_focus(socket, nil), do: socket
+  defp push_focus(socket, %{} = focus), do: push_event(socket, "focus", focus)
 
-  defp focus_unless_failed_again(socket, phase, result) do
-    if phase in [:self_check, :graded] and result.status == :fallback,
-      do: socket,
-      else: focus_readiness(socket)
-  end
-
-  defp readiness_gone(%{assigns: %{readiness: %{step_id: id}}} = socket, id),
+  defp readiness_gone(%{assigns: %{readiness: %ReadinessCheck{step_id: id}}} = socket, id),
     do: socket |> assign(readiness: nil) |> refuse("That step isn't on your path.")
 
   defp readiness_gone(socket, _other), do: socket
 
-  # What closing leaves behind: nothing after failed questions (so the next
-  # press asks again), the answers form after a failed grade, else the check
-  # as it is, hidden.
-  defp hide_readiness(%{phase: :self_check}), do: nil
-
-  defp hide_readiness(%{phase: :graded, grade: %Result{status: :fallback}} = readiness),
-    do: %{readiness | open?: false, phase: :answering, grade: nil, answers: nil, retrying: false}
-
-  defp hide_readiness(readiness), do: %{readiness | open?: false}
-
-  # An answer that lands while the sheet is closed is settled as if it closed then.
-  defp settle_closed(%{open?: true} = readiness), do: readiness
-  defp settle_closed(readiness), do: hide_readiness(readiness)
-
-  # A corrected answer stops being flagged.
-  defp settle_error(%{error: nil} = readiness), do: readiness
-
-  defp settle_error(%{error: %{kind: kind, field: n}, drafts: drafts} = readiness) do
-    fixed? =
-      case kind do
-        :blank -> Enum.any?(drafts, &(String.trim(&1) != ""))
-        :long -> String.length(String.trim(Enum.at(drafts, n - 1))) <= Coach.max_answer_chars()
-      end
-
-    if fixed?, do: %{readiness | error: nil}, else: readiness
-  end
-
-  # Moves focus into the sheet, onto what the phase leaves to do: the loading
-  # region (so Tab never reaches the page behind the modal), the first
-  # answer, or the lead action of a result.
-  defp focus_readiness(%{assigns: %{readiness: %{open?: true} = readiness}} = socket),
-    do: push_event(socket, "focus", readiness_focus(readiness))
-
-  defp focus_readiness(socket), do: socket
-
-  # Mark done is focused only after a pass, so Enter never completes a step
-  # without evidence; a failure lands on its list.
-  defp readiness_focus(%{phase: :asking}), do: %{to: "#readiness-loading"}
-  defp readiness_focus(%{phase: :answering}), do: %{to: "#answer-1", end: true}
-  defp readiness_focus(%{phase: :grading}), do: %{to: "#submit-answers"}
-  defp readiness_focus(%{phase: :self_check}), do: %{to: "#readiness-fallback"}
-
-  defp readiness_focus(%{phase: :graded, grade: %Result{status: :fallback}}),
-    do: %{to: "#readiness-fallback"}
-
-  defp readiness_focus(%{phase: :graded, grade: result}),
-    do: %{to: if(pass?(result), do: "#readiness-mark-done", else: "#readiness-keep-studying")}
-
   # A check on a step that isn't current any more (replanned, done elsewhere),
   # or with no path left.
   defp drop_stale_readiness(
-         %{assigns: %{readiness: %{step_id: id}, progress: %Progress{next_step: next}}} = socket
+         %{
+           assigns: %{
+             readiness: %ReadinessCheck{step_id: id},
+             progress: %Progress{next_step: next}
+           }
+         } = socket
        ) do
     if match?(%PathStep{id: ^id}, next), do: socket, else: assign(socket, readiness: nil)
   end
 
   defp drop_stale_readiness(socket), do: socket
 
-  defp pass?(%Result{status: :ai, value: %ReadinessGrade{pass: pass}}), do: pass
-  defp pass?(%Result{}), do: false
-
   defp typed_answers(%{"answers" => %{} = answers}) do
-    for n <- ~w(1 2 3), do: if(is_binary(answers[n]), do: answers[n], else: "")
+    for n <- 1..Readiness.count() do
+      case answers[Integer.to_string(n)] do
+        text when is_binary(text) -> text
+        _missing -> ""
+      end
+    end
   end
 
-  defp typed_answers(_params), do: ["", "", ""]
+  defp typed_answers(_params), do: List.duplicate("", Readiness.count())
 
   ## Loading
 
@@ -955,7 +820,7 @@ defmodule UformWeb.TodayLive do
   # for. Every outcome ends in Mark done, which acts on the step the check
   # was opened on. One short status line announces each phase; the body
   # itself is not a live region.
-  attr :readiness, :map, required: true
+  attr :readiness, ReadinessCheck, required: true
   attr :step, PathStep, required: true
 
   defp readiness_sheet(assigns) do
@@ -992,11 +857,13 @@ defmodule UformWeb.TodayLive do
 
   # The lede: where the questions will land, so the sheet doesn't jump.
   defp readiness_lede(assigns) do
+    assigns = assign(assigns, :max_chars, Format.thousands(Coach.max_answer_chars()))
+
     ~H"""
     <div class="mb-4 space-y-2">
       <.ai_badge id={@id} status={@status} label={@label} />
       <p class="text-sm text-ink-muted text-pretty">
-        Three questions about {@step.name}. Answer in your own words, up to 1,000 characters each.
+        Three questions about {@step.name}. Answer in your own words, up to {@max_chars} characters each.
       </p>
     </div>
     """
@@ -1022,18 +889,18 @@ defmodule UformWeb.TodayLive do
     """
   end
 
-  attr :readiness, :map, required: true
+  attr :readiness, ReadinessCheck, required: true
   attr :step, PathStep, required: true
 
   defp readiness_form(assigns) do
+    %ReadinessCheck{drafts: drafts, error: error, phase: phase} = assigns.readiness
+    values = drafts |> Enum.with_index(1) |> Map.new(fn {text, n} -> {"#{n}", text} end)
+    errors = if error, do: [{"#{error.field}", {error.message, []}}], else: []
+
     assigns =
       assign(assigns,
-        busy?: assigns.readiness.phase == :grading,
-        form:
-          to_form(
-            Map.new(Enum.with_index(assigns.readiness.drafts, 1), fn {t, n} -> {"#{n}", t} end),
-            as: :answers
-          )
+        busy?: phase == :grading,
+        form: to_form(values, as: :answers, errors: errors)
       )
 
     ~H"""
@@ -1058,11 +925,9 @@ defmodule UformWeb.TodayLive do
           {n}. <.coach_text text={question.prompt} />
         </p>
         <.input
+          field={@form["#{n}"]}
           id={"answer-#{n}"}
-          name={"answers[#{n}]"}
-          value={Enum.at(@readiness.drafts, n - 1)}
           type="textarea"
-          errors={answer_errors(@readiness.error, n)}
           readonly={@busy?}
           phx-debounce="300"
           aria-labelledby={"question-#{n}-prompt"}
@@ -1088,10 +953,7 @@ defmodule UformWeb.TodayLive do
     """
   end
 
-  defp answer_errors(%{field: n, message: message}, n), do: [message]
-  defp answer_errors(_error, _n), do: []
-
-  attr :readiness, :map, required: true
+  attr :readiness, ReadinessCheck, required: true
   attr :step, PathStep, required: true
 
   defp readiness_self_check(assigns) do
@@ -1111,7 +973,7 @@ defmodule UformWeb.TodayLive do
     """
   end
 
-  attr :readiness, :map, required: true
+  attr :readiness, ReadinessCheck, required: true
 
   defp readiness_result(assigns) do
     assigns = assign(assigns, :result, assigns.readiness.grade)
