@@ -38,15 +38,19 @@ defmodule ExportAgentLogs do
     * `url-credentials`: `user:password@` in URLs
     * `secret-assignment`: `…KEY=`, `…SECRET=`, `…TOKEN=`, `…PASSWORD=`,
       `…PASS=`, `…DATABASE_URL=` and `…ACCESS_CODE=` values, and
-      `…api_key=`, `…token=`, `…secret=` and `…password=` in any case
+      `…api_key=`, `…api-key=`, `…token=`, `…secret=` and `…password=` in
+      any case
     * `secret-header`: `…api-key:`, `…token:`, `…secret:`, `…password:` and
       `…authorization:` values (headers, YAML, keyword lists), with any
       `Bearer`, `Basic` or `Token` scheme
-    * `secret-json-field`: the value of a JSON field whose name ends in
-      password, secret, token or api key, as a real key or in JSON text
+    * `secret-json-field`: the quoted value of a field whose name ends in
+      password, secret, token, api key or authorization: a real key, or in
+      JSON, map, keyword or tuple text (`"k": "v"`, `'k': 'v'`, `"k" => "v"`,
+      `{"k", "v"}`)
     * `webhook-path`: `/api/deploy/<token>`
-    * `base64`: runs of 40+ `[A-Za-z0-9+/_-]` (plus `=` padding) mixing upper
-      case, lower case, digits and `+` or `/`
+    * `base64`: runs of 40+ `[A-Za-z0-9+/_-]` (plus `=` padding) split by `+`
+      or `/`, with a segment of 16+ characters mixing upper case, lower case
+      and digits
     * `token`: runs of 32+ `[A-Za-z0-9_-]` mixing upper case, lower case and
       digits, except tool-use, message, request and call ids
     * `email`: addresses other than `noreply@anthropic.com` and the example
@@ -79,6 +83,8 @@ defmodule ExportAgentLogs do
   # Never a placeholder, an empty string or an earlier [redacted].
   @quoted_value ~S/(\\*)(["'])(?![$<\[{\s]|\2\3)(?:(?!\2\3).)+(?:\2\3)?/
   @bare_start ~S/(?![$<\[{=&,;)}\]*\s"'])/
+  # The names whose values are secrets in fields and real keys.
+  @secret_names "password|secret|token|api[_-]?key|authorization"
 
   @doc "Runs the export with the command-line arguments; see the moduledoc."
   @spec main([String.t()]) :: :ok
@@ -340,7 +346,8 @@ defmodule ExportAgentLogs do
       count(stats, kept)
     else
       :error -> %{stats | skipped: stats.skipped + 1}
-      _ignored -> stats
+      :ignore -> stats
+      nil -> stats
     end
   end
 
@@ -451,7 +458,7 @@ defmodule ExportAgentLogs do
           name_rules(identity.name),
           username_rules(user)
         ]),
-      secret_key: ~r/(?:password|secret|token|api[_-]?key)$/i,
+      secret_key: regex("(?:#{@secret_names})$", "i"),
       account_key: ~r/(?:account|organization)_?(?:uuid|id)$/i
     }
   end
@@ -484,8 +491,8 @@ defmodule ExportAgentLogs do
       replace_if(
         "=",
         regex(
-          @word_before <>
-            ~S/([A-Za-z0-9_]*(?:api_?key|token|secret|password))=/ <> secret_value(~S/[^\s"']+/),
+          ~S/(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password))=/ <>
+            secret_value(~S/[^\s"']+/),
           "i"
         ),
         "\\1=[redacted]"
@@ -501,11 +508,27 @@ defmodule ExportAgentLogs do
         ),
         "\\1[redacted]"
       ),
-      # secret-json-field, in JSON text: the value runs to the quote that
-      # matches its opening one, however deeply it's escaped
+      # secret-json-field: a quoted value under a secret-named key in JSON,
+      # map or keyword text (`"k": "v"`, `'k': 'v'`, `"k" => "v"`) or in a
+      # tuple (`{"k", "v"}`). The value runs to the quote that matches its
+      # opening one, however deeply it's escaped; placeholders stay.
       replace_if(
-        ~s("),
-        ~r/((?:password|secret|token|api[_-]?key)\\*"\s*:\s*(\\*)")(?:(?!\2").)+/i,
+        ["\"", "'"],
+        regex(
+          "((?:#{@secret_names})" <>
+            ~S/\\*["']?\s*(?::|=>)\s*(\\*)(["']))(?![$<{\[]|\2\3)(?:(?!\2\3).)+/,
+          "i"
+        ),
+        "\\1[redacted]"
+      ),
+      replace_if(
+        "{",
+        regex(
+          ~S/(\{\s*\\*["'][A-Za-z0-9_-]*/ <>
+            "(?:#{@secret_names})" <>
+            ~S/\\*["']\s*,\s*(\\*)(["']))(?![$<{\[]|\2\3)(?:(?!\2\3).)+/,
+          "i"
+        ),
         "\\1[redacted]"
       ),
       # webhook-path
@@ -574,10 +597,10 @@ defmodule ExportAgentLogs do
         do: [replace_words([Enum.map_join(words, "\\s+", &escape/1)], "i", "[name]")],
         else: []
 
-    parts =
+    each_part =
       if parts == [], do: [], else: [replace_words(Enum.map(parts, &escape/1), "i", "[name]")]
 
-    full ++ parts
+    full ++ each_part
   end
 
   defp username_rules(nil), do: []
@@ -618,7 +641,14 @@ defmodule ExportAgentLogs do
     mixed?(run) and not String.starts_with?(run, ~w(toolu_ srvtoolu_ msg_ req_ call_))
   end
 
-  defp base64?(run), do: mixed?(run) and String.contains?(run, ["+", "/"])
+  # Split by `+` and `/`, one segment must be long and mixed, as in a real
+  # secret; a path's segments rarely mix upper case, lower case and digits.
+  defp base64?(run) do
+    case String.split(run, ["+", "/"]) do
+      [_no_separator] -> false
+      segments -> Enum.any?(segments, &(byte_size(&1) >= 16 and mixed?(&1)))
+    end
+  end
 
   # Whether a run has an upper-case letter, a lower-case letter and a digit.
   defp mixed?(run), do: mixed?(run, false, false, false)

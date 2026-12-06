@@ -30,7 +30,20 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
   text = &JSON.encode!(%{"type" => "text", "text" => &1})
   key = "sk-" <> "ant-" <> "api03-" <> String.duplicate("q", 24)
   token = "ghp_" <> String.duplicate("Ab3", 12)
-  base64 = String.duplicate("Ab3+", 8) <> String.duplicate("Cd4/", 8)
+  # A standard-base64 secret (as `mix phx.gen.secret` makes) from the first
+  # seed whose `+` or `/` leaves a 16+ character mixed segment.
+  mixed? = &(byte_size(&1) >= 16 and &1 =~ ~r/[A-Z]/ and &1 =~ ~r/[a-z]/ and &1 =~ ~r/\d/)
+
+  base64 = fn hash ->
+    Enum.find_value(1..100, fn seed ->
+      secret = Base.encode64(:crypto.hash(hash, "uform-#{seed}"))
+      segments = String.split(secret, ["+", "/"])
+      if length(segments) > 1 and Enum.any?(segments, mixed?), do: secret
+    end)
+  end
+
+  base64_44 = base64.(:sha256)
+  base64_64 = base64.(:sha384)
   uuid = "7e2c41d0-" <> "1a2b-4c3d-8e9f-0a1b2c3d4e5f"
   png = "iVBORw0KGgo" <> "AAAANSUhEUgAAAAEAAAAB"
   jpeg = "/9j/4AAQ" <> "SkZJRgABAQ"
@@ -46,6 +59,8 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
      "qsecret78"},
     {"secret-assignment", "a query parameter", text.("GET /v1?access_token=qptoken99&x=1"),
      "qptoken99"},
+    {"secret-assignment", "a hyphenated parameter", text.("GET /v1?api-key=hyphenkey7"),
+     "hyphenkey7"},
     {"secret-header", "an API key header", text.("curl -H 'x-api-key: hdrsecret1'"),
      "hdrsecret1"},
     {"secret-header", "a bearer token", text.("Authorization: Bearer hdrsecret2"), "hdrsecret2"},
@@ -54,9 +69,16 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
      "rtvalue01"},
     {"secret-json-field", "a real key", JSON.encode!(%{"databasePassword" => "dbvalue02"}),
      "dbvalue02"},
+    {"secret-json-field", "an authorization field",
+     text.(JSON.encode!(%{"Authorization" => "Bearer jsonauth99"})), "jsonauth99"},
+    {"secret-json-field", "a header tuple",
+     text.(~s(headers: [{"authorization", "Bearer tupleauth9"}])), "tupleauth9"},
+    {"secret-json-field", "an Elixir map", text.(~s(%{"password" => "arrowpw55"})), "arrowpw55"},
+    {"secret-json-field", "a Python dict", text.("{'password': 'pydictpw6'}"), "pydictpw6"},
     {"webhook-path", "a deploy hook",
      text.("curl https://deploy.example.net/api/deploy/Wh00deploy11"), "Wh00deploy11"},
-    {"base64", "a generated secret", text.("secret #{base64} here"), base64},
+    {"base64", "a 44-character secret", text.("secret #{base64_44} here"), base64_44},
+    {"base64", "a 64-character secret", text.("secret #{base64_64} here"), base64_64},
     {"token", "a bearer token", text.("ci uses #{token}"), token},
     {"email", "an address", text.("write to someone@corp.io"), "someone@corp.io"},
     {"account-id", "a real key", JSON.encode!(%{"ownerAccountUuid" => uuid}), uuid},
@@ -66,11 +88,15 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
     {"home-path", "a project dir", text.("dir -Users-adaq-Code-uform"), "-Users-adaq-"},
     {"home-path", "a URL-encoded path", text.("?file=%2FUsers%2Fadaq%2Fnotes"),
      "%2FUsers%2Fadaq"},
+    {"home-path", "a lower-case URL-encoded path", text.("?file=%2fusers%2fadaq%2fnotes"),
+     "%2fusers%2fadaq"},
     {"hostname", "the machine", text.("ssh Adas-MacBook-Pro.local"), "Adas-MacBook-Pro"},
     {"owner-name", "a name part", text.("thanks, QUILL"), "QUILL"},
     {"username", "the user", text.("logged in as adaq"), "adaq"},
     {"image", "an image block",
      JSON.encode!(%{"type" => "image", "source" => %{"data" => "AAAA"}}), "AAAA"},
+    {"image", "a document block",
+     JSON.encode!(%{"type" => "document", "source" => %{"data" => "JVBE"}}), "JVBE"},
     {"image", "a data URI", text.("inline data:image/png;base64,AAAA"), "data:image/"},
     {"image", "PNG base64", text.(png), png},
     {"image", "JPEG base64", text.(jpeg), jpeg},
@@ -114,7 +140,17 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
       JSON.encode!(%{"text" => "POST /api/deploy/[redacted] with [redacted-token]"}),
       JSON.encode!(%{"text" => "mail [email], noreply@anthropic.com or alex@example.com"}),
       JSON.encode!(%{"text" => "[name] on [hostname] in ~/Code/uform, -~-Code-uform, as user"}),
+      JSON.encode!(%{
+        "text" => ~s(%{"token" => "${TOKEN}", "secret" => "<secret>", "password" => ""})
+      }),
+      JSON.encode!(%{"text" => ~s([{"authorization", "[redacted]"}] {'password': '[redacted]'})}),
+      JSON.encode!(%{"Authorization" => "[redacted]", "text" => "api-key=$API_KEY"}),
       JSON.encode!(%{"text" => "see docs/plans/2026-12-06-m6-polish.md and lib/uform/coach.ex"}),
+      JSON.encode!(%{
+        "text" =>
+          "~/Code/uform/priv/repo/migrations/20261204120000_create_skills.exs and " <>
+            "docs/plans/2026-12-06-session-cards.md"
+      }),
       JSON.encode!(%{"id" => "toolu_01" <> String.duplicate("Xy7", 10)}),
       JSON.encode!(%{"text" => "\nnoreply@anthropic.com\n"})
     ]
@@ -133,6 +169,7 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
 
       assert status == 1
       assert out =~ "#{path}:0: binary\n"
+      assert out =~ "#{path}:2: email\n"
       refute out =~ "someone@corp.io"
     end
 
@@ -145,22 +182,21 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
     end
 
     test "when grep fails", %{dir: dir} do
-      bin = Path.join(dir, "bin")
-      File.mkdir_p!(bin)
-
-      File.write!(
-        Path.join(bin, "grep"),
-        "#!/bin/sh\necho 'grep: simulated failure' >&2\nexit 2\n"
-      )
-
-      File.chmod!(Path.join(bin, "grep"), 0o755)
       path = Path.join(dir, "clean.jsonl")
       File.write!(path, ~s({"t":"x"}\n))
 
-      env = [{"PATH", bin <> ":" <> System.get_env("PATH")} | @env]
+      assert {"check_logs_clean: a scan failed\n", 2} =
+               check_with_shim(dir, "grep", "echo 'grep: simulated failure' >&2\nexit 2", path)
+    end
+
+    # A middle stage killed by a signal: under bash (macOS /bin/sh) the
+    # pipeline's status is only the last stage's.
+    test "when a pipeline stage is killed", %{dir: dir} do
+      path = Path.join(dir, "planted.jsonl")
+      File.write!(path, ~s({"t":"mail someone@corp.io"}\n))
 
       assert {"check_logs_clean: a scan failed\n", 2} =
-               System.cmd("sh", [@script, path], env: env, stderr_to_stdout: true)
+               check_with_shim(dir, "cut", "kill -9 $$", path)
     end
   end
 
@@ -191,6 +227,16 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
 
   defp check(paths) do
     System.cmd("sh", [@script | paths], env: @env, stderr_to_stdout: true)
+  end
+
+  # Runs the check with a fake `command` first on the PATH.
+  defp check_with_shim(dir, command, body, path) do
+    bin = Path.join(dir, "bin")
+    File.mkdir_p!(bin)
+    File.write!(Path.join(bin, command), "#!/bin/sh\n#{body}\n")
+    File.chmod!(Path.join(bin, command), 0o755)
+    env = [{"PATH", bin <> ":" <> System.get_env("PATH")} | @env]
+    System.cmd("sh", [@script, path], env: env, stderr_to_stdout: true)
   end
 
   defp git!(dir, args) do

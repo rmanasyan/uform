@@ -5,7 +5,7 @@ description: Export sanitized Claude Code session logs into agent-logs/ for the 
 Export the agent session logs for the submission:
 
 1. Run `elixir scripts/export_agent_logs.exs`. It rebuilds `agent-logs/claude-code/` from this project's Claude Code transcripts (the `~/.claude/projects/` dir named after this checkout, plus its `.claude/worktrees/` dirs), subagent transcripts included, and writes the index `agent-logs/README.md`. It prints one summary line and nothing from the logs. It keeps only the user, assistant and system messages, replaces images and documents, drops thinking signatures, redacted thinking and internal records, and redacts by pattern and by the identity it reads at run time:
-   - `sk-ant-` keys, credentials in URLs, `KEY=value` and `token=value` secrets (quoted or not), `Name: value` secret headers and YAML keys, secret JSON fields, deploy webhook paths, and long tokens and base64 secrets;
+   - `sk-ant-` keys, credentials in URLs, `KEY=value` and `token=value` secrets (quoted or not), `Name: value` secret headers and YAML keys, secret fields in JSON, maps, dicts and header tuples (`authorization` included), deploy webhook paths, and long tokens and base64 secrets;
    - email addresses, except `noreply@anthropic.com` and the example domains;
    - account and organization IDs, and the owner's GitHub id;
    - home paths (replaced with `~`, URL-encoded ones too), the machine's hostname, and the owner's name and username.

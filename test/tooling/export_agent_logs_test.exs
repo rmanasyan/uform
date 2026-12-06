@@ -33,9 +33,28 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
   @api_key "key" <> "-plain-42"
   @webhook "Wh" <> "00deploy11"
   @token "ghp_" <> String.duplicate("Ab3", 12)
-  # A `mix phx.gen.secret`-style value: its `+` and `/` split it into runs too
-  # short for the token rule.
-  @base64 String.duplicate("Ab3+", 8) <> String.duplicate("Cd4/", 8)
+  @json_auth "json" <> "auth-99"
+  @tuple_auth "tuple" <> "auth-98"
+  @input_auth "input" <> "auth-97"
+  @arrow_password "arrow" <> "-pw-08"
+  @python_password "python" <> "-pw-09"
+  @hyphen_key "hyphen" <> "-key-10"
+
+  # Standard-base64 secrets as `mix phx.gen.secret` makes them, from the first
+  # seed whose `+` or `/` leaves a 16+ character mixed segment: their `+` and
+  # `/` split them into runs the token rule alone would leave behind.
+  mixed? = &(byte_size(&1) >= 16 and &1 =~ ~r/[A-Z]/ and &1 =~ ~r/[a-z]/ and &1 =~ ~r/\d/)
+
+  base64 = fn hash ->
+    Enum.find_value(1..100, fn seed ->
+      secret = Base.encode64(:crypto.hash(hash, "uform-#{seed}"))
+      segments = String.split(secret, ["+", "/"])
+      if length(segments) > 1 and Enum.any?(segments, mixed?), do: secret
+    end)
+  end
+
+  @base64_44 base64.(:sha256)
+  @base64_64 base64.(:sha384)
   @signature "c2ln" <> String.duplicate("Tm9wZQ", 8)
   @redacted_thinking "cmVk" <> String.duplicate("YWN0ZWQ", 8)
   @pdf "JVBERi0" <> String.duplicate("xLjQK", 8)
@@ -120,9 +139,11 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     refute text =~ @smtp_password
     refute text =~ @quoted_password
     refute text =~ @query_token
+    refute text =~ @hyphen_key
     assert text =~ "SMTP_PASSWORD=[redacted]"
     assert text =~ "DB_PASSWORD=[redacted] psql"
     assert text =~ "access_token=[redacted]"
+    assert text =~ "api-key=[redacted]"
 
     assert text =~
              ~s(Keep KEY=$KEY, TOKEN=<token>, DB_PASSWORD=\\"${DB_PASSWORD}\\" and token: $TOKEN.)
@@ -142,13 +163,32 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     assert dokploy_text(ctx) =~ ~s("refreshToken":"[redacted]")
     assert dokploy_text(ctx) =~ ~s("databasePassword":"[redacted]")
     assert text =~ ~s("api_key":"[redacted]")
+    #   authorization as a field, a header tuple and a real key; map and dict
+    #   syntaxes; placeholders stay
+    for secret <- [@json_auth, @tuple_auth, @input_auth, @arrow_password, @python_password] do
+      refute text =~ secret
+    end
+
+    strings = strings(ctx)
+    assert strings =~ ~s("Authorization":"[redacted]")
+    assert strings =~ ~s([{"authorization", "[redacted]"}])
+    assert strings =~ ~s(%{"password" => "[redacted]"})
+    assert strings =~ "{'password': '[redacted]'}"
+    assert strings =~ ~s(%{"token" => "${TOKEN}", "secret" => "<secret>"})
+    assert text =~ ~s("Authorization":"[redacted]")
     # 5 webhook-path
     refute text =~ @webhook
     assert text =~ "/api/deploy/[redacted]"
-    # base64
-    refute text =~ "Ab3+"
-    refute text =~ "Cd4/"
-    assert text =~ "secret [redacted-token] from"
+    # base64: 44- and 64-character secrets, but not the repo's paths
+    for secret <- [@base64_44, @base64_64],
+        segment <- String.split(secret, ["+", "/", "="]),
+        byte_size(segment) >= 8 do
+      refute text =~ segment
+    end
+
+    assert text =~ "A secret [redacted-token] from phx.gen.secret, and [redacted-token] too"
+    assert text =~ "~/Code/uform/priv/repo/migrations/20261204120000_create_skills.exs"
+    assert text =~ "docs/plans/2026-12-06-session-cards.md"
     # 6 token, but not tool-use ids
     refute text =~ @token
     assert text =~ "CI uses [redacted-token] today"
@@ -300,6 +340,17 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     |> Enum.map_join("\n", &File.read!/1)
   end
 
+  # Every decoded string value of the session, one per line, so assertions can
+  # read quotes the JSON encoding escaped.
+  defp strings(ctx) do
+    ctx |> records("#{@session}.jsonl") |> collect_strings() |> Enum.join("\n")
+  end
+
+  defp collect_strings(%{} = map), do: map |> Map.values() |> collect_strings()
+  defp collect_strings(list) when is_list(list), do: Enum.flat_map(list, &collect_strings/1)
+  defp collect_strings(string) when is_binary(string), do: [string]
+  defp collect_strings(_other), do: []
+
   defp snapshot(ctx) do
     ctx.dir
     |> Path.join("agent-logs/**")
@@ -363,7 +414,11 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
           "type" => "tool_use",
           "id" => @tool_use_id,
           "name" => "Bash",
-          "input" => %{"command" => deploy_command(), "api_key" => @api_key}
+          "input" => %{
+            "command" => deploy_command(),
+            "api_key" => @api_key,
+            "headers" => %{"Authorization" => "Bearer " <> @input_auth}
+          }
         }
       ]),
       %{
@@ -377,6 +432,7 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
           "content" => [
             %{"type" => "text", "text" => dokploy_response()},
             %{"type" => "text", "text" => JSON.encode!(%{"env" => env_file()})},
+            %{"type" => "text", "text" => map_syntax()},
             %{
               "type" => "image",
               "source" => %{"type" => "base64", "media_type" => "image/png", "data" => @png}
@@ -423,7 +479,7 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     the logs are in ~/.claude/projects/-Users-adaq-Code-uform and CI runs in /home/adaq/work. \
     Ping someone@corp.io, #{@github_email}, noreply@anthropic.com or alex@example.com. \
     GitHub id 4242424, account #{@account_id}. Adapter stays. QUILL signed off. \
-    My key is #{@anthropic_key}. CI uses #{@token} today. A secret #{@base64} from phx.gen.secret. \
+    My key is #{@anthropic_key}. CI uses #{@token} today. A secret #{@base64_64} from phx.gen.secret, and #{@base64_44} too. \
     Keep KEY=$KEY, TOKEN=<token>, DB_PASSWORD="${DB_PASSWORD}" and token: $TOKEN. \
     I deployed from #{@hostname}.local, see open?file=%2FUsers%2Fadaq%2Fnotes.md.\
     """
@@ -447,6 +503,21 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
   end
 
   defp env_file, do: "SMTP_PASSWORD=#{@smtp_password}\nPHX_HOST=uform.example.net"
+
+  # Secrets in other syntaxes, placeholders, and repo paths the base64 rule
+  # must leave alone.
+  defp map_syntax do
+    """
+    #{JSON.encode!(%{"Authorization" => "Bearer " <> @json_auth})}
+    Req.get!(url, headers: [{"authorization", "Bearer #{@tuple_auth}"}])
+    %{"password" => "#{@arrow_password}"}
+    {'password': '#{@python_password}'}
+    %{"token" => "${TOKEN}", "secret" => "<secret>"}
+    curl 'https://x.example.net/v1?api-key=#{@hyphen_key}'
+    See #{@home}/Code/uform/priv/repo/migrations/20261204120000_create_skills.exs \
+    and docs/plans/2026-12-06-session-cards.md.
+    """
+  end
 
   defp user(uuid, parent, timestamp, content) do
     %{

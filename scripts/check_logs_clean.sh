@@ -10,9 +10,11 @@
 # Exit 0: clean. Exit 1: hits, one `path:line: pattern-name` per line; it
 # never prints what matched, so a hit can't leak into a terminal or a CI log.
 # Exit 2: a bad argument, or a scan that failed. It fails closed: an
-# unreadable file or a grep error is never read as clean, and with every rule
-# each file is scanned, a file with a NUL byte being a hit of its own
-# (`path:0: binary`).
+# unreadable file, a grep error or a pipeline stage killed by a signal is
+# never read as clean, and with every rule each file is scanned, a file with a
+# NUL byte being a hit of its own (`path:0: binary`). Under `sh -x` the
+# scans' trace lands in the errors file too, so a traced run exits 2 rather
+# than show what matched.
 #
 # Each pattern looks for what the rule of the same name in
 # scripts/export_agent_logs.exs would have left behind. The markers it writes
@@ -62,6 +64,10 @@ W='[^A-Za-z0-9_]'
 # a placeholder, an empty value or a marker.
 Q="[\"']"
 V="[^][\$<{=&,;)}*[:space:]\"']"
+# The names whose values are secrets in fields, and the first character of a
+# quoted field value that isn't a placeholder, an empty value or a marker.
+S='password|secret|token|api[_-]?key|authorization'
+F="[^][\"'\$<{]"
 
 # An ERE that matches the text literally.
 ere() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
@@ -111,6 +117,23 @@ alts=$full
 name_re=
 [ -z "$alts" ] || name_re="(^|$W)($alts)($W|\$)"
 
+# Each pipeline stage reports its own failure (an error, or a kill by a
+# signal) on stderr, which the scans send to the errors file: a pipeline's
+# status is only its last command's, so under bash (macOS /bin/sh) a dead
+# middle stage would otherwise read as "no match".
+must() { "$@" || echo "check_logs_clean: $1 failed" >&2; }
+# grep's 1 means no match.
+grep_ok() {
+  grep "$@"
+  [ $? -le 1 ] || echo "check_logs_clean: grep failed" >&2
+}
+# xargs' 123 means a command exited 1-125: for grep, no match (its real
+# errors print on their own).
+xargs_ok() {
+  xargs "$@"
+  [ $? -le 123 ] || echo "check_logs_clean: xargs failed" >&2
+}
+
 # prepare full|tracked RAW-LIST LIST: write the files to scan to LIST and the
 # decoded copy of the Nth one to LIST.d/N. With every rule (full), each file
 # is scanned and one with a NUL byte is also a hit; the copy reads NULs as
@@ -123,18 +146,19 @@ prepare() {
     cp "$2" "$3"
     # grep -I lists neither binary nor empty files as text: the non-empty
     # ones left over are binary.
-    tr '\n' '\0' <"$2" | xargs -0 grep -Il '' | sort -u >"$work/text"
-    sort -u "$2" | comm -23 - "$work/text" |
+    must tr '\n' '\0' <"$2" | xargs_ok -0 grep -Il '' | must sort -u >"$work/text"
+    must sort -u "$2" | must comm -23 - "$work/text" |
       while IFS= read -r f; do
         if [ -s "$f" ]; then printf '%s:0: binary\n' "$f"; fi
       done >>"$work/hits"
   else
-    tr '\n' '\0' <"$2" | xargs -0 grep -Il '' >"$3"
+    must tr '\n' '\0' <"$2" | xargs_ok -0 grep -Il '' >"$3"
   fi
   i=0
   while IFS= read -r f; do
     i=$((i + 1))
-    tr '\000' ' ' <"$f" | sed -E 's#\\+"#"#g; s#\\(\\|/|[bfnrt]|u[0-9A-Fa-f]{4})# #g' >"$3.d/$i"
+    must tr '\000' ' ' <"$f" |
+      must sed -E 's#\\+"#"#g; s#\\(\\|/|[bfnrt]|u[0-9A-Fa-f]{4})# #g' >"$3.d/$i"
   done <"$3"
 }
 
@@ -145,7 +169,7 @@ paths() {
   while IFS= read -r f; do
     i=$((i + 1))
     if [ "$1" = raw ]; then printf '%s\n' "$f"; else printf '%s\n' "$2.d/$i"; fi
-  done <"$2" | tr '\n' '\0'
+  done <"$2" | must tr '\n' '\0'
 }
 
 # scan NAME VIEW LIST FLAGS ERE [FILTER [SCREEN]]: record `path:line: NAME`
@@ -154,19 +178,26 @@ paths() {
 # on long lines for patterns that don't start with a literal, so those get a
 # SCREEN: a cheaper pass over all the files at once that finds every hit the
 # ERE would (and maybe more). Only when it finds something does the ERE run.
-# Nothing that matched is kept in a variable, so `sh -x` can't show it either.
+# Nothing that matched is kept in a variable, so a trace can't show it.
 scan() {
   [ -s "$3" ] || return 0
   if [ -n "${7:-}" ]; then
-    paths "$2" "$3" | xargs -0 cat | $7 | grep . >/dev/null || return 0
+    paths "$2" "$3" | xargs_ok -0 cat | $7 | grep . >/dev/null
+    case $? in
+    0) ;;
+    1) return 0 ;;
+    *) echo "check_logs_clean: grep failed" >&2 ;;
+    esac
   fi
   paths "$2" "$3" |
-    xargs -0 grep -aHnoE $4 -e "$5" |
-    ${6:-cat} |
-    cut -d: -f1-2 |
+    xargs_ok -0 grep -aHnoE $4 -e "$5" |
+    ${6:-no_filter} |
+    must cut -d: -f1-2 |
     while IFS= read -r hit; do
       file=${hit%:*}
-      [ "$2" = raw ] || file=$(sed -n "${file##*/}p" "$3")
+      if [ "$2" = dec ]; then
+        file=$(sed -n "${file##*/}p" "$3") || echo "check_logs_clean: sed failed" >&2
+      fi
       printf '%s:%s: %s\n' "$file" "${hit##*:}" "$1"
     done >>"$work/hits"
 }
@@ -182,81 +213,96 @@ job() {
   { scan "$@" 2>>"$work/errors" && : >"$marker"; } &
 }
 
+no_filter() { must cat; }
+
 token_filter() {
-  grep -E '[A-Z][^:]*$' | grep -E '[a-z][^:]*$' | grep -E '[0-9][^:]*$' |
-    grep -vE ':(toolu_|srvtoolu_|msg_|req_|call_)[^:]*$'
+  grep_ok -E '[A-Z][^:]*$' | grep_ok -E '[a-z][^:]*$' | grep_ok -E '[0-9][^:]*$' |
+    grep_ok -vE ':(toolu_|srvtoolu_|msg_|req_|call_)[^:]*$'
 }
 
-base64_filter() {
-  grep -E '[A-Z][^:]*$' | grep -E '[a-z][^:]*$' | grep -E '[0-9][^:]*$' | grep -E '[+/][^:]*$'
-}
+# A run (the last `:` field) counts as base64 when `+` or `/` split it and one
+# segment is 16+ characters mixing upper case, lower case and a digit.
+base64_segments='{
+  n = split($NF, segment, /[+\/]/)
+  if (n < 2) next
+  for (i = 1; i <= n; i++)
+    if (length(segment[i]) >= 16 && segment[i] ~ /[A-Z]/ && segment[i] ~ /[a-z]/ &&
+        segment[i] ~ /[0-9]/) { print; next }
+}'
 
-email_filter() { grep -viE ':noreply@anthropic\.com$|@example\.(com|org|net)$'; }
+base64_filter() { must awk -F: "$base64_segments"; }
+
+email_filter() { grep_ok -viE ':noreply@anthropic\.com$|@example\.(com|org|net)$'; }
 
 # Screens: each pattern can't span the characters its screen splits on.
 token_screen() {
-  tr -cs 'A-Za-z0-9_-' '\n' | awk 'length >= 32' | grep '[A-Z]' | grep '[a-z]' | grep '[0-9]' |
-    grep -vE '^(toolu_|srvtoolu_|msg_|req_|call_)'
+  must tr -cs 'A-Za-z0-9_-' '\n' | must awk 'length >= 32' |
+    grep_ok '[A-Z]' | grep_ok '[a-z]' | grep_ok '[0-9]' |
+    grep_ok -vE '^(toolu_|srvtoolu_|msg_|req_|call_)'
 }
 
 base64_screen() {
-  tr -cs 'A-Za-z0-9+/_-' '\n' | awk 'length >= 40' | grep '[A-Z]' | grep '[a-z]' | grep '[0-9]' |
-    grep '[+/]'
+  must tr -cs 'A-Za-z0-9+/_-' '\n' | must awk 'length >= 40' | must awk -F: "$base64_segments"
 }
 
 email_screen() {
-  tr -cs 'A-Za-z0-9._%+@-' '\n' | grep -F @ |
-    grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' |
-    grep -viE '^noreply@anthropic\.com$|@example\.(com|org|net)$'
+  must tr -cs 'A-Za-z0-9._%+@-' '\n' | grep_ok -F @ |
+    grep_ok -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' |
+    grep_ok -viE '^noreply@anthropic\.com$|@example\.(com|org|net)$'
 }
 
-url_screen() { tr -s '[:space:]"' '\n' | grep -E '://[^/:@]+:[^/@]+@'; }
+url_screen() { must tr -s '[:space:]"' '\n' | grep_ok -E '://[^/:@]+:[^/@]+@'; }
 
 env_screen() {
-  grep -E "(KEY|SECRET|TOKEN|PASSWORD|PASS|DATABASE_URL|ACCESS_CODE)[A-Z0-9_]*=$Q?$V"
+  grep_ok -E "(KEY|SECRET|TOKEN|PASSWORD|PASS|DATABASE_URL|ACCESS_CODE)[A-Z0-9_]*=$Q?$V"
 }
 
-param_screen() { grep -iE "(api_?key|token|secret|password)=$Q?$V"; }
+param_screen() { grep_ok -iE "(api[_-]?key|token|secret|password)=$Q?$V"; }
 
 header_screen() {
-  grep -iE "(api[_-]?key|token|secret|password|authorization)\**[[:space:]]*:[[:space:]]*(\*+[[:space:]]*)?$Q?$V"
+  grep_ok -iE "(api[_-]?key|token|secret|password|authorization)\**[[:space:]]*:[[:space:]]*(\*+[[:space:]]*)?$Q?$V"
 }
 
-name_screen() { grep -iF "$name_words"; }
-user_screen() { grep -F -e "$user"; }
-host_screen() { grep -iF -e "$host"; }
-github_screen() { grep -F -e "$github_id"; }
+name_screen() { grep_ok -iF "$name_words"; }
+user_screen() { grep_ok -F -e "$user"; }
+host_screen() { grep_ok -iF -e "$host"; }
+github_screen() { grep_ok -F -e "$github_id"; }
 
 identity_rules() {
   [ -z "$github_id" ] ||
-    job github-id dec "$1" '' "(^|$W)$github_id($W|\$)" cat github_screen
-  [ -z "$user" ] || job home-path dec "$1" '' \
-    "/(Users|home)/$user_re($W|\$)|-Users-$user_re-|%2[Ff](Users|home)%2[Ff]$user_re($W|\$)"
-  [ -z "$host" ] || job hostname dec "$1" -i "(^|$W)$host_re($W|\$)" cat host_screen
-  [ -z "$name_re" ] || job owner-name dec "$1" -i "$name_re" cat name_screen
-  [ -z "$bare_user" ] || job username dec "$1" '' "(^|$W)$user_re($W|\$)" cat user_screen
+    job github-id dec "$1" '' "(^|$W)$github_id($W|\$)" no_filter github_screen
+  [ -z "$user" ] ||
+    job home-path dec "$1" '' "/(Users|home)/$user_re($W|\$)|-Users-$user_re-"
+  [ -z "$user" ] || job home-path dec "$1" -i "%2F(Users|home)%2F$user_re($W|\$)"
+  [ -z "$host" ] || job hostname dec "$1" -i "(^|$W)$host_re($W|\$)" no_filter host_screen
+  [ -z "$name_re" ] || job owner-name dec "$1" -i "$name_re" no_filter name_screen
+  [ -z "$bare_user" ] ||
+    job username dec "$1" '' "(^|$W)$user_re($W|\$)" no_filter user_screen
   job account-id dec "$1" -i '(account|organization)_?(uuid|id)"[[:space:]]*:[[:space:]]*"[^]["]'
 }
 
 full_rules() {
   job anthropic-key dec "$1" '' 'sk-ant-[A-Za-z0-9_-]{10,}'
   job url-credentials dec "$1" '' \
-    '[a-z][a-z0-9+.-]*://[^/[:space:]:@"]+:[^/[:space:]@"]+@' cat url_screen
+    '[a-z][a-z0-9+.-]*://[^/[:space:]:@"]+:[^/[:space:]@"]+@' no_filter url_screen
   job secret-assignment dec "$1" '' \
     "(^|$W)[A-Z0-9_]*(KEY|SECRET|TOKEN|PASSWORD|PASS|DATABASE_URL|ACCESS_CODE)[A-Z0-9_]*=$Q?$V" \
-    cat env_screen
+    no_filter env_screen
   job secret-assignment dec "$1" -i \
-    "(^|$W)[A-Za-z0-9_]*(api_?key|token|secret|password)=$Q?$V" cat param_screen
+    "(^|[^A-Za-z0-9_-])[A-Za-z0-9_-]*(api[_-]?key|token|secret|password)=$Q?$V" \
+    no_filter param_screen
   job secret-header dec "$1" -i \
     "(^|[^A-Za-z0-9_-])[A-Za-z0-9_-]*(api[_-]?key|token|secret|password|authorization)\**[[:space:]]*:[[:space:]]*(\*+[[:space:]]*)?$Q?$V" \
-    cat header_screen
-  job secret-json-field dec "$1" -i '(password|secret|token|api[_-]?key)"[[:space:]]*:[[:space:]]*"[^]["]'
+    no_filter header_screen
+  job secret-json-field dec "$1" -i "($S)$Q?[[:space:]]*(:|=>)[[:space:]]*$Q$F"
+  job secret-json-field dec "$1" -i "\{[[:space:]]*$Q[A-Za-z0-9_-]*($S)$Q[[:space:]]*,[[:space:]]*$Q$F"
   job webhook-path dec "$1" '' '/api/deploy/[A-Za-z0-9_-]{8,}'
   job base64 dec "$1" '' '[A-Za-z0-9+/_-]{40,}' base64_filter base64_screen
   job token dec "$1" '' '[A-Za-z0-9_-]{32,}' token_filter token_screen
   job email dec "$1" '' '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' email_filter email_screen
   identity_rules "$1"
-  job image raw "$1" '' '"type"[[:space:]]*:[[:space:]]*"image"|data:image/|iVBORw0KGgo|/9j/4AAQ'
+  job image raw "$1" '' \
+    '"type"[[:space:]]*:[[:space:]]*"(image|document)"|data:image/|iVBORw0KGgo|/9j/4AAQ'
   job signature raw "$1" '' '"signature"[[:space:]]*:'
 }
 
@@ -268,7 +314,7 @@ tracked_rules() {
 
 # The tracked files that exist, agent-logs/ left to the full rules.
 tracked_files() {
-  git ls-files -z | tr '\0' '\n' | grep -v '^agent-logs/' |
+  must git ls-files -z | must tr '\0' '\n' | grep_ok -v '^agent-logs/' |
     while IFS= read -r f; do
       if [ -f "$f" ]; then printf '%s\n' "$f"; fi
     done
@@ -288,11 +334,11 @@ tracked_files() {
       cd "$root" || exit 2
       tracked_files >"$work/tracked.raw"
     fi
-    if [ -d agent-logs ]; then find agent-logs -type f >"$work/full.raw"; fi
+    if [ -d agent-logs ]; then must find agent-logs -type f >"$work/full.raw"; fi
   else
     for path in "$@"; do
       if [ -d "$path" ]; then
-        find "$path" -type f
+        must find "$path" -type f
       elif [ -f "$path" ]; then
         printf '%s\n' "$path"
       else
@@ -322,7 +368,7 @@ if [ -n "$failed" ] || [ -s "$work/errors" ]; then
 fi
 
 if [ -s "$work/hits" ]; then
-  sort -t: -k1,1 -k2,2n -k3 -u "$work/hits"
+  sort -t: -k1,1 -k2,2n -k3 -u "$work/hits" || exit 2
   exit 1
 fi
 exit 0
