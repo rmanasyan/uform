@@ -335,13 +335,13 @@ defmodule UformWeb.DomainLive do
   end
 
   # The control that had focus is gone or moved: an added row's name takes
-  # it, and a removed row hands it to the next row's remove button, or to
-  # "Add a skill" after the last.
+  # it (the whole row scrolled into view), and a removed row hands it to the
+  # next row's remove button, or to "Add a skill" after the last.
   defp focus_after(socket, params) do
     count = socket.assigns.pack_form.source |> Ecto.Changeset.get_field(:skills) |> length()
 
     case {added?(params), dropped(params)} do
-      {true, _} -> focus(socket, "#pack-skill-#{count - 1}-name")
+      {true, _} -> reveal(socket, "#pack-skill-#{count - 1}-name", "#pack-skill-#{count - 1}")
       {false, i} when is_integer(i) and i < count -> focus(socket, "#remove-pack-skill-#{i}")
       {false, i} when is_integer(i) -> focus(socket, "#add-pack-skill")
       {false, nil} -> socket
@@ -349,6 +349,12 @@ defmodule UformWeb.DomainLive do
   end
 
   defp focus(socket, selector), do: push_event(socket, "focus", %{to: selector})
+
+  # Focus `selector` and scroll its whole `row` into view: on a phone the
+  # summary bar is pinned over the page's foot, and the page's scroll
+  # padding (app.css) keeps the row clear of it.
+  defp reveal(socket, selector, row),
+    do: push_event(socket, "focus", %{to: selector, reveal: row})
 
   defp added?(%{"skills_sort" => sort}) when is_list(sort), do: "new" in sort
   defp added?(_params), do: false
@@ -833,7 +839,7 @@ defmodule UformWeb.DomainLive do
         "flex items-center justify-between gap-3 rounded-card border border-line bg-surface px-4 py-2.5 shadow-float"
       ]}
     >
-      <p class={["min-w-0 text-sm text-ink", @stale? && "opacity-60"]}>
+      <p class={["min-w-0 text-sm text-ink", @stale? && "opacity-75"]}>
         <.reading minutes={@total_minutes} />
         of study<span :if={@finish_on}>, finish <.reading text={Format.date(@finish_on, @today)} /></span>
       </p>
@@ -900,7 +906,7 @@ defmodule UformWeb.DomainLive do
         data-stale={to_string(@stale?)}
         class={[
           "transition-opacity duration-(--motion-fast) ease-out-soft",
-          @stale? && "opacity-60"
+          @stale? && "opacity-75"
         ]}
       >
         <dl class="mt-3 grid grid-cols-2 border-y border-line sm:grid-cols-[1fr_1fr_1.25fr]">

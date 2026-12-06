@@ -154,9 +154,13 @@ defmodule UformWeb.DomainLiveTest do
 
       assert has_element?(view, "#pack-skill-10-name")
       refute has_element?(view, "#pack-skill-10-name[value]")
+      # its name takes focus, the whole row scrolled clear of the phone's bar
+      assert_push_event(view, "focus", %{to: "#pack-skill-10-name", reveal: "#pack-skill-10"})
       assert view |> element("#pack-finish") |> render() == finish
       assert has_element?(view, "#pack-preview-stale", "Waiting on the new skill")
-      assert has_element?(view, "#pack-preview [data-stale=true]")
+      # dimmed no further than 75%, so the muted labels keep AA contrast
+      assert has_element?(view, "#pack-preview [data-stale=true].opacity-75")
+      assert has_element?(view, "#pack-summary-bar p.opacity-75")
     end
 
     test "a blank topic shows the inline error, and no call is made", %{conn: conn} do
