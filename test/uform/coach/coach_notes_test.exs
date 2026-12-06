@@ -8,7 +8,7 @@ defmodule Uform.Coach.CoachNotesTest do
 
   alias Uform.Accounts.Scope
   alias Uform.Coach
-  alias Uform.Coach.{Result, TransferNotes}
+  alias Uform.Coach.{Fallback, Result, TransferNotes}
   alias Uform.LLM.{Mock, Request}
   alias Uform.LLMFixtures
   alias Uform.Paths
@@ -80,7 +80,7 @@ defmodule Uform.Coach.CoachNotesTest do
              Coach.transfer_notes(scope, liveview.id)
   end
 
-  test "a failure without notes is the standard notes, with the React affinity", %{
+  test "a failure without notes is the standard notes, not repeating the step's own note", %{
     scope: scope,
     path: path
   } do
@@ -90,11 +90,28 @@ defmodule Uform.Coach.CoachNotesTest do
     assert {:ok, %Result{status: :fallback, reason: :timeout, value: notes}} =
              Coach.transfer_notes(scope, liveview.id)
 
+    # the React affinity is already the step's transfer note, so it isn't repeated
+    assert liveview.transfer_note =~ ~r/\S/
+    assert notes.carries_over == []
+    assert notes.adjust.action == :keep
+    assert notes.micro_task =~ "Spend 20 minutes"
+    assert notes.doc_links == []
+    assert {:ok, %{coach: nil}} = Paths.get_step(scope, liveview.id)
+  end
+
+  test "standard notes carry over the affinity when the step doesn't already say it", %{
+    scope: scope,
+    path: path
+  } do
+    liveview = %{step(path, "liveview") | transfer_note: nil}
+    graph = Uform.Profiles.graph(scope)
+
+    notes = Fallback.transfer_notes(liveview, graph, Paths.known_levels(scope), 45)
+
     assert [%{from: "reactjs", note: note} | _] = notes.carries_over
     assert note =~ ~r/\S/
-    assert notes.adjust.action == :keep
-    assert notes.micro_task =~ "20 minutes"
-    assert {:ok, %{coach: nil}} = Paths.get_step(scope, liveview.id)
+    # a 20-minute task whatever the session length
+    assert notes.micro_task =~ "Spend 20 minutes"
   end
 
   test "a stranger's step id is not_found with no call", %{path: path} do

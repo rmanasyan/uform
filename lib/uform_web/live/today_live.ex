@@ -130,10 +130,9 @@ defmodule UformWeb.TodayLive do
         %{assigns: %{status: :ready, progress: %Progress{next_step: %PathStep{id: id}}}} = socket
       )
       when is_binary(id) do
-    case socket.assigns.notes do
-      %{^id => :loading} -> {:noreply, socket}
-      _notes -> {:noreply, start_notes(socket, id)}
-    end
+    if notes_loading?(socket.assigns.notes[id]),
+      do: {:noreply, socket},
+      else: {:noreply, start_notes(socket, id)}
   end
 
   def handle_event("refresh_notes", _params, socket), do: {:noreply, socket}
@@ -195,7 +194,7 @@ defmodule UformWeb.TodayLive do
     scope = socket.assigns.current_scope
 
     socket
-    |> update(:notes, &Map.put(&1, id, :loading))
+    |> update(:notes, &Map.put(&1, id, notes_asking(&1[id])))
     |> start_async({:notes, id}, fn -> Coach.transfer_notes(scope, id) end,
       supervisor: Uform.TaskSupervisor
     )
@@ -551,6 +550,8 @@ defmodule UformWeb.TodayLive do
         id="coach-notes"
         result={@notes}
         step_id={@step.id}
+        step_name={@step.name}
+        minutes={@step.est_minutes}
         names={@names}
         class="border-t border-line px-4 py-4 sm:px-6"
       />

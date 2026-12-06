@@ -21,6 +21,7 @@ defmodule UformWeb.TodayReviewTest do
   describe "with the demo path" do
     setup %{scope: scope} do
       {:ok, _path} = Demo.seed(scope, Date.utc_today())
+      coach_notes_fixture(scope)
       :ok
     end
 
@@ -79,6 +80,7 @@ defmodule UformWeb.TodayReviewTest do
     scope: scope
   } do
     path_fixture(scope, Date.utc_today())
+    coach_notes_fixture(scope)
     {:ok, view, _html} = live(conn, ~p"/today")
 
     view |> element("#missed-yesterday") |> render_click()
@@ -103,6 +105,7 @@ defmodule UformWeb.TodayReviewTest do
   test "the missed-day line says what is true today", %{conn: conn, scope: scope} do
     today = midweek_today()
     {:ok, _path} = Demo.seed(scope, today)
+    coach_notes_fixture(scope)
 
     {:ok, view, _html} =
       conn |> put_connect_params(%{"today" => Date.to_iso8601(today)}) |> live(~p"/today")
@@ -123,6 +126,7 @@ defmodule UformWeb.TodayReviewTest do
   } do
     today = Date.utc_today()
     path_fixture(scope, today)
+    coach_notes_fixture(scope)
     {:ok, _session} = Paths.log_missed(scope, today)
 
     {:ok, view, _html} = live(conn, ~p"/today")
@@ -155,6 +159,7 @@ defmodule UformWeb.TodayReviewTest do
     profile_fixture(scope, %{"deadline" => Date.to_iso8601(Date.add(today, 3650))})
     goal_fixture(scope)
     {:ok, _path} = Paths.generate(scope, today)
+    coach_notes_fixture(scope)
     {:ok, progress} = Paths.progress(scope, today)
 
     {:ok, view, _html} = live(conn, ~p"/today")
@@ -165,6 +170,7 @@ defmodule UformWeb.TodayReviewTest do
 
   test "the loading header keeps the status line's place", %{conn: conn, scope: scope} do
     path_fixture(scope, Date.utc_today())
+    coach_notes_fixture(scope)
 
     html = conn |> get(~p"/today") |> html_response(200)
     document = LazyHTML.from_document(html)

@@ -31,10 +31,10 @@ defmodule UformWeb.PathCoachTest do
     {:ok, view, _html} = live(conn, ~p"/path")
 
     refute has_element?(view, "#notes-#{step.id}")
-    assert has_element?(view, "#notes-toggle-#{step.id}[aria-expanded=false]", "Show coach notes")
+    assert has_element?(view, "#notes-toggle-#{step.id}[aria-expanded=false]", "Coach notes")
 
     view |> element("#notes-toggle-#{step.id}") |> render_click()
-    assert has_element?(view, "#notes-toggle-#{step.id}[aria-expanded=true]", "Hide coach notes")
+    assert has_element?(view, "#notes-toggle-#{step.id}[aria-expanded=true]", "Coach notes")
     assert_receive {:llm_call, :transfer_notes, pid}
 
     assert has_element?(
@@ -74,6 +74,7 @@ defmodule UformWeb.PathCoachTest do
 
     {:ok, view, _html} = live(conn, ~p"/path")
     view |> element("#notes-toggle-#{step.id}") |> render_click()
+    render_async(view)
 
     assert has_element?(view, "#notes-#{step.id}-badge[data-status=cached]")
     assert has_element?(view, "#notes-#{step.id}", "Stored difference.")
@@ -115,16 +116,55 @@ defmodule UformWeb.PathCoachTest do
     assert Enum.count(1..5, fn _ -> receive_call() end) == 1
   end
 
-  test "an id not on the path is ignored", %{conn: conn} do
+  test "ids that aren't open, pending steps of the path are ignored", %{
+    conn: conn,
+    scope: scope,
+    first: done,
+    second: skipped,
+    path: path
+  } do
+    closed =
+      Enum.find(path.steps, &(&1.status == :pending and &1.id not in [done.id, skipped.id]))
+
+    {:ok, _} = Paths.complete_step(scope, done.id)
+    {:ok, _} = Paths.skip_step(scope, skipped.id)
     script_llm(self())
     {:ok, view, _html} = live(conn, ~p"/path")
 
-    render_click(view, "toggle_notes", %{"id" => Ecto.UUID.generate()})
+    # real steps that aren't valid targets (done, skipped), a missing id, a
+    # random id, and "ask again" on a pending step whose notes are closed
+    for id <- [done.id, skipped.id, Ecto.UUID.generate()] do
+      render_click(view, "toggle_notes", %{"id" => id})
+      render_click(view, "refresh_notes", %{"id" => id})
+    end
+
     render_click(view, "toggle_notes", %{})
-    render_click(view, "refresh_notes", %{"id" => Ecto.UUID.generate()})
+    render_click(view, "refresh_notes", %{"id" => closed.id})
+    render_async(view)
 
     assert has_element?(view, "#steps")
+    refute has_element?(view, "[id^=notes-][data-step-id]")
     refute_received {:llm_call, :transfer_notes, _}
+  end
+
+  test "ask again keeps the notes on screen while it runs", %{conn: conn, second: step} do
+    script_llm(self())
+    {:ok, view, _html} = live(conn, ~p"/path")
+    view |> element("#notes-toggle-#{step.id}") |> render_click()
+    render_async(view)
+
+    script_llm(self(), %{transfer_notes: fn _ -> error(:timeout) end})
+    html = view |> element("#notes-#{step.id}-refresh") |> render_click()
+
+    document = LazyHTML.from_fragment(html)
+
+    assert document |> LazyHTML.query("#notes-#{step.id}-refresh[aria-busy=true]") |> Enum.count() ==
+             1
+
+    assert document |> LazyHTML.query("#notes-#{step.id}-task") |> Enum.count() == 1
+
+    render_async(view)
+    assert has_element?(view, "#notes-#{step.id}-badge[data-status=cached]", "AI took too long")
   end
 
   test "a skipped step has no notes toggle", %{conn: conn, scope: scope, first: step} do
@@ -134,6 +174,8 @@ defmodule UformWeb.PathCoachTest do
 
     refute has_element?(view, "#notes-toggle-#{step.id}")
     render_click(view, "toggle_notes", %{"id" => step.id})
+    render_async(view)
+
     refute has_element?(view, "#notes-#{step.id}")
     refute_received {:llm_call, :transfer_notes, _}
   end

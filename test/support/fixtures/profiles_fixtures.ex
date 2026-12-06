@@ -38,4 +38,27 @@ defmodule Uform.ProfilesFixtures do
     {:ok, path} = Paths.generate(scope, today)
     path
   end
+
+  @doc """
+  Stores minimal valid transfer notes on every step of the active path, so a
+  Today or Path view in a test that isn't about the coach finds them cached and
+  starts no model call (a call would outlive the test and its mock).
+  """
+  def coach_notes_fixture(scope) do
+    notes = %{
+      "carries_over" => [],
+      "differs" => [],
+      "pitfalls" => [],
+      "adjust" => %{"action" => "keep", "pct" => 0, "reason" => "Fine as it is."},
+      "micro_task" => "Try the basics for 20 minutes.",
+      "doc_links" => []
+    }
+
+    for step <- Paths.active_path(scope).steps do
+      {:ok, _} =
+        Paths.put_step_coach(scope, step.id, %{"notes" => notes, "model" => "fixture"})
+    end
+
+    :ok
+  end
 end

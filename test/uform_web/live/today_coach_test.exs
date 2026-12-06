@@ -17,8 +17,9 @@ defmodule UformWeb.TodayCoachTest do
   setup %{scope: scope} do
     today = Date.utc_today()
     path_fixture(scope, today)
-    {:ok, %{next_step: next}} = Paths.progress(scope, today)
-    %{today: today, next: next}
+    {:ok, %{next_step: next, path: path}} = Paths.progress(scope, today)
+    other = Enum.find(path.steps, &(&1.status == :pending and &1.id != next.id))
+    %{today: today, next: next, other: other}
   end
 
   defp calls(kind) do
@@ -66,7 +67,18 @@ defmodule UformWeb.TodayCoachTest do
     assert has_element?(view, "#coach-notes-badge[data-status=ai]")
     assert has_element?(view, "#coach-notes", "React.js")
     assert has_element?(view, "#coach-notes", "Build a counter LiveView")
-    assert has_element?(view, "#coach-notes", "This could take about 20% less")
+    assert has_element?(view, "#coach-notes-adjust", "This step could take about")
+    assert has_element?(view, "#coach-notes-adjust", "less (20%)")
+
+    # the compact form: the rest waits behind a disclosure
+    assert has_element?(
+             view,
+             "#coach-notes-more-toggle[aria-expanded=false]",
+             "More from the coach"
+           )
+
+    assert has_element?(view, "#coach-notes-more", "State lives on the server")
+    assert has_element?(view, "#coach-notes-more [href]")
 
     assert has_element?(
              view,
@@ -79,6 +91,7 @@ defmodule UformWeb.TodayCoachTest do
     {:ok, _} = Paths.put_step_coach(scope, next.id, cached_coach())
 
     {:ok, view, _html} = live(conn, ~p"/today")
+    render_async(view)
 
     assert has_element?(view, "#coach-notes-badge[data-status=cached]")
     refute has_element?(view, "#coach-notes-badge", "(")
@@ -99,6 +112,8 @@ defmodule UformWeb.TodayCoachTest do
 
     view |> element("#mark-done") |> render_click()
     assert has_element?(view, "#notice", "Marked #{next.name} done")
+    # the next step's notes are asked for; let that finish inside the test
+    render_async(view)
   end
 
   test "a cut-off answer falls back", %{conn: conn} do
@@ -117,11 +132,19 @@ defmodule UformWeb.TodayCoachTest do
 
     script_llm(self(), %{transfer_notes: fn _ -> error(:timeout) end})
     html = view |> element("#coach-notes-refresh") |> render_click()
-    # the click's own render, before the failed answer can land
-    assert html =~ ~r/<button[^>]*id="coach-notes-refresh"[^>]*disabled/ or
-             html =~ ~r/<button[^>]*disabled[^>]*id="coach-notes-refresh"/
+    # the click's own render, before the failed answer can land: the button
+    # shows it is busy (and isn't disabled, so focus stays), the saved
+    # notes stay on the page
+    document = LazyHTML.from_fragment(html)
+    assert document |> LazyHTML.query("#coach-notes-refresh[aria-busy=true]") |> Enum.count() == 1
+    assert document |> LazyHTML.query("#coach-notes-refresh[disabled]") |> Enum.count() == 0
+
+    assert document
+           |> LazyHTML.query("#coach-notes[aria-busy=true] #coach-notes-task")
+           |> Enum.count() == 1
 
     render_async(view)
+    assert has_element?(view, "#coach-notes-refresh[aria-busy=false]")
 
     assert has_element?(view, "#coach-notes-badge[data-status=cached]", "AI took too long")
     assert has_element?(view, "#coach-notes", "Build a counter LiveView")
@@ -171,14 +194,20 @@ defmodule UformWeb.TodayCoachTest do
     assert calls(:transfer_notes) == 0
   end
 
-  test "ask again for a step that isn't the current one does nothing", %{conn: conn} do
+  test "ask again for a step that isn't the current one does nothing", %{
+    conn: conn,
+    other: other
+  } do
     script_llm(self())
     {:ok, view, _html} = live(conn, ~p"/today")
     render_async(view)
     assert calls(:transfer_notes) == 1
 
-    render_click(view, "refresh_notes", %{"id" => Ecto.UUID.generate()})
+    # a real step of the path, but not the one on Today, and a missing id
+    render_click(view, "refresh_notes", %{"id" => other.id})
     render_click(view, "refresh_notes", %{})
+    render_async(view)
+
     refute_received {:llm_call, :transfer_notes, _}
   end
 

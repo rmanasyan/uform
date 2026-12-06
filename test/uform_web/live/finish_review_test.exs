@@ -112,7 +112,9 @@ defmodule UformWeb.FinishReviewTest do
     setup :register_and_log_in_user
 
     setup %{scope: scope} do
-      %{path: path_fixture(scope, Date.utc_today())}
+      path = path_fixture(scope, Date.utc_today())
+      coach_notes_fixture(scope)
+      %{path: path}
     end
 
     test "Today's missed-day line comes before its button and always holds a sentence", %{

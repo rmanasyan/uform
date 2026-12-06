@@ -442,31 +442,28 @@ defmodule UformWeb.Dev.StyleguideLive do
         </.guide_section>
 
         <.guide_section id="sg-coach-notes" title="Coach notes">
+          <p class="mb-4 max-w-prose text-sm text-ink-muted">
+            The compact form: the suggestion, the practice task and the first carry-over, the rest
+            behind "More from the coach". On Today the zone sits under the step's actions; on Path
+            it bleeds under the row. The loading skeleton is drawn at the answer's size, and Ask
+            again keeps the notes, dimmed, while it runs.
+          </p>
           <div class="grid max-w-5xl gap-6 md:grid-cols-2">
             <.coach_notes
-              id="sg-notes-loading"
-              result={:loading}
-              step_id="sg-1"
-              class="rounded-card p-4"
-            />
-            <.coach_notes
-              id="sg-notes-ai"
-              result={sample_notes(:ai, nil)}
-              step_id="sg-2"
-              names={@note_names}
-              class="rounded-card p-4"
-            />
-            <.coach_notes
-              id="sg-notes-cached"
-              result={sample_notes(:cached, :timeout)}
-              step_id="sg-3"
-              names={@note_names}
-              class="rounded-card p-4"
-            />
-            <.coach_notes
-              id="sg-notes-fallback"
-              result={sample_notes(:fallback, :overloaded)}
-              step_id="sg-4"
+              :for={
+                {id, result} <- [
+                  {"sg-notes-loading", :loading},
+                  {"sg-notes-ai", sample_notes(:ai, nil)},
+                  {"sg-notes-asking", {:loading, sample_notes(:ai, nil)}},
+                  {"sg-notes-cached", sample_notes(:cached, :timeout)},
+                  {"sg-notes-fallback", sample_notes(:fallback, :overloaded)}
+                ]
+              }
+              id={id}
+              result={result}
+              step_id={id}
+              step_name="LiveView"
+              minutes={684}
               names={@note_names}
               class="rounded-card p-4"
             />

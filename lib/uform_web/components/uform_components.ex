@@ -696,8 +696,9 @@ defmodule UformWeb.UformComponents do
   `frame={false}` for a row inside a surface that already frames it (a
   panel, or a list divided by lines); the caller then sets the padding and
   the current row's tint (`bg-sun-soft`). The `inner_block` draws under the
-  whole step, below its actions (coach notes); it brings its own top margin,
-  so an empty one leaves no gap.
+  whole step, the row's full width, below its actions (coach notes); it brings
+  its own spacing, so an empty one leaves no gap. `extras` toggles sit beside
+  "Why this step".
   """
   attr :id, :string, required: true
   attr :position, :integer, default: nil
@@ -726,6 +727,7 @@ defmodule UformWeb.UformComponents do
   attr :scale_minutes, :integer, default: nil, doc: "a row's bar scale: the list's longest"
   attr :class, :any, default: nil
   slot :actions
+  slot :extras, doc: "disclosure toggles that sit beside \"Why this step\""
   slot :inner_block
 
   def step_card(assigns) do
@@ -896,7 +898,7 @@ defmodule UformWeb.UformComponents do
         <%!-- a row's disclosure and actions: the actions under the hours
              column (a skipped row has no hours, so they take its place) --%>
         <div
-          :if={!@lead and (@why or @actions != [])}
+          :if={!@lead and (@why or @actions != [] or @extras != [])}
           class={[
             "col-start-2 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1",
             if(@state == :skipped,
@@ -923,6 +925,7 @@ defmodule UformWeb.UformComponents do
               class="size-4 transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-90"
             />
           </button>
+          {render_slot(@extras)}
           <div :if={@actions != []} class="ml-auto flex flex-wrap items-center gap-2">
             {render_slot(@actions)}
           </div>
@@ -931,7 +934,7 @@ defmodule UformWeb.UformComponents do
           <.step_why note={@note} reasons={@reasons} />
         </div>
         <%!-- anything a screen adds under the whole step (coach notes) --%>
-        <div :if={@inner_block != []} class="col-start-2 min-w-0 sm:col-end-4">
+        <div :if={@inner_block != []} class="col-span-full min-w-0">
           {render_slot(@inner_block)}
         </div>
       </div>
@@ -1213,45 +1216,93 @@ defmodule UformWeb.UformComponents do
   end
 
   @doc """
-  The coach's transfer notes for one step, on the AI tint: a status badge
-  (`:ai`, `:cached`, `:fallback`, or `:loading` over skeleton rows while the
-  call runs), what carries over from skills the learner knows, what works
-  differently, what to watch out for, a short micro-task, the advisory
-  adjustment (`UformWeb.CoachText.adjust/1`), and the allow-listed links.
-
-  `result` is a `Uform.Coach.Result` holding `Uform.Coach.TransferNotes`, or
-  `:loading`. `names` maps skill keys to names. All text is the model's, so
-  it is escaped, and a link shows only if `Uform.Coach.DocLinks.allowed?/1`
-  says so, even when the notes were stored. "Ask again" sends
-  `refresh_notes` with the step's id and is disabled while loading. `class`
-  is the surface's spacing: the caller decides how it sits.
+  A disclosure toggle: a quiet text button with a chevron that turns when
+  `expanded` (`aria-expanded`). "Why this step" on a path row, "Coach notes"
+  and "More from the coach" use it. The caller sets `phx-click`, `aria-controls`
+  and the label; the chevron follows `aria-expanded`, also when a `JS`
+  command toggles it.
   """
   attr :id, :string, required: true
-  attr :result, :any, required: true, doc: "a `Uform.Coach.Result`, or `:loading`"
+  attr :expanded, :boolean, default: false
+  attr :class, :any, default: nil
+  attr :rest, :global
+  slot :inner_block, required: true
+
+  def disclosure(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      aria-expanded={to_string(@expanded)}
+      class={[
+        "group -ml-1 inline-flex min-h-8 items-center gap-1 rounded-control px-1 text-sm max-sm:min-h-11",
+        "text-ink-muted transition-[color] duration-(--motion-fast) hover:text-ink",
+        @class
+      ]}
+      {@rest}
+    >
+      {render_slot(@inner_block)}
+      <.icon
+        name="hero-chevron-right-mini"
+        class="size-4 transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-90"
+      />
+    </button>
+    """
+  end
+
+  @doc """
+  Whether a coach-notes state is a call in flight: `:loading` (nothing to
+  show yet) or `{:loading, previous}` (asking again over the notes shown).
+  """
+  @spec notes_loading?(term()) :: boolean()
+  def notes_loading?(:loading), do: true
+  def notes_loading?({:loading, _previous}), do: true
+  def notes_loading?(_other), do: false
+
+  @doc """
+  The state of asking again: the notes already shown stay under the call
+  (`{:loading, previous}`), or `:loading` when there are none.
+  """
+  @spec notes_asking(term()) :: :loading | {:loading, Result.t()}
+  def notes_asking(%Result{} = previous), do: {:loading, previous}
+  def notes_asking({:loading, %Result{}} = asking), do: asking
+  def notes_asking(_nothing), do: :loading
+
+  @doc """
+  The coach's transfer notes for one step, on the AI tint, in a compact form:
+  a status badge and "Ask again", the suggestion (`UformWeb.CoachText.adjust/3`,
+  led by the step's hours), the micro-task and the first thing that carries
+  over. The rest (more carry-overs, what works differently, what to watch out
+  for, the links) waits behind "More from the coach".
+
+  `result` is a `Uform.Coach.Result` holding `Uform.Coach.TransferNotes`,
+  `:loading` (the badge over a skeleton the size of the compact answer), or
+  `{:loading, result}`, asking again: the earlier notes stay, dimmed, with
+  `aria-busy`, and "Ask again" keeps its colour with a turning arrow so focus
+  stays on it. `minutes` is the step's estimate, for the suggestion's hours,
+  and `skip_label` the label of the screen's skip control. `names` maps skill
+  keys to names. All text is the model's, so it is escaped, and a link shows
+  only if `Uform.Coach.DocLinks.allowed?/1` says so, even when the notes were
+  stored. "Ask again" sends `refresh_notes` with the step's id. `class` is the
+  zone's spacing: the caller decides how it sits.
+  """
+  attr :id, :string, required: true
+  attr :result, :any, required: true, doc: "a `Result`, `:loading` or `{:loading, Result}`"
   attr :step_id, :string, required: true
+  attr :step_name, :string, default: nil
+  attr :minutes, :integer, default: nil, doc: "the step's estimate"
+  attr :skip_label, :string, default: "Skip, I know it"
   attr :names, :map, default: %{}
   attr :class, :any, default: nil
 
   def coach_notes(assigns) do
-    {status, reason, notes} =
-      case assigns.result do
-        :loading -> {:loading, nil, nil}
-        %Result{status: status, reason: reason, value: notes} -> {status, reason, notes}
-      end
-
-    assigns =
-      assign(assigns,
-        status: status,
-        reason: reason && CoachText.reason(reason),
-        notes: notes,
-        adjust: notes && CoachText.adjust(notes.adjust),
-        links: if(notes, do: Enum.filter(notes.doc_links, &DocLinks.allowed?(&1.url)), else: [])
-      )
+    assigns = assign(assigns, notes_view(assigns.result, assigns))
 
     ~H"""
     <section
       id={@id}
       aria-label={gettext("Coach notes")}
+      aria-busy={to_string(@busy?)}
       data-step-id={@step_id}
       class={["bg-ai-soft text-ai-soft-ink", @class]}
     >
@@ -1263,59 +1314,145 @@ defmodule UformWeb.UformComponents do
           size="sm"
           phx-click="refresh_notes"
           phx-value-id={@step_id}
-          disabled={@status == :loading}
-          class="-mr-3"
+          aria-busy={to_string(@busy?)}
+          aria-label={@step_name && gettext("Ask again: %{name}", name: @step_name)}
+          data-busy-server
+          class={[
+            "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink!",
+            @busy? && "cursor-progress"
+          ]}
         >
+          <.icon
+            :if={@busy?}
+            name="hero-arrow-path-mini"
+            class="size-4 shrink-0 motion-safe:animate-spin"
+          />
           {gettext("Ask again")}
         </.button>
       </div>
-      <div :if={@status == :loading} class="mt-3 space-y-2.5" aria-hidden="true">
-        <div class="skeleton skeleton-on-tint h-4 w-full max-w-md" />
-        <div class="skeleton skeleton-on-tint h-4 w-full max-w-sm" />
-        <div class="skeleton skeleton-on-tint h-4 w-3/5 max-w-xs" />
-      </div>
-      <div :if={@notes} class="mt-3 space-y-4 text-sm">
-        <div :if={@notes.carries_over != []} id={"#{@id}-carries"}>
-          <h4 class="font-medium">{gettext("Carries over")}</h4>
-          <ul class="mt-1 space-y-1">
-            <li :for={item <- @notes.carries_over}>
-              <span class="font-medium">{gettext("from")} {from_name(item.from, @names)}:</span>
-              {item.note}
-            </li>
-          </ul>
+      <%!-- the compact answer's shape: the suggestion, then two short blocks --%>
+      <div :if={@busy? and @notes == nil} class="mt-3 max-w-[65ch] space-y-4" aria-hidden="true">
+        <div class="space-y-2">
+          <div class="skeleton skeleton-on-tint h-4 w-full" />
+          <div class="skeleton skeleton-on-tint h-4 w-4/5" />
         </div>
-        <.notes_list
-          :if={@notes.differs != []}
-          id={"#{@id}-differs"}
-          title={gettext("Works differently")}
-          items={@notes.differs}
-        />
-        <.notes_list
-          :if={@notes.pitfalls != []}
-          id={"#{@id}-pitfalls"}
-          title={gettext("Watch out for")}
-          items={@notes.pitfalls}
-        />
+        <div :for={lines <- [2, 2]} class="space-y-2">
+          <div class="skeleton skeleton-on-tint h-4 w-24" />
+          <div class="skeleton skeleton-on-tint h-4 w-full" />
+          <div :if={lines == 2} class="skeleton skeleton-on-tint h-4 w-3/5" />
+        </div>
+        <div class="skeleton skeleton-on-tint h-4 w-36" />
+      </div>
+      <div
+        :if={@notes}
+        class={[
+          "mt-3 max-w-[65ch] space-y-3 text-sm transition-opacity duration-(--motion-fast)",
+          @asking? && "opacity-60"
+        ]}
+      >
+        <p :if={@adjust} id={"#{@id}-adjust"} class="text-pretty">{@adjust}</p>
         <div :if={@notes.micro_task} id={"#{@id}-task"}>
           <h4 class="font-medium">{gettext("Try this")}</h4>
-          <p class="mt-1">{@notes.micro_task}</p>
+          <p class="mt-1 text-pretty">{@notes.micro_task}</p>
         </div>
-        <p :if={@adjust} id={"#{@id}-adjust"} class="border-t border-current/15 pt-3">{@adjust}</p>
-        <ul :if={@links != []} id={"#{@id}-links"} class="flex flex-wrap gap-x-4 gap-y-1">
-          <li :for={link <- @links}>
-            <a
-              href={String.trim(link.url)}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-medium underline decoration-current/40 underline-offset-2 transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current"
-            >
-              {link.title}<span class="sr-only"> ({gettext("opens in a new tab")})</span>
-            </a>
-          </li>
-        </ul>
+        <div :if={@first} id={"#{@id}-carries"}>
+          <h4 class="font-medium">{gettext("Carries over")}</h4>
+          <p class="mt-1 text-pretty">
+            {gettext("from")} {from_name(@first.from, @names)}: {@first.note}
+          </p>
+        </div>
+        <div :if={@more?}>
+          <.disclosure
+            id={"#{@id}-more-toggle"}
+            aria-controls={"#{@id}-more"}
+            phx-click={toggle_more(@id)}
+          >
+            {gettext("More from the coach")}
+          </.disclosure>
+          <div id={"#{@id}-more"} class="mt-3 hidden space-y-3">
+            <div :if={@more != []} id={"#{@id}-carries-more"}>
+              <h4 class="font-medium">{gettext("Also carries over")}</h4>
+              <ul class="mt-1 space-y-1">
+                <li :for={item <- @more}>
+                  {gettext("from")} {from_name(item.from, @names)}: {item.note}
+                </li>
+              </ul>
+            </div>
+            <.notes_list
+              :if={@notes.differs != []}
+              id={"#{@id}-differs"}
+              title={gettext("Works differently")}
+              items={@notes.differs}
+            />
+            <.notes_list
+              :if={@notes.pitfalls != []}
+              id={"#{@id}-pitfalls"}
+              title={gettext("Watch out for")}
+              items={@notes.pitfalls}
+            />
+            <ul :if={@links != []} id={"#{@id}-links"} class="flex flex-wrap gap-x-4 gap-y-1">
+              <li :for={link <- @links}>
+                <a
+                  href={String.trim(link.url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 font-medium underline decoration-current/40 underline-offset-2 transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current max-sm:min-h-11"
+                >
+                  {link.title}
+                  <.icon name="hero-arrow-top-right-on-square-mini" class="size-4 shrink-0" />
+                  <span class="sr-only">({gettext("opens in a new tab")})</span>
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
       </div>
     </section>
     """
+  end
+
+  # What the notes show for a result: its badge, the notes (kept while asking
+  # again), the suggestion, the first carry-over, the rest and the links.
+  defp notes_view(result, assigns) do
+    {status, reason, notes, busy?} = notes_state(result)
+
+    base = [
+      status: status,
+      reason: reason && CoachText.reason(reason),
+      notes: notes,
+      busy?: busy?,
+      asking?: busy? and notes != nil,
+      adjust: notes && CoachText.adjust(notes.adjust, assigns.minutes, assigns.skip_label),
+      first: nil,
+      more: [],
+      links: [],
+      more?: false
+    ]
+
+    if notes, do: Keyword.merge(base, notes_parts(notes)), else: base
+  end
+
+  defp notes_state(:loading), do: {:loading, nil, nil, true}
+  defp notes_state({:loading, %Result{value: notes}}), do: {:loading, nil, notes, true}
+
+  defp notes_state(%Result{status: status, reason: reason, value: notes}),
+    do: {status, reason, notes, false}
+
+  defp notes_parts(notes) do
+    links = Enum.filter(notes.doc_links, &DocLinks.allowed?(&1.url))
+    more? = notes.differs != [] or notes.pitfalls != [] or links != []
+
+    [
+      first: List.first(notes.carries_over),
+      more: Enum.drop(notes.carries_over, 1),
+      links: links,
+      more?: more? or length(notes.carries_over) > 1
+    ]
+  end
+
+  defp toggle_more(id) do
+    JS.toggle(to: "##{id}-more")
+    |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "##{id}-more-toggle")
   end
 
   attr :id, :string, required: true

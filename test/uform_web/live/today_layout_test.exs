@@ -6,6 +6,7 @@ defmodule UformWeb.TodayLayoutTest do
   use UformWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
+  import Uform.ProfilesFixtures
 
   alias Uform.{Demo, Paths}
 
@@ -13,6 +14,7 @@ defmodule UformWeb.TodayLayoutTest do
 
   setup %{scope: scope} do
     {:ok, _path} = Demo.seed(scope, Date.utc_today())
+    coach_notes_fixture(scope)
     :ok
   end
 

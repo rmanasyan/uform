@@ -24,7 +24,14 @@ defmodule UformWeb.ProfileGoalAiTest do
     conn: conn,
     scope: scope
   } do
-    script_llm(self())
+    script_llm(self(), %{
+      interpret_goal: fn request ->
+        receive do
+          :go -> Fake.complete(request)
+        end
+      end
+    })
+
     {:ok, view, _html} = live(conn, ~p"/profile")
 
     view |> form("#skill-search-form", %{"q" => "react"}) |> render_change()
@@ -33,7 +40,9 @@ defmodule UformWeb.ProfileGoalAiTest do
     assert_patch(view, ~p"/profile?step=goal")
 
     describe_goal(view, "Backend work in Elixir and Phoenix")
+    assert_receive {:llm_call, :interpret_goal, pid}
     assert has_element?(view, "#goal-proposal [data-status=loading]")
+    send(pid, :go)
     render_async(view)
 
     assert has_element?(view, "#goal-proposal [data-status=ai]")

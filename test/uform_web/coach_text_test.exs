@@ -17,29 +17,39 @@ defmodule UformWeb.CoachTextTest do
     end
   end
 
-  describe "adjust/1" do
+  describe "adjust/3" do
     test "keep says nothing" do
       assert CoachText.adjust(%{action: :keep, pct: 0, reason: "Fine as it is."}) == nil
     end
 
-    test "shorten says how much and why" do
+    test "shorten says how many hours less and why, the reason as its own sentence" do
+      assert CoachText.adjust(
+               %{action: :shorten, pct: 20, reason: "You know the basics."},
+               684
+             ) == "This step could take about 2.3 h less (20%). You know the basics."
+    end
+
+    test "shorten without the estimate gives the percentage" do
       assert CoachText.adjust(%{action: :shorten, pct: 20, reason: "You know the basics."}) ==
-               "This could take about 20% less: You know the basics."
+               "This step could take about 20% less. You know the basics."
     end
 
-    test "a shorten of nothing, or with no reason, stays short" do
-      assert CoachText.adjust(%{action: :shorten, pct: 0, reason: "x"}) == nil
+    test "a shorten of nothing says nothing; a missing reason or full stop is handled" do
+      assert CoachText.adjust(%{action: :shorten, pct: 0, reason: "x"}, 60) == nil
 
-      assert CoachText.adjust(%{action: :shorten, pct: 10, reason: " "}) ==
-               "This could take about 10% less."
+      assert CoachText.adjust(%{action: :shorten, pct: 10, reason: " "}, 600) ==
+               "This step could take about 1 h less (10%)."
+
+      assert CoachText.adjust(%{action: :shorten, pct: 10, reason: "Skim the start"}, 600) ==
+               "This step could take about 1 h less (10%). Skim the start."
     end
 
-    test "skip points at skipping, without a doubled full stop" do
-      assert CoachText.adjust(%{action: :skip, pct: 0, reason: "You use it daily."}) ==
-               "You may know this already: You use it daily. If so, skip it."
+    test "skip points at the screen's skip control by its label" do
+      assert CoachText.adjust(%{action: :skip, pct: 0, reason: "You use it daily."}, 600) ==
+               ~s|You may know this already. You use it daily. If so, skip it with "Skip, I know it".|
 
-      assert CoachText.adjust(%{action: :skip, pct: 0, reason: nil}) ==
-               "You may know this already. If so, skip it."
+      assert CoachText.adjust(%{action: :skip, pct: 0, reason: nil}, nil, "Skip") ==
+               ~s|You may know this already. If so, skip it with "Skip".|
     end
 
     test "no adjustment, or an unknown one, says nothing" do

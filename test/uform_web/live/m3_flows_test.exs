@@ -2,6 +2,7 @@ defmodule UformWeb.M3FlowsTest do
   use UformWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
+  import Uform.ProfilesFixtures
 
   alias Uform.Paths
 
@@ -47,7 +48,8 @@ defmodule UformWeb.M3FlowsTest do
       assert has_element?(path, "#steps article h3", ~r/^\s*Elixir\s*$/)
       refute has_element?(path, "#steps article h3", ~r/^\s*Docker\s*$/)
 
-      # C4: today's session, mark it done.
+      # C4: today's session, mark it done. The notes are stored, so no call is made.
+      coach_notes_fixture(scope)
       {:ok, today, _html} = live(conn, ~p"/today")
       assert has_element?(today, "#session")
       today |> element("#mark-done") |> render_click()

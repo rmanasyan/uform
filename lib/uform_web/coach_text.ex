@@ -6,6 +6,7 @@ defmodule UformWeb.CoachText do
   """
 
   alias Uform.LLM.Error
+  alias UformWeb.Format
 
   @doc "A short phrase for why a model call produced nothing usable."
   @spec reason(Error.reason()) :: String.t()
@@ -25,29 +26,50 @@ defmodule UformWeb.CoachText do
   @doc """
   The sentence for a transfer-notes adjustment, or `nil` when there's nothing
   to say. It is advice: nothing changes the estimate. `keep` (and a shorten
-  of nothing) gives `nil`; `shorten` says how much less; `skip` points at
-  skipping.
+  of nothing) gives `nil`. `shorten` says how much less, in hours when the
+  step's estimate (`minutes`) is known; `skip` points at the screen's skip
+  control by its label. The model's reason follows as its own sentence.
   """
-  @spec adjust(%{action: atom(), pct: integer() | nil, reason: String.t() | nil} | nil) ::
-          String.t() | nil
-  def adjust(%{action: :shorten, pct: pct, reason: reason}) when is_integer(pct) and pct > 0 do
-    head = "This could take about #{pct}% less"
+  @spec adjust(
+          %{action: atom(), pct: integer() | nil, reason: String.t() | nil} | nil,
+          integer() | nil,
+          String.t()
+        ) :: String.t() | nil
+  def adjust(adjust, minutes \\ nil, skip_label \\ "Skip, I know it")
 
-    case clean(reason) do
-      "" -> head <> "."
-      reason -> "#{head}: #{reason}"
+  def adjust(%{action: :shorten, pct: pct, reason: reason}, minutes, _skip_label)
+      when is_integer(pct) and pct > 0 do
+    less =
+      case minutes do
+        minutes when is_integer(minutes) and minutes > 0 ->
+          "#{Format.duration(max(round(minutes * pct / 100), 1))} less (#{pct}%)"
+
+        _unknown ->
+          "#{pct}% less"
+      end
+
+    join(["This step could take about #{less}.", sentence(reason)])
+  end
+
+  def adjust(%{action: :skip, reason: reason}, _minutes, skip_label) do
+    join([
+      "You may know this already.",
+      sentence(reason),
+      "If so, skip it with \"#{skip_label}\"."
+    ])
+  end
+
+  def adjust(_none_or_keep, _minutes, _skip_label), do: nil
+
+  defp join(parts), do: parts |> Enum.reject(&(&1 == "")) |> Enum.join(" ")
+
+  # The reason as a sentence of its own: trimmed, with a full stop if it has none.
+  defp sentence(text) when is_binary(text) do
+    case String.trim(text) do
+      "" -> ""
+      text -> if String.ends_with?(text, [".", "!", "?"]), do: text, else: text <> "."
     end
   end
 
-  def adjust(%{action: :skip, reason: reason}) do
-    case clean(reason) do
-      "" -> "You may know this already. If so, skip it."
-      reason -> "You may know this already: #{String.trim_trailing(reason, ".")}. If so, skip it."
-    end
-  end
-
-  def adjust(_none_or_keep), do: nil
-
-  defp clean(text) when is_binary(text), do: String.trim(text)
-  defp clean(_), do: ""
+  defp sentence(_), do: ""
 end

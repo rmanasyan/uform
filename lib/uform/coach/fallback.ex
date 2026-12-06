@@ -31,17 +31,20 @@ defmodule Uform.Coach.Fallback do
 
   @doc """
   Standard notes for a step when the model gave none: the affinities into the
-  step's skill whose source the learner knows (strongest first, at most 3),
-  no differences, pitfalls or links, keep as the adjustment, and a generic
-  micro-task as long as a session.
+  step's skill whose source the learner knows (strongest first, at most 3,
+  leaving out a note the step already shows as its own transfer note), no
+  differences, pitfalls or links (the catalog has no doc URLs), keep as the
+  adjustment, and a generic 20-minute micro-task. `_session_minutes` is kept
+  for callers; the micro-task is 20 minutes whatever the session.
   """
   @spec transfer_notes(PathStep.t(), Graph.t(), %{String.t() => non_neg_integer()}, pos_integer()) ::
           TransferNotes.t()
-  def transfer_notes(%PathStep{} = step, %Graph{} = graph, levels, session_minutes) do
+  def transfer_notes(%PathStep{} = step, %Graph{} = graph, levels, _session_minutes) do
     carries =
       graph.affinities
       |> Map.get(step.skill_key, [])
       |> Enum.filter(&(Map.get(levels, &1.from, 0) >= 1))
+      |> Enum.reject(&(String.trim(&1.note) == String.trim(step.transfer_note || "")))
       |> Enum.sort_by(& &1.factor, :desc)
       |> Enum.take(3)
       |> Enum.map(&struct!(TransferNotes.CarriesOver, from: &1.from, note: &1.note))
@@ -56,7 +59,7 @@ defmodule Uform.Coach.Fallback do
         reason: "These are standard notes; the coach could not tailor them."
       },
       micro_task:
-        "Spend #{session_minutes} minutes on the official #{step.name} getting-started guide, " <>
+        "Spend 20 minutes on the official #{step.name} getting-started guide, " <>
           "then write down one thing that works differently from what you know.",
       doc_links: []
     }

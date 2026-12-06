@@ -134,10 +134,14 @@ defmodule UformWeb.PathLive do
   def handle_event("refresh_notes", %{"id" => id}, socket) when is_binary(id) do
     open? = MapSet.member?(socket.assigns.open_notes, id)
 
-    case {open?, pending_step(socket.assigns, id), socket.assigns.notes} do
-      {true, %PathStep{}, %{^id => :loading}} -> {:noreply, socket}
-      {true, %PathStep{}, _notes} -> {:noreply, start_notes(socket, id)}
-      _unknown -> {:noreply, socket}
+    case {open?, pending_step(socket.assigns, id)} do
+      {true, %PathStep{}} ->
+        if notes_loading?(socket.assigns.notes[id]),
+          do: {:noreply, socket},
+          else: {:noreply, start_notes(socket, id)}
+
+      _unknown ->
+        {:noreply, socket}
     end
   end
 
@@ -222,7 +226,7 @@ defmodule UformWeb.PathLive do
     scope = socket.assigns.current_scope
 
     socket
-    |> update(:notes, &Map.put(&1, id, :loading))
+    |> update(:notes, &Map.put(&1, id, notes_asking(&1[id])))
     |> start_async({:notes, id}, fn -> Coach.transfer_notes(scope, id) end,
       supervisor: Uform.TaskSupervisor
     )
@@ -302,11 +306,6 @@ defmodule UformWeb.PathLive do
   end
 
   defp after_skip(_assigns, step), do: "#restore-#{step.id}"
-
-  defp notes_toggle_label(open_notes, step) do
-    verb = if MapSet.member?(open_notes, step.id), do: "Hide", else: "Show"
-    "#{verb} coach notes: #{step.name}"
-  end
 
   defp next_step_id(%Progress{next_step: nil}), do: nil
   defp next_step_id(%Progress{next_step: step}), do: step.id
@@ -515,21 +514,18 @@ defmodule UformWeb.PathLive do
               scale_minutes={@scale}
               class={["px-4 py-3.5 sm:px-5", state == :current && "bg-sun-soft"]}
             >
-              <:actions :if={step.status == :pending}>
-                <.button
+              <:extras :if={step.status == :pending}>
+                <.disclosure
                   id={"notes-toggle-#{step.id}"}
-                  variant="ghost"
-                  size="sm"
+                  expanded={MapSet.member?(@open_notes, step.id)}
                   phx-click="toggle_notes"
                   phx-value-id={step.id}
-                  aria-expanded={to_string(MapSet.member?(@open_notes, step.id))}
                   aria-controls={"notes-#{step.id}"}
-                  aria-label={notes_toggle_label(@open_notes, step)}
                 >
-                  {if MapSet.member?(@open_notes, step.id),
-                    do: "Hide coach notes",
-                    else: "Show coach notes"}
-                </.button>
+                  {gettext("Coach notes")}<span class="sr-only">: {step.name}</span>
+                </.disclosure>
+              </:extras>
+              <:actions :if={step.status == :pending}>
                 <.button
                   id={"skip-#{step.id}"}
                   variant="ghost"
@@ -547,8 +543,10 @@ defmodule UformWeb.PathLive do
                 id={"notes-#{step.id}"}
                 result={Map.get(@notes, step.id, :loading)}
                 step_id={step.id}
+                step_name={step.name}
+                minutes={step.est_minutes}
                 names={@names}
-                class="mt-3 rounded-card px-4 py-4"
+                class="-mx-4 mt-3 -mb-3.5 border-t border-line px-4 py-4 sm:-mx-5 sm:px-5"
               />
             </.path_step>
           </li>

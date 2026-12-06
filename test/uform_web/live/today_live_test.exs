@@ -20,6 +20,7 @@ defmodule UformWeb.TodayLiveTest do
     setup %{scope: scope} do
       today = Date.utc_today()
       {:ok, _path} = Demo.seed(scope, today)
+      coach_notes_fixture(scope)
       {:ok, progress} = Paths.progress(scope, today)
       [_s1, _s2, s3, s4, s5 | _] = progress.path.steps
       %{today: today, progress: progress, s3: s3, s4: s4, s5: s5}
@@ -274,6 +275,7 @@ defmodule UformWeb.TodayLiveTest do
     profile_fixture(scope, %{"deadline" => Date.to_iso8601(Date.add(today, 3650))})
     goal_fixture(scope)
     {:ok, _path} = Paths.generate(scope, today)
+    coach_notes_fixture(scope)
 
     {:ok, view, _html} = live(conn, ~p"/today")
     refute has_element?(view, "#missed-week")
@@ -315,6 +317,7 @@ defmodule UformWeb.TodayLiveTest do
   test "without a deadline the missed notice leaves the budget out", %{conn: conn, scope: scope} do
     today = Date.utc_today()
     path_fixture(scope, today)
+    coach_notes_fixture(scope)
 
     {:ok, view, _html} = live(conn, ~p"/today")
     view |> element("#missed-yesterday") |> render_click()
@@ -335,6 +338,7 @@ defmodule UformWeb.TodayLiveTest do
   describe "today comes from the browser" do
     setup %{scope: scope} do
       path_fixture(scope, Date.utc_today())
+      coach_notes_fixture(scope)
       :ok
     end
 
@@ -384,6 +388,7 @@ defmodule UformWeb.TodayLiveTest do
 
   test "the first render shows a skeleton until the socket connects", %{conn: conn, scope: scope} do
     path_fixture(scope, Date.utc_today())
+    coach_notes_fixture(scope)
 
     html = conn |> get(~p"/today") |> html_response(200)
     document = LazyHTML.from_document(html)

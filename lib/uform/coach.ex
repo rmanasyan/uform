@@ -125,9 +125,7 @@ defmodule Uform.Coach do
             "at" => DateTime.utc_now() |> DateTime.to_iso8601()
           }
 
-          # A step replanned away mid-call can't hold the notes; the paid
-          # answer is still returned, just not stored.
-          _ = Paths.put_step_coach(scope, step.id, store)
+          store_notes(scope, step.id, store)
           {:ok, %Result{status: :ai, value: notes, model: model}}
 
         {:error, %Error{reason: reason}} ->
@@ -157,6 +155,15 @@ defmodule Uform.Coach do
   def transfer_notes_fallback(%Scope{} = scope, step_id, reason) do
     with {:ok, step} <- Paths.get_step(scope, step_id) do
       {:ok, notes_without_answer(scope, step, Profiles.graph(scope), reason)}
+    end
+  end
+
+  # A step replanned away mid-call can't hold the notes; the paid answer is
+  # still returned by the caller, just not stored.
+  defp store_notes(scope, step_id, store) do
+    case Paths.put_step_coach(scope, step_id, store) do
+      {:ok, _step} -> :stored
+      {:error, :not_found} -> :step_gone
     end
   end
 
