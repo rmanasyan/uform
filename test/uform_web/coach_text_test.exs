@@ -88,4 +88,25 @@ defmodule UformWeb.CoachTextTest do
       assert CoachText.sentence(nil) == ""
     end
   end
+
+  describe "glue_units/1" do
+    @nbsp "\u00A0"
+
+    test "joins a number to its unit so a line can't break between them" do
+      assert CoachText.glue_units("That cuts 7.2 h, or 40 min, over 3 weeks and 1 week.") ==
+               "That cuts 7.2#{@nbsp}h, or 40#{@nbsp}min, over 3#{@nbsp}weeks and 1#{@nbsp}week."
+
+      assert CoachText.glue_units("You finish 11 days sooner, 1 day later.") ==
+               "You finish 11#{@nbsp}days sooner, 1#{@nbsp}day later."
+    end
+
+    test "leaves other words and a number's other neighbours alone" do
+      text = "Read 3 chapters in 2 hours, then the hash 5 of 5 hits, a 2 hx."
+      assert CoachText.glue_units(text) == text
+    end
+
+    test "keeps the plain space in the app's own figures" do
+      assert UformWeb.Format.duration(432) == "7.2 h"
+    end
+  end
 end

@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_readiness_grade",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"pass\": true, \"feedback\": [\"You placed the state on the server and described the event round trip correctly.\", \"Look at streams again before you build a long list.\"]}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 700,
+    "output_tokens": 90
+  }
+}

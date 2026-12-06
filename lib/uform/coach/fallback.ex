@@ -65,6 +65,26 @@ defmodule Uform.Coach.Fallback do
     }
   end
 
+  @doc """
+  The self-check for a step when the readiness questions couldn't be asked:
+  three things to try without help, naming the step's skill and, where the
+  step has one, the skill it transfers from.
+  """
+  @spec self_check(PathStep.t(), %{String.t() => String.t()}) :: [String.t()]
+  def self_check(%PathStep{} = step, names) do
+    source =
+      case step.transfer_from do
+        nil -> "what you already know"
+        key -> Map.get(names, key, "what you already know")
+      end
+
+    [
+      "Explain what #{step.name} is for, in your own words, without notes.",
+      "Build or change something small with #{step.name} using only the official docs.",
+      "Say where #{step.name} differs from #{source}."
+    ]
+  end
+
   defp matched_skills(lower, graph) do
     graph.skills
     |> Enum.filter(fn {key, skill} -> Enum.any?(variants(key, skill), &token?(lower, &1)) end)

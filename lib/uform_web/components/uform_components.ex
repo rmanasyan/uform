@@ -1480,12 +1480,19 @@ defmodule UformWeb.UformComponents do
   # partner; otherwise (or with an empty span) the text is one plain piece.
   defp code_segments(text) do
     parts = String.split(text, "`")
-    pairs = parts |> Enum.with_index() |> Enum.map(fn {part, i} -> {rem(i, 2) == 1, part} end)
+
+    pairs =
+      parts
+      |> Enum.with_index()
+      |> Enum.map(fn {part, i} ->
+        code? = rem(i, 2) == 1
+        {code?, if(code?, do: part, else: CoachText.glue_units(part))}
+      end)
 
     if rem(length(parts), 2) == 1 and
          not Enum.any?(pairs, fn {code?, part} -> code? and part == "" end),
        do: pairs,
-       else: [{false, text}]
+       else: [{false, CoachText.glue_units(text)}]
   end
 
   defp toggle_more(id) do

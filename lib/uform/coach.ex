@@ -14,6 +14,8 @@ defmodule Uform.Coach do
   alias Uform.Coach.{
     Fallback,
     GoalInterpretation,
+    Readiness,
+    ReadinessGrade,
     ReplanExplanation,
     Requests,
     Result,
@@ -233,6 +235,93 @@ defmodule Uform.Coach do
   @spec explain_replan_fallback(LearningPath.t(), [String.t()], Error.reason()) :: Result.t()
   def explain_replan_fallback(%LearningPath{} = path, fallback, reason),
     do: explanation_without_answer(path, fallback, reason)
+
+  @max_answer_chars 1000
+
+  @doc """
+  Asks three readiness questions about a step of the active path. An answer is
+  `:ai` with a `Readiness`. A failure is `:fallback` with the reason and the
+  step's self-check lines (see `Uform.Coach.Fallback.self_check/2`) as value.
+  Nothing is stored. Another user's step is `:not_found`.
+  """
+  @spec readiness_questions(Scope.t(), Ecto.UUID.t()) ::
+          {:ok, Result.t()} | {:error, :not_found}
+  def readiness_questions(%Scope{} = scope, step_id) do
+    with {:ok, step} <- Paths.get_step(scope, step_id) do
+      graph = Profiles.graph(scope)
+      names = skill_names(graph.skills)
+
+      case ask(scope, Requests.readiness_questions(step, names, Paths.known_levels(scope))) do
+        {:ok, %Response{value: %Readiness{} = value, model: model}} ->
+          {:ok, %Result{status: :ai, value: value, model: model}}
+
+        {:error, %Error{} = error} ->
+          {:ok, self_check_result(step, names, Error.shown_reason(error))}
+      end
+    end
+  end
+
+  @doc """
+  The self-check result for a step whose readiness task crashed: the same
+  `:fallback` `readiness_questions/2` gives on failure. Makes no call.
+  """
+  @spec readiness_questions_fallback(Scope.t(), Ecto.UUID.t(), Error.reason()) ::
+          {:ok, Result.t()} | {:error, :not_found}
+  def readiness_questions_fallback(%Scope{} = scope, step_id, reason) do
+    with {:ok, step} <- Paths.get_step(scope, step_id) do
+      names = scope |> Profiles.graph() |> Map.fetch!(:skills) |> skill_names()
+      {:ok, self_check_result(step, names, reason)}
+    end
+  end
+
+  defp self_check_result(step, names, reason),
+    do: %Result{status: :fallback, value: Fallback.self_check(step, names), reason: reason}
+
+  @doc """
+  Checks the learner's answers before a grading call: three strings, each
+  trimmed and at most 1000 characters, at least one not blank. Returns the
+  trimmed answers.
+  """
+  @spec check_answers(term()) :: {:ok, [String.t()]} | {:error, :bad_answers}
+  def check_answers(answers) when is_list(answers) do
+    if length(answers) == Readiness.count() and Enum.all?(answers, &is_binary/1) do
+      trimmed = Enum.map(answers, &String.trim/1)
+
+      if Enum.all?(trimmed, &(String.length(&1) <= @max_answer_chars)) and
+           Enum.any?(trimmed, &(&1 != "")),
+         do: {:ok, trimmed},
+         else: {:error, :bad_answers}
+    else
+      {:error, :bad_answers}
+    end
+  end
+
+  def check_answers(_other), do: {:error, :bad_answers}
+
+  @doc """
+  Grades the learner's answers to a readiness check. Bad answers
+  (`check_answers/1`) are `:bad_answers` with no call. A grade is `:ai` with a
+  `ReadinessGrade`; a failure is `:fallback` with the reason and no value, for
+  the caller to show each answer beside what to look for. Nothing is stored.
+  """
+  @spec grade_readiness(Scope.t(), Ecto.UUID.t(), Readiness.t(), term()) ::
+          {:ok, Result.t()} | {:error, :not_found | :bad_answers}
+  def grade_readiness(%Scope{} = scope, step_id, %Readiness{} = readiness, answers) do
+    with {:ok, step} <- Paths.get_step(scope, step_id),
+         {:ok, answers} <- check_answers(answers) do
+      case ask(scope, Requests.readiness_grade(step, readiness, answers)) do
+        {:ok, %Response{value: %ReadinessGrade{} = value, model: model}} ->
+          {:ok, %Result{status: :ai, value: value, model: model}}
+
+        {:error, %Error{} = error} ->
+          {:ok, grade_fallback(Error.shown_reason(error))}
+      end
+    end
+  end
+
+  @doc "The result for a grading task that crashed: a `:fallback` with no value."
+  @spec grade_fallback(Error.reason()) :: Result.t()
+  def grade_fallback(reason), do: %Result{status: :fallback, value: nil, reason: reason}
 
   defp explanation_without_answer(path, fallback, reason) do
     case cached_explanation(path) do

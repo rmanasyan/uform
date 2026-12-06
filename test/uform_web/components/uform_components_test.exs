@@ -257,6 +257,16 @@ defmodule UformWeb.UformComponentsTest do
       assert doc |> LazyHTML.text() |> String.trim() == "Run mix new calc first, then mix test."
     end
 
+    test "a number stays with its unit (no break between them)" do
+      doc = coach_html("That cuts 7.2 h and `run 3 h` stays, finish 11 days sooner.")
+
+      text = LazyHTML.text(doc)
+      assert text =~ "7.2\u00A0h"
+      assert text =~ "11\u00A0days sooner"
+      # code is left as written
+      assert text =~ "run 3 h"
+    end
+
     test "an unmatched backtick stays as written, with no code" do
       doc = coach_html("Run `mix new calc and stop")
 

@@ -6,7 +6,13 @@ defmodule Uform.Coach.SamplesTest do
 
   @recorded Path.expand("../../../priv/llm_fixtures/recorded", __DIR__)
 
-  @limits %{interpret_goal: 2048, transfer_notes: 3000, explain_replan: 1024}
+  @limits %{
+    interpret_goal: 2048,
+    transfer_notes: 3000,
+    explain_replan: 1024,
+    readiness_questions: 2048,
+    readiness_grade: 2048
+  }
 
   test "every sample has no user and the PRD's token limit" do
     for request <- Samples.all() do
@@ -20,6 +26,8 @@ defmodule Uform.Coach.SamplesTest do
     assert kinds == Enum.uniq(kinds)
     assert :interpret_goal in kinds
     assert :transfer_notes in kinds
+    assert :readiness_questions in kinds
+    assert :readiness_grade in kinds
   end
 
   test "the transfer_notes sample is Alex's liveview step" do

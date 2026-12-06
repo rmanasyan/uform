@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_readiness_questions",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"questions\": [{\"prompt\": \"Where does a LiveView keep its state, and what happens to it when the page reloads?\", \"look_for\": \"State lives in the server process as assigns; a reload mounts a new process with fresh state.\"}, {\"prompt\": \"How does a click in the browser reach your code and update the page?\", \"look_for\": \"A phx-click event goes over the websocket to handle_event, which changes assigns, and only the diff is sent back.\"}, {\"prompt\": \"When would you use a stream instead of a plain list in assigns?\", \"look_for\": \"For large or growing collections, because a stream does not keep the items in server memory.\"}]}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 500,
+    "output_tokens": 220
+  }
+}

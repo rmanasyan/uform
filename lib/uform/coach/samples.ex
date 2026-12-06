@@ -7,7 +7,7 @@ defmodule Uform.Coach.Samples do
   To record a new kind, add its sample to `all/1`.
   """
 
-  alias Uform.Coach.Requests
+  alias Uform.Coach.{Readiness, Requests}
   alias Uform.Demo
   alias Uform.Demo.Personas
   alias Uform.LLM.Request
@@ -27,6 +27,31 @@ defmodule Uform.Coach.Samples do
     "budget_changed" => false
   }
 
+  # What the check asked Alex about `liveview`, and rough answers to it.
+  @readiness %Readiness{
+    questions: [
+      %Readiness.Question{
+        prompt: "Where does a LiveView keep its state, and what happens when the page reloads?",
+        look_for: "State lives in the server process as assigns; a reload starts a new process."
+      },
+      %Readiness.Question{
+        prompt: "How does a click in the browser reach your code and update the page?",
+        look_for:
+          "A phx-click event reaches handle_event over the websocket and only a diff returns."
+      },
+      %Readiness.Question{
+        prompt: "When would you use a stream instead of a plain list in assigns?",
+        look_for: "For large or growing collections, so the server doesn't hold every item."
+      }
+    ]
+  }
+
+  @answers [
+    "In the process as assigns. A reload mounts a new process, so the state starts fresh.",
+    "The click is sent over the websocket to handle_event, which changes assigns and the page patches.",
+    "When the list is long, so it isn't kept in memory."
+  ]
+
   @doc "One request per kind that has a builder, each with `user_id: nil`."
   @spec all(Date.t()) :: [Request.t()]
   def all(today \\ ~D[2026-12-07]) do
@@ -44,7 +69,9 @@ defmodule Uform.Coach.Samples do
     [
       Requests.interpret_goal(@goal_text, graph),
       Requests.transfer_notes(path_step(step), names, levels, context),
-      Requests.explain_replan(@replan_diff, names, %{goal_title: template.title, version: 2})
+      Requests.explain_replan(@replan_diff, names, %{goal_title: template.title, version: 2}),
+      Requests.readiness_questions(path_step(step), names, levels),
+      Requests.readiness_grade(path_step(step), @readiness, @answers)
     ]
   end
 

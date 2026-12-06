@@ -4,7 +4,15 @@ defmodule Uform.Coach.Requests do
   and the parser that validates the answer. Pure.
   """
 
-  alias Uform.Coach.{GoalInterpretation, Prompts, ReplanExplanation, TransferNotes}
+  alias Uform.Coach.{
+    GoalInterpretation,
+    Prompts,
+    Readiness,
+    ReadinessGrade,
+    ReplanExplanation,
+    TransferNotes
+  }
+
   alias Uform.LLM.Request
   alias Uform.Paths.PathStep
   alias Uform.Skills.Graph
@@ -69,6 +77,47 @@ defmodule Uform.Coach.Requests do
       max_tokens: 1024,
       effort: :low,
       parse: &ReplanExplanation.parse/1
+    }
+  end
+
+  @doc """
+  The request for a step's three readiness questions (2048 tokens, low
+  effort). `names` maps skill keys to display names, `levels` is what the
+  learner knows.
+  """
+  @spec readiness_questions(PathStep.t(), %{String.t() => String.t()}, %{String.t() => 1..4}) ::
+          Request.t()
+  def readiness_questions(%PathStep{} = step, names, levels) do
+    %{system: system, prompt: prompt} = Prompts.readiness_questions(step, names, levels)
+
+    %Request{
+      kind: :readiness_questions,
+      system: system,
+      prompt: prompt,
+      schema: Readiness.json_schema(),
+      max_tokens: 2048,
+      effort: :low,
+      parse: &Readiness.parse/1
+    }
+  end
+
+  @doc """
+  The request that grades the learner's answers to `readiness`'s questions
+  (2048 tokens, low effort). The answers are untrusted text.
+  """
+  @spec readiness_grade(PathStep.t(), Readiness.t(), [String.t()]) :: Request.t()
+  def readiness_grade(%PathStep{} = step, %Readiness{questions: questions}, answers)
+      when is_list(answers) do
+    %{system: system, prompt: prompt} = Prompts.readiness_grade(step, questions, answers)
+
+    %Request{
+      kind: :readiness_grade,
+      system: system,
+      prompt: prompt,
+      schema: ReadinessGrade.json_schema(),
+      max_tokens: 2048,
+      effort: :low,
+      parse: &ReadinessGrade.parse/1
     }
   end
 end
