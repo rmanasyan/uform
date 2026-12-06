@@ -12,7 +12,7 @@ defmodule UformWeb.PathLiveTest do
   alias Uform.Paths.PathStep
   alias Uform.Profiles
   alias Uform.Repo
-  alias UformWeb.Format
+  alias UformWeb.{Format, PlanText}
 
   setup :register_and_log_in_user
 
@@ -231,31 +231,76 @@ defmodule UformWeb.PathLiveTest do
       assert has_element?(view, "#pace-steady[aria-pressed=true]")
     end
 
-    test "offers the plan as a calendar and as Markdown", %{conn: conn, today: today} do
+    test "offers the plan as a calendar and as a checklist", %{
+      conn: conn,
+      scope: scope,
+      today: today
+    } do
       tomorrow = Date.add(today, 1)
+      iso = Date.to_iso8601(tomorrow)
 
       {:ok, view, _html} =
-        conn |> put_connect_params(%{"today" => Date.to_iso8601(tomorrow)}) |> live(~p"/path")
+        conn |> put_connect_params(%{"today" => iso}) |> live(~p"/path")
 
-      assert has_element?(view, "#export #export-calendar[action='/path/export.ics'][method=get]")
+      # the time is a LiveView form, never a native submit, which would unload the socket
+      assert has_element?(view, "#export #export-calendar[phx-change=set_export_at]")
+      assert has_element?(view, "#export-calendar[phx-submit=set_export_at]")
+      refute has_element?(view, "#export-calendar[action]")
 
       assert has_element?(
                view,
                "#export-calendar select[name=at] option[value='08:30'][selected]"
              )
 
-      assert has_element?(
-               view,
-               "#export-calendar input[type=hidden][name=today][data-local-date]"
-             )
-
-      assert has_element?(view, "#export-calendar button[type=submit]", "Add to calendar")
+      # both files are download links, which LiveView leaves alone
+      ics = ~p"/path/export.ics?#{[at: "08:30", today: iso]}"
 
       assert has_element?(
                view,
-               "#export a#export-markdown[href='/path/export.md?today=#{tomorrow}']",
-               "Download as Markdown"
+               "#export a#export-ics[download][href='#{ics}']",
+               "Download calendar (.ics)"
              )
+
+      assert has_element?(
+               view,
+               "#export a#export-markdown[download][href='/path/export.md?today=#{iso}']",
+               "Download checklist (.md)"
+             )
+
+      {:ok, progress} = Paths.progress(scope, tomorrow)
+
+      assert has_element?(
+               view,
+               "#export-calendar-reading",
+               PlanText.calendar_reading(progress, tomorrow)
+             )
+
+      assert has_element?(view, "#export-checklist-reading", PlanText.checklist_reading(progress))
+    end
+
+    test "picking a time patches the calendar link", %{conn: conn, today: today} do
+      iso = today |> Date.add(1) |> Date.to_iso8601()
+      {:ok, view, _html} = conn |> put_connect_params(%{"today" => iso}) |> live(~p"/path")
+
+      view |> element("#export-calendar") |> render_change(%{"at" => "19:00"})
+
+      assert has_element?(
+               view,
+               "#export-ics[href='#{~p"/path/export.ics?#{[at: "19:00", today: iso]}"}']"
+             )
+
+      assert has_element?(view, "#export-calendar option[value='19:00'][selected]")
+
+      # a time it doesn't offer, or no time at all, means 08:30
+      view |> element("#export-calendar") |> render_submit(%{"at" => "25:99"})
+
+      assert has_element?(
+               view,
+               "#export-ics[href='#{~p"/path/export.ics?#{[at: "08:30", today: iso]}"}']"
+             )
+
+      render_change(view, "set_export_at", %{})
+      assert has_element?(view, "#export-calendar option[value='08:30'][selected]")
     end
 
     test "malformed and foreign events change nothing", %{conn: conn, scope: scope} do

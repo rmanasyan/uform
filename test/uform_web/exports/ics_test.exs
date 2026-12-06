@@ -9,7 +9,7 @@ defmodule UformWeb.Exports.IcsTest do
   @stamp ~U[2026-12-06 12:00:00Z]
   @url "https://uform.mnsn.pro/today"
 
-  defp progress(sessions, name \\ "Elixir") do
+  defp progress(sessions, name \\ "Elixir", steps \\ []) do
     schedule =
       sessions &&
         %Schedule{
@@ -24,7 +24,7 @@ defmodule UformWeb.Exports.IcsTest do
       path: %LearningPath{
         profile_id: "p1",
         version: 1,
-        steps: [%PathStep{skill_key: "elixir", name: name, position: 1}]
+        steps: [%PathStep{skill_key: "elixir", name: name, position: 1} | steps]
       },
       next_step: nil,
       done_count: 0,
@@ -42,12 +42,19 @@ defmodule UformWeb.Exports.IcsTest do
     }
   end
 
-  defp session(date, minutes), do: %{date: date, step_key: "elixir", minutes: minutes}
+  defp session(date, minutes, key \\ "elixir"), do: %{date: date, step_key: key, minutes: minutes}
   defp render(progress), do: Ics.from_progress(progress, stamp: @stamp, url: @url)
   defp count(ics, text), do: ics |> String.split(text) |> length() |> Kernel.-(1)
 
-  test "one event per session, with the calendar headers and CRLF endings" do
-    ics = render(progress([session(~D[2026-12-08], 20), session(~D[2026-12-09], 30)]))
+  test "one event per study day, with the calendar headers and CRLF endings" do
+    ics =
+      render(
+        progress([
+          session(~D[2026-12-08], 20),
+          session(~D[2026-12-08], 20),
+          session(~D[2026-12-09], 30)
+        ])
+      )
 
     assert count(ics, "BEGIN:VEVENT") == 2
 
@@ -69,7 +76,7 @@ defmodule UformWeb.Exports.IcsTest do
     assert ics =~ "DTSTAMP:20261206T120000Z\r\n"
     assert ics =~ "SUMMARY:Elixir (uform)\r\n"
     assert ics =~ "DESCRIPTION:20 min on Elixir. Open https://uform.mnsn.pro/today\r\n"
-    assert ics =~ "UID:uform-p1-20261208-0@uform.mnsn.pro\r\n"
+    assert ics =~ "UID:uform-p1-20261208@uform.mnsn.pro\r\n"
   end
 
   test "the start option moves the day" do
@@ -82,14 +89,51 @@ defmodule UformWeb.Exports.IcsTest do
     assert ics =~ "DTSTART:20261208T180000\r\n"
   end
 
-  test "sessions on one day run back to back and keep distinct UIDs" do
-    ics = render(progress([session(~D[2026-12-08], 20), session(~D[2026-12-08], 30)]))
+  test "a day's sessions merge into one event with their minutes summed" do
+    ics =
+      render(
+        progress([
+          session(~D[2026-12-08], 20),
+          session(~D[2026-12-08], 20),
+          session(~D[2026-12-08], 30)
+        ])
+      )
 
-    assert ics =~ "DTEND:20261208T085000\r\n"
-    assert ics =~ "DTSTART:20261208T085000\r\n"
-    assert ics =~ "DTEND:20261208T092000\r\n"
-    assert ics =~ "UID:uform-p1-20261208-0@"
-    assert ics =~ "UID:uform-p1-20261208-1@"
+    assert count(ics, "BEGIN:VEVENT") == 1
+    assert ics =~ "DTSTART:20261208T083000\r\n"
+    assert ics =~ "DTEND:20261208T094000\r\n"
+    assert ics =~ "SUMMARY:Elixir (uform)\r\n"
+    assert ics =~ "DESCRIPTION:1.2 h on Elixir. Open https://uform.mnsn.pro/today\r\n"
+    assert count(ics, "UID:uform-p1-20261208@") == 1
+  end
+
+  test "a day that crosses a step boundary names both, with each one's minutes" do
+    actions = %PathStep{skill_key: "github-actions", name: "GitHub Actions", position: 2}
+
+    ics =
+      render(
+        progress(
+          [
+            session(~D[2026-12-08], 20),
+            session(~D[2026-12-08], 25),
+            session(~D[2026-12-08], 15, "github-actions"),
+            session(~D[2026-12-09], 20, "github-actions")
+          ],
+          "Elixir",
+          [actions]
+        )
+      )
+
+    assert count(ics, "BEGIN:VEVENT") == 2
+    assert ics =~ "SUMMARY:Elixir and GitHub Actions (uform)\r\n"
+    assert ics =~ "DTEND:20261208T093000\r\n"
+
+    assert unfold(ics) =~
+             ~S"DESCRIPTION:1 h: Elixir 45 min\, GitHub Actions 15 min. Open https://uform.mnsn.pro/today" <>
+               "\r\n"
+
+    assert ics =~ "SUMMARY:GitHub Actions (uform)\r\n"
+    assert ics =~ "DESCRIPTION:20 min on GitHub Actions. Open https://uform.mnsn.pro/today\r\n"
   end
 
   test "UIDs are stable across calls" do

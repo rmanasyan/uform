@@ -13,25 +13,33 @@ defmodule UformWeb.ExportController do
 
   alias Uform.{Paths, Profiles}
   alias UformWeb.Exports.{Ics, Markdown}
-  alias UformWeb.LocalDate
+  alias UformWeb.{LocalDate, PlanText}
 
   @times for n <- 0..31,
              do: ~T[06:00:00] |> Time.add(n * 30, :minute) |> Calendar.strftime("%H:%M")
   @starts Map.new(@times, &{&1, Time.from_iso8601!(&1 <> ":00")})
-  @default_start ~T[08:30:00]
+  @default_time "08:30"
 
   @doc "The start times the calendar offers, as `HH:MM`: 06:00 to 21:30 every 30 minutes."
   @spec times() :: [String.t()]
   def times, do: @times
 
-  @doc "The plan as `uform-plan.ics`: one event per scheduled session."
+  @doc """
+  `at` when the calendar offers it, else 08:30: the one check on an `"at"`
+  param, here and on Path.
+  """
+  @spec time(term()) :: String.t()
+  def time(at) when at in @times, do: at
+  def time(_at), do: @default_time
+
+  @doc "The plan as `uform-plan.ics`: one event per study day."
   @spec calendar(Plug.Conn.t(), map()) :: Plug.Conn.t()
   def calendar(conn, params) do
     case Paths.progress(conn.assigns.current_scope, today(params)) do
       {:ok, progress} ->
         body =
           Ics.from_progress(progress,
-            start: Map.get(@starts, params["at"], @default_start),
+            start: Map.fetch!(@starts, time(params["at"])),
             stamp: DateTime.utc_now(:second),
             url: url(~p"/today")
           )
@@ -60,7 +68,8 @@ defmodule UformWeb.ExportController do
         body =
           Markdown.from_progress(progress, today,
             goal_title: profile.active_goal.title,
-            deadline: profile.deadline
+            deadline: profile.deadline,
+            names: PlanText.names(Profiles.graph(scope))
           )
 
         send_download(conn, {:binary, body},

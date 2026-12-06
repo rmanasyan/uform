@@ -17,7 +17,7 @@ defmodule UformWeb.ExportControllerTest do
       %{today: today, path: path}
     end
 
-    test ".ics is a calendar download with one event per scheduled session", %{
+    test ".ics is a calendar download with one event per study day", %{
       conn: conn,
       scope: scope,
       today: today
@@ -31,12 +31,13 @@ defmodule UformWeb.ExportControllerTest do
 
       assert String.starts_with?(body, "BEGIN:VCALENDAR\r\n")
       {:ok, progress} = Paths.progress(scope, today)
-      sessions = PlanText.selected_schedule(progress).sessions
-      assert sessions != []
-      assert event_count(body) == length(sessions)
+      study_days = progress |> PlanText.selected_schedule() |> Map.fetch!(:sessions)
+      study_days = study_days |> Enum.map(& &1.date) |> Enum.uniq()
+      assert study_days != []
+      assert event_count(body) == length(study_days)
 
-      # each day's first session starts at the default time
-      assert body =~ ~r/DTSTART:\d{8}T083000\r\n/
+      # every study day starts at the default time
+      assert length(Regex.scan(~r/DTSTART:\d{8}T083000\r\n/, body)) == length(study_days)
       assert body =~ "Open #{url(~p"/today")}"
     end
 
@@ -71,6 +72,11 @@ defmodule UformWeb.ExportControllerTest do
       assert String.starts_with?(body, "# ")
       assert body =~ "# #{Profiles.get_profile(scope).active_goal.title}\n"
       assert body =~ "- [ ] "
+
+      # LiveView transfers from React.js, a known skill that isn't a step
+      react = PlanText.names(Profiles.graph(scope))["reactjs"]
+      assert body =~ "from #{react}\n"
+      refute body =~ "from reactjs"
     end
 
     test "no study time gives a calendar with zero events, not a 500", %{
@@ -150,6 +156,13 @@ defmodule UformWeb.ExportControllerTest do
     assert "08:30" in times
     assert "19:00" in times
     refute "19:15" in times
+  end
+
+  test "time/1 keeps an offered time and makes anything else 08:30" do
+    assert ExportController.time("19:00") == "19:00"
+    assert ExportController.time("25:99") == "08:30"
+    assert ExportController.time(["19:00"]) == "08:30"
+    assert ExportController.time(nil) == "08:30"
   end
 
   defp event_count(body), do: body |> String.split("BEGIN:VEVENT") |> length() |> Kernel.-(1)

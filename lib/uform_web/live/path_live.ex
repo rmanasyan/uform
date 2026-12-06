@@ -27,8 +27,11 @@ defmodule UformWeb.PathLive do
   steps; anything else changes nothing.
 
   Export, at the bottom, downloads the plan from the same derived schedule
-  (`UformWeb.ExportController`): a calendar whose sessions start at a time
-  the learner picks, or a Markdown checklist. Both carry the local `today`.
+  (`UformWeb.ExportController`): a calendar, one event per study day from
+  the time the learner picks (`@export_at`), and a Markdown checklist. Both
+  are `download` links carrying the local `today`, which LiveView leaves
+  alone: a native form submit would unload the socket, and a download never
+  replaces the page. The time's form only patches the calendar link.
   """
   use UformWeb, :live_view
 
@@ -50,7 +53,8 @@ defmodule UformWeb.PathLive do
         page_title: "Path",
         status: :loading,
         notes: %{},
-        open_notes: MapSet.new()
+        open_notes: MapSet.new(),
+        export_at: ExportController.time(nil)
       )
 
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
@@ -149,6 +153,12 @@ defmodule UformWeb.PathLive do
   end
 
   def handle_event("refresh_notes", _params, socket), do: {:noreply, socket}
+
+  # The calendar's first-session time, checked against the offered times.
+  def handle_event("set_export_at", %{"at" => at}, socket),
+    do: {:noreply, assign(socket, :export_at, ExportController.time(at))}
+
+  def handle_event("set_export_at", _params, socket), do: {:noreply, socket}
 
   # A step replanned away shows nothing; a crashed task (a coach bug) still
   # shows the standard notes.
@@ -352,7 +362,7 @@ defmodule UformWeb.PathLive do
               open_notes={@open_notes}
             />
             <.skipped :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
-            <.export today={@today} />
+            <.export progress={@progress} today={@today} at={@export_at} />
           </div>
       <% end %>
     </Layouts.app>
@@ -593,50 +603,77 @@ defmodule UformWeb.PathLive do
     """
   end
 
-  # The plan as files, from the same derived schedule: a calendar (a plain
-  # GET form, so the browser downloads the file; app.js fills `today` with
-  # the local date on submit) and a Markdown checklist.
+  # The plan as files, from the same derived schedule: two rows of one
+  # surface, each a name, a reading and a download link of the same size.
+  # The time select is a LiveView form (phx-submit too, so a submit never
+  # goes native and unloads the socket) that only patches the calendar link.
+  attr :progress, Progress, required: true
   attr :today, Date, required: true
+  attr :at, :string, required: true, doc: "the calendar's first-session time"
 
   defp export(assigns) do
+    assigns = assign(assigns, :iso_today, Date.to_iso8601(assigns.today))
+
     ~H"""
     <section id="export" aria-labelledby="export-title">
       <h2 id="export-title" class="text-lg text-ink">Export</h2>
       <p class="mt-0.5 text-sm text-ink-muted">
-        Your sessions as calendar events, or your steps as a checklist. Both follow the pace you picked.
+        Both files follow the pace you picked. Export again after your path changes.
       </p>
       <.panel class="mt-3">
-        <.form
-          for={%{}}
-          id="export-calendar"
-          action={~p"/path/export.ics"}
-          method="get"
-          class="flex flex-wrap items-end gap-3 p-4 sm:p-5"
-        >
-          <input type="hidden" name="today" value={Date.to_iso8601(@today)} data-local-date />
-          <div class="w-full sm:w-44 [&>div]:mb-0">
-            <.input
-              type="select"
-              id="export-at"
-              name="at"
-              value="08:30"
-              label="Sessions start at"
-              options={ExportController.times()}
-            />
-          </div>
-          <.button id="export-calendar-button" type="submit" class="w-full sm:w-auto">
-            Add to calendar
-          </.button>
-        </.form>
-        <div class="border-t border-line px-4 py-3 sm:px-5">
-          <.text_link
-            id="export-markdown"
-            href={~p"/path/export.md?today=#{Date.to_iso8601(@today)}"}
-            class="text-sm"
-          >
-            Download as Markdown
-          </.text_link>
-        </div>
+        <ul class="divide-y divide-line">
+          <li class="grid gap-3 px-4 py-3.5 sm:grid-cols-[1fr_auto] sm:gap-x-6 sm:px-5">
+            <div class="min-w-0">
+              <h3 class="text-lg text-ink">Calendar</h3>
+              <p id="export-calendar-reading" class="mt-0.5 text-sm text-ink-muted">
+                {PlanText.calendar_reading(@progress, @today)}
+              </p>
+              <.form
+                for={%{}}
+                id="export-calendar"
+                phx-change="set_export_at"
+                phx-submit="set_export_at"
+                class="mt-3 max-w-md [&>div]:mb-0 [&_.relative]:w-32"
+              >
+                <.input
+                  type="select"
+                  id="export-at"
+                  name="at"
+                  value={@at}
+                  label="First session at"
+                  hint="On each study day, your local time. The day's sessions follow back to back."
+                  options={ExportController.times()}
+                />
+              </.form>
+            </div>
+            <.button
+              id="export-ics"
+              size="sm"
+              href={~p"/path/export.ics?#{[at: @at, today: @iso_today]}"}
+              download
+              class="max-sm:w-full sm:min-w-52 sm:self-start"
+            >
+              Download calendar (.ics)
+            </.button>
+          </li>
+          <li class="grid gap-3 px-4 py-3.5 sm:grid-cols-[1fr_auto] sm:gap-x-6 sm:px-5">
+            <div class="min-w-0">
+              <h3 class="text-lg text-ink">Checklist</h3>
+              <p id="export-checklist-reading" class="mt-0.5 text-sm text-ink-muted">
+                {PlanText.checklist_reading(@progress)}
+              </p>
+            </div>
+            <.button
+              id="export-markdown"
+              size="sm"
+              href={~p"/path/export.md?today=#{@iso_today}"}
+              download
+              class="max-sm:w-full sm:min-w-52 sm:self-start"
+            >
+              Download checklist (.md)
+            </.button>
+          </li>
+        </ul>
       </.panel>
     </section>
     """

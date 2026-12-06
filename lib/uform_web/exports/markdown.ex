@@ -13,14 +13,18 @@ defmodule UformWeb.Exports.Markdown do
   @doc """
   Renders `progress` as Markdown; dates read relative to `today`.
 
-  Options: `:goal_title` (required; the stored path doesn't load its goal)
-  and `:deadline` (a `Date` or `nil`, from the live profile).
+  Options: `:goal_title` (required; the stored path doesn't load its goal),
+  `:deadline` (a `Date` or `nil`, from the live profile) and `:names` (skill
+  key to name, default `%{}`, for transfer sources that aren't steps, like a
+  known skill; a key not in it takes its step's name, else stays the key).
   """
   @spec from_progress(Progress.t(), Date.t(), keyword()) :: String.t()
   def from_progress(%Progress{path: path} = progress, %Date{} = today, opts) do
     title = Keyword.fetch!(opts, :goal_title)
     deadline = Keyword.get(opts, :deadline)
-    names = Map.new(path.steps, &{&1.skill_key, &1.name})
+
+    names =
+      path.steps |> Map.new(&{&1.skill_key, &1.name}) |> Map.merge(Keyword.get(opts, :names, %{}))
 
     steps =
       path.steps

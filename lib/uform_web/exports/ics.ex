@@ -1,17 +1,19 @@
 defmodule UformWeb.Exports.Ics do
   @moduledoc """
-  The learner's plan as an iCalendar (RFC 5545) feed: one event per
-  scheduled study session, at the profile's selected pace.
+  The learner's plan as an iCalendar (RFC 5545) feed: one event per study
+  day of the schedule at the profile's selected pace.
 
-  Pure: no Repo, no endpoint. Sessions on one day run back to back from
-  `:start`, in floating time (the learner's own clock). Text is escaped and
-  lines are folded at 75 octets on UTF-8 boundaries, so a name with commas,
+  Pure: no Repo, no endpoint. A day's event starts at `:start`, in floating
+  time (the learner's own clock), and lasts the day's study minutes; its
+  summary names the day's steps ("Elixir and GitHub Actions (uform)") and
+  its description gives each one's minutes. Text is escaped and lines are
+  folded at 75 octets on UTF-8 boundaries, so a name with commas,
   semicolons, newlines or emoji still imports.
   """
 
   alias Uform.Paths.Progress
   alias Uform.Planning.Schedule
-  alias UformWeb.PlanText
+  alias UformWeb.{Format, PlanText}
 
   @max_octets 75
 
@@ -55,39 +57,50 @@ defmodule UformWeb.Exports.Ics do
     lines |> Enum.flat_map(&fold/1) |> Enum.map_join(&(&1 <> "\r\n"))
   end
 
+  # One event per study day, in date order.
   defp events(sessions, names, start, ctx) do
     sessions
     |> Enum.group_by(& &1.date)
-    |> Enum.sort_by(fn {date, _} -> Date.to_gregorian_days(date) end)
-    |> Enum.flat_map(fn {date, day} ->
-      {events, _at} =
-        day
-        |> Enum.with_index()
-        |> Enum.map_reduce(NaiveDateTime.new!(date, start), fn {session, n}, from ->
-          to = NaiveDateTime.add(from, session.minutes * 60)
-          name = Map.get(names, session.step_key, session.step_key)
-          {event(ctx, date, n, session, name, {from, to}), to}
-        end)
-
-      List.flatten(events)
-    end)
+    |> Enum.sort_by(fn {date, _} -> date end, Date)
+    |> Enum.flat_map(fn {date, day} -> event(ctx, date, start, steps(day, names)) end)
   end
 
-  defp event(ctx, date, n, session, name, {from, to}) do
+  # A day's steps in the order it studies them, each with its minutes.
+  defp steps(day, names) do
+    for key <- day |> Enum.map(& &1.step_key) |> Enum.uniq() do
+      minutes = day |> Enum.filter(&(&1.step_key == key)) |> Enum.sum_by(& &1.minutes)
+      {Map.get(names, key, key), minutes}
+    end
+  end
+
+  defp event(ctx, date, start, steps) do
+    minutes = Enum.sum_by(steps, &elem(&1, 1))
+    from = NaiveDateTime.new!(date, start)
+    to = NaiveDateTime.add(from, minutes * 60)
+
     [
       "BEGIN:VEVENT",
-      "UID:uform-#{ctx.profile_id}-#{Calendar.strftime(date, "%Y%m%d")}-#{n}@uform.mnsn.pro",
+      "UID:uform-#{ctx.profile_id}-#{Calendar.strftime(date, "%Y%m%d")}@uform.mnsn.pro",
       "DTSTAMP:#{ctx.stamp}",
       "DTSTART:#{format_local(from)}",
       "DTEND:#{format_local(to)}",
-      "SUMMARY:" <> escape("#{name} (uform)"),
-      "DESCRIPTION:" <> escape(description(session.minutes, name, ctx.url)),
+      "SUMMARY:" <> escape("#{steps |> Enum.map(&elem(&1, 0)) |> PlanText.join()} (uform)"),
+      "DESCRIPTION:" <> escape(description(minutes, steps) <> open(ctx.url)),
       "END:VEVENT"
     ]
   end
 
-  defp description(minutes, name, nil), do: "#{minutes} min on #{name}."
-  defp description(minutes, name, url), do: "#{minutes} min on #{name}. Open #{url}"
+  # "45 min on Elixir." for one step; "1 h: Elixir 45 min, GitHub Actions
+  # 15 min." when the day crosses into the next.
+  defp description(minutes, [{name, _minutes}]), do: "#{Format.duration(minutes)} on #{name}."
+
+  defp description(minutes, steps) do
+    parts = Enum.map_join(steps, ", ", fn {name, m} -> "#{name} #{Format.duration(m)}" end)
+    "#{Format.duration(minutes)}: #{parts}."
+  end
+
+  defp open(nil), do: ""
+  defp open(url), do: " Open #{url}"
 
   defp format_stamp(%DateTime{} = stamp),
     do: stamp |> DateTime.shift_zone!("Etc/UTC") |> Calendar.strftime("%Y%m%dT%H%M%SZ")

@@ -77,6 +77,17 @@ defmodule UformWeb.Exports.MarkdownTest do
     assert md =~ "- [ ] OTP, from aware to proficient, 30 min\n"
   end
 
+  test "a transfer from a known skill, which isn't a step, takes its name from :names" do
+    steps = [step(1, "Next.js", discount: 0.34, transfer_from: "reactjs")]
+    names = %{"reactjs" => "React.js"}
+
+    md = Markdown.from_progress(progress(steps), @today, @opts ++ [names: names])
+    assert md =~ "- [ ] Next.js, from aware to proficient, 1.5 h, −34% from React.js\n"
+
+    # without the name, the key stands in
+    assert Markdown.from_progress(progress(steps), @today, @opts) =~ "−34% from reactjs\n"
+  end
+
   test "steps come out in path order" do
     md = Markdown.from_progress(progress([step(2, "B", []), step(1, "A", [])]), @today, @opts)
     assert :binary.match(md, "A,") < :binary.match(md, "B,")
