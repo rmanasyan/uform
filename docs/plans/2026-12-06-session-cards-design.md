@@ -110,6 +110,7 @@ Both follow the `transfer_notes` pattern:
 - **Output:** `{topics: [{title ≤ 50, goal ≤ 120, sessions 1..40, carry_over: {from: enum of known keys ∪ "experience", note ≤ 200} | null}]}`, with at most 12 topics and carry-overs on at most 4 of them.
 - **No call when `total_sessions ≤ 3`:** a one-topic syllabus named after the step.
 - **Fallback:** standard phases sized by `normalize` ("Get set up", "Core ideas", "Practise", "Build something small", "Review"). Badge "Standard plan". Not stored.
+  - *As built:* the badge is "Standard session", the one the cards' fallback shows. A catalog skill's phases are getting started, core ideas, everyday patterns, project layout and tooling, and errors and debugging. A domain pack skill (key `u-…`, any field) gets phases and routines that assume no computer: getting started, core ideas, everyday practice, a small project of your own, and review.
 
 **`topic_cards`**
 - **Input:**

@@ -176,6 +176,53 @@ defmodule Uform.Coach.FallbackTest do
     end
   end
 
+  # A skill from a domain pack (any field, not software): its key is "u-…".
+  describe "a domain pack step" do
+    setup do
+      %{step: %PathStep{skill_key: "u-buoyancy-control", name: "Buoyancy control"}}
+    end
+
+    # Words that assume software.
+    @software ~r/install|terminal|docs|code|script|function|run it|tool/i
+
+    test "gets neutral phases", %{step: step} do
+      syllabus = Fallback.syllabus(step, 12)
+
+      assert Enum.map(syllabus.topics, & &1.title) == [
+               "Getting started",
+               "Core ideas",
+               "Everyday practice",
+               "A small project of your own",
+               "Review"
+             ]
+
+      for topic <- syllabus.topics, [card] = Fallback.cards(step, topic, [:try]).cards do
+        refute topic.goal =~ @software, topic.goal
+        refute card.idea =~ @software, card.idea
+        refute card.idea == topic.goal
+        assert card.idea =~ "Buoyancy control"
+      end
+    end
+
+    test "gets routines with a guide, memory and something of its own", %{step: step} do
+      coach_topic = %{title: "Trim at depth", goal: "Hold a level trim at depth."}
+
+      for topic <- [coach_topic | Fallback.syllabus(step, 12).topics] do
+        [try, practise, use] = tasks(step, topic)
+
+        assert try =~ "guide you trust"
+        assert practise =~ "from memory"
+        assert use =~ "something of your own"
+
+        for task <- [try, practise, use], do: refute(task =~ @software, task)
+      end
+
+      [try, practise, _use] = tasks(step, coach_topic)
+      assert try =~ "a first exercise for trim at depth"
+      assert practise =~ "last session for trim at depth"
+    end
+  end
+
   describe "cards/3" do
     setup do
       %{step: %PathStep{skill_key: "target", name: "Target"}}

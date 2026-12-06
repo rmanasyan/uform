@@ -174,7 +174,7 @@ lib/uform_web/
 |---|---|---|---|
 | `interpret_goal` | Free-text goal → `{kind, title, skills:[{key, target_level, why}], unknown_terms}`. Skill keys are an **enum** in the JSON schema. | max_tokens 2048, effort low | Keyword and template matcher. Badge: "Matched by keywords". |
 | `transfer_notes` | Step plus known skills → `{carries_over[], differs[], pitfalls[], adjust:{action: keep / shorten / skip, pct ≤ 30}, micro_task, doc_links (allow-listed official doc domains only)}` | max_tokens 3000, effort low | Templated notes built from the affinity table. Badge: "Standard notes". |
-| `step_syllabus` | Step plus known skills, session count and what earlier steps already said → `{topics:[{title, goal, sessions, carry:{from, note}}]}` (≤12 kept, sessions re-normalized by code) | max_tokens 2048, effort low | Standard phases sized to the step. Badge: 'Standard plan'. |
+| `step_syllabus` | Step plus known skills, session count and what earlier steps already said → `{topics:[{title, goal, sessions, carry:{from, note}}]}` (≤12 kept, sessions re-normalized by code) | max_tokens 2048, effort low | Standard phases sized to the step, each card the standard session. Badge: 'Standard session'. |
 | `topic_cards` | One topic of the list plus earlier tasks and session length → up to 4 cards `{idea, task, doc_url, check:{question, choices[3–4], answer, why}}` | max_tokens 2048, effort low | One card per session from the topic, with a write-it-down check. Badge: 'Standard session'. |
 | `explain_replan` | `%Diff{}` plus context → 2–4 sentences | max_tokens 1024, effort low | A sentence built from the diff fields. |
 | `readiness_check` | Step → 3 questions; then answers → `{pass?, feedback[]}` | 2048 each | A manual "Mark done" with a self-check list. |

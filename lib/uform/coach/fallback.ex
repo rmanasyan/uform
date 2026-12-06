@@ -85,11 +85,11 @@ defmodule Uform.Coach.Fallback do
     ]
   end
 
-  # The standard phases, each a topic a docs page could be on (its title
-  # reads mid-sentence in lower case): set up, core ideas, practice, a
-  # project's shape and, as the review, errors. Each has a goal and the idea
-  # its cards state, a fact about the skill (%s).
-  @phases [
+  # The standard phases of a software skill, each a topic a docs page could
+  # be on (its title reads mid-sentence in lower case): set up, core ideas,
+  # practice, a project's shape and, as the review, errors. Each has a goal
+  # and the idea its cards state, a fact about the skill (%s).
+  @software_phases [
     {"Getting started", "Install %s and run a first small example.",
      "Once %s is installed and a small example runs on your machine, every later session " <>
        "can start with code instead of setup."},
@@ -107,11 +107,33 @@ defmodule Uform.Coach.Fallback do
        "quickest way to find what you haven't understood yet."}
   ]
 
+  # The same five for a skill of a domain pack, which can be any field
+  # (diving, pottery), so nothing assumes a computer: a start with a guide,
+  # core ideas, practice, a project of the learner's own and a review.
+  @any_field_phases [
+    {"Getting started", "Find a good guide to %s and try the basics once.",
+     "Once you've tried the basics of %s with a good guide, every later session can start " <>
+       "with practice instead of getting set up."},
+    {"Core ideas", "Learn the main ideas of %s and how they fit together.",
+     "A few core ideas carry most of %s, and the rest of this step builds on them."},
+    {"Everyday practice", "Practise the things you'll do most often in %s.",
+     "Most of %s comes down to a handful of things done again and again, and doing them " <>
+       "without thinking leaves your attention for the hard parts."},
+    {"A small project of your own", "Use %s in a small project of your own, start to finish.",
+     "A small project of your own shows which parts of %s you can already do alone and " <>
+       "which you still look up."},
+    {"Review", "Go back over what tripped you up in %s and fill the gaps.",
+     "The mistakes you make in %s point at what you haven't understood yet, so going back " <>
+       "over them is the quickest way to close the gaps."}
+  ]
+
   @doc """
   The standard topic list for a step when the model gave none: the first
-  `min(5, total)` of five phases (getting started, core ideas, everyday
-  patterns, project layout and tooling, errors and debugging), with no
-  carry-overs. Their sessions already sum to `total`, so
+  `min(5, total)` of five phases, with no carry-overs. A catalog skill's are
+  getting started, core ideas, everyday patterns, project layout and
+  tooling, and errors and debugging; a domain pack skill's (key `"u-…"`, any
+  field) are getting started, core ideas, everyday practice, a small project
+  of your own, and review. Their sessions already sum to `total`, so
   `Uform.Planning.Syllabus.normalize/2` keeps them: one each up to five;
   past that set-up and review take one session each (two past ten), never
   scaled by weight, and the middle three share the rest 3:3:2, each at
@@ -119,7 +141,7 @@ defmodule Uform.Coach.Fallback do
   """
   @spec syllabus(PathStep.t(), pos_integer()) :: StepSyllabus.t()
   def syllabus(%PathStep{} = step, total) when is_integer(total) and total > 0 do
-    phases = Enum.take(@phases, min(5, total))
+    phases = step |> phases() |> Enum.take(min(5, total))
 
     topics =
       Enum.zip_with(phases, phase_sessions(length(phases), total), fn {title, goal, _idea},
@@ -154,17 +176,21 @@ defmodule Uform.Coach.Fallback do
   The standard session for each of `kinds` when the model gave no cards, no
   link and no check. The idea is stated as a fact: a standard phase's own
   (`syllabus/2`), else the topic's goal as the coach wrote it. The task is a
-  routine for the kind, with the topic in it mid-sentence: `:try` reads the
-  pages on it in the official docs with a terminal open, `:practise` writes
-  last session's work again from memory, `:use` puts it in something of the
-  learner's own. The catalog has no docs URLs, so the docs are named, not
-  linked. `topic` is anything with a `title` and a `goal`.
+  routine for the kind, with the topic in it mid-sentence. For a catalog
+  skill, `:try` reads the pages on it in the official docs with a terminal
+  open, `:practise` writes last session's work again from memory, `:use`
+  puts it in something of the learner's own; the catalog has no docs URLs,
+  so the docs are named, not linked. A domain pack skill (any field) gets
+  the same three without a computer: a first exercise from a guide the
+  learner trusts, last session again from memory, and something of their
+  own. `topic` is anything with a `title` and a `goal`.
   """
   @spec cards(PathStep.t(), %{title: String.t(), goal: String.t()}, [:try | :practise | :use]) ::
           TopicCards.t()
   def cards(%PathStep{} = step, %{title: title, goal: goal}, kinds) when is_list(kinds) do
     topic = in_sentence(title, step.name)
-    idea = phase_idea(title, step.name) || goal
+    idea = phase_idea(phases(step), title, step.name) || goal
+    field = field(step)
 
     %TopicCards{
       cards:
@@ -172,7 +198,7 @@ defmodule Uform.Coach.Fallback do
           struct!(TopicCards.Card,
             kind: kind,
             idea: idea,
-            task: routine(kind, topic, step.name),
+            task: routine(field, kind, topic, step.name),
             doc_url: "",
             check: nil
           )
@@ -180,26 +206,52 @@ defmodule Uform.Coach.Fallback do
     }
   end
 
-  defp routine(:try, topic, skill) do
+  # A domain pack's skills ("u-…") can be any field; the catalog's are software.
+  defp field(%PathStep{skill_key: "u-" <> _}), do: :any
+  defp field(%PathStep{}), do: :software
+
+  defp phases(step) do
+    case field(step) do
+      :any -> @any_field_phases
+      :software -> @software_phases
+    end
+  end
+
+  defp routine(:any, :try, topic, _skill) do
+    "Pick a first exercise for #{topic} from a guide you trust, such as a book, a course or " <>
+      "a teacher. Work through it slowly once, then do it again and change one thing."
+  end
+
+  defp routine(:any, :practise, topic, _skill) do
+    "Without looking anything up, redo what you did last session for #{topic} from memory. " <>
+      "Where you get stuck, check your guide, put it away and carry on, then add one thing more."
+  end
+
+  defp routine(:any, :use, _topic, _skill) do
+    "Put what you can do so far to use in something of your own, however small. If you have " <>
+      "to look something up twice, that's what to practise next."
+  end
+
+  defp routine(:software, :try, topic, skill) do
     "Find the pages on #{topic} in the official #{skill} docs and read them with a terminal " <>
       "open. Type the first example in yourself rather than pasting it, run it, then change " <>
       "one thing and run it again."
   end
 
-  defp routine(:practise, topic, _skill) do
+  defp routine(:software, :practise, topic, _skill) do
     "With the docs closed, write what you did last session on #{topic} again from memory. " <>
       "Where you get stuck, look it up, close the docs and carry on, then make it do one " <>
       "thing more."
   end
 
-  defp routine(:use, topic, _skill) do
+  defp routine(:software, :use, topic, _skill) do
     "Use what you now know of #{topic} in something of your own: a short script, or one " <>
       "function in a project you already have. If you have to look something up twice, " <>
       "that's what to practise next."
   end
 
-  defp phase_idea(title, skill) do
-    Enum.find_value(@phases, fn
+  defp phase_idea(phases, title, skill) do
+    Enum.find_value(phases, fn
       {^title, _goal, idea} -> String.replace(idea, "%s", skill)
       _other -> nil
     end)
