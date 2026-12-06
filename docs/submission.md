@@ -11,7 +11,7 @@ uform
 uform turns your skills and a goal into a personal learning path. It skips what you already know from another stack and plans short sessions around your real week.
 <!-- 163 chars -->
 
-## Full description (about 250 words)
+## Full description (about 280 words)
 
 I built uform, a Phoenix LiveView app that takes a developer's skills and a goal (a role, a project or a new stack) and returns a personal learning path. Two ideas shape it. The first is "skip what you know": a step you already cover from another stack is shortened or skipped, and every saving comes with a reason. The second is "fits your real life": the path is planned in short sessions around your hours, days, pace and deadline, and when you miss a day it reschedules from today.
 
@@ -42,7 +42,7 @@ Elixir
 After recording (see `docs/demo/run-sheet.md`, "After recording"):
 
 - [ ] Video uploaded; the link is in `README.md` (the "Video" line) and above in this file.
-- [ ] `/export-logs` re-run, so the logs include the latest sessions, and `scripts/check_logs_clean.sh` is clean.
+- [ ] `/export-logs` re-run, so the logs include the latest sessions, and `scripts/check_logs_clean.sh` is clean. Commit the refreshed `agent-logs/` with a `Decision: D2` trailer, then run `scripts/decisions.sh --write` and commit it as "Sync worklog commit refs".
 - [ ] `scripts/decisions.sh` shows no NONE.
 - [ ] The work log (`.worklog/README.md`) is under 200 lines.
 - [ ] The "Looking back" lines are edited by you.

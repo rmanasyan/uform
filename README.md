@@ -56,7 +56,7 @@ A skill map the AI drafted, ready to review.
 
 ## How the AI degrades
 
-Every LLM call is asynchronous (`start_async`), bounded at 20 seconds and capped by `max_tokens`. Answers are checked against the catalog, so the model can't name a skill that doesn't exist. When a call can't be used, uform doesn't hide the block or wait on a spinner. It shows a deterministic stand-in and says so.
+Every LLM call is asynchronous (`start_async`), bounded (20 s; 60 s for a skill-map draft) and capped by `max_tokens`. Answers are checked against the catalog, so the model can't name a skill that doesn't exist. When a call can't be used, uform doesn't hide the block or wait on a spinner. It shows a deterministic stand-in and says so.
 
 - **Badges.** Every AI block carries one: **AI** for a fresh answer, **Saved answer** for the last good one, and a fallback label (for example **Standard notes**) with the reason in brackets.
 - **Retries and a circuit.** Req retries 429, 529 and 5xx twice and honours `retry-after`. A `:fuse` circuit opens after 3 failures in 30 seconds and stays open for 30.
@@ -89,6 +89,7 @@ flowchart LR
     PL --> CAT
     C --> CAT
     C --> LLM
+    C --> PA
     LLM --> AN
     LLM --> FK
     LLM --> CH
@@ -99,7 +100,7 @@ flowchart LR
 
 LiveViews stay thin and call contexts. Contexts own the Repo and take a `%Scope{}` first. `Uform.Planning` is pure: plain structs in, plain structs out, no Repo and no IO. The coach reaches the model only through the `Uform.LLM` facade.
 
-Supervision tree, in start order: Telemetry, Repo, DNSCluster, PubSub, `Task.Supervisor`, `Uform.LLM.Chaos`, the rate limiter, then the Endpoint (plus a guest reaper where enabled), under one `one_for_one` supervisor.
+Supervision tree, in start order: Telemetry, Repo, DNSCluster, PubSub, `Task.Supervisor`, `Uform.LLM.Chaos`, the rate limiter, then the Endpoint, under one `one_for_one` supervisor.
 
 Where things live:
 
@@ -119,10 +120,10 @@ Where things live:
 Prerequisites:
 
 - Elixir 1.20 / Erlang OTP 29, as pinned in `.tool-versions`. Install them with asdf or mise, or with the official installer: `curl -fsSO https://elixir-lang.org/install.sh && sh install.sh elixir@1.20.5 otp@29.1.3`.
-- PostgreSQL 14 or newer on `localhost:5434`, with user `postgres` and password `postgres`. Postgres.app or Docker both work. To use another port, set `PGPORT`, for example `PGPORT=5432 mix setup`.
+- PostgreSQL 14 or newer on `localhost:5434`, with user `postgres` and password `postgres`. Postgres.app or Docker both work. To use another port, `export PGPORT=5432` before the commands below, so `mix setup` and `mix phx.server` both use it.
 
 ```bash
-git clone <this repo> uform && cd uform
+git clone https://github.com/rmanasyan/uform && cd uform
 mix setup            # git hooks, deps, database, migrations, seeds, assets
 mix phx.server       # then open http://localhost:4000
 ```
@@ -179,6 +180,6 @@ uform was built with Claude Code, following a PRD and per-milestone plans.
 - **Plan:** [`docs/PRD.md`](docs/PRD.md) holds the five capabilities and the architecture. Each milestone has a task plan in [`docs/plans/`](docs/plans/).
 - **Decisions:** [`.worklog/README.md`](.worklog/README.md) logs each real choice, why, and the agent's role. Every commit that carries one ends with a `Decision: Dn` trailer, which `.githooks/commit-msg` enforces. `scripts/decisions.sh` lists the commits for each decision.
 - **Agent logs:** sanitized session logs are in [`agent-logs/`](agent-logs/README.md). `scripts/check_logs_clean.sh` checks them for leaks in pre-commit and CI.
-- **Agent setup:** [`CLAUDE.md`](CLAUDE.md), [`AGENTS.md`](AGENTS.md) and [`.claude/`](.claude/). The reviewers are [`elixir-reviewer`](.claude/agents/elixir-reviewer.md), [`qa-verifier`](.claude/agents/qa-verifier.md), [`ui-reviewer`](.claude/agents/ui-reviewer.md) and [`worklog-scribe`](.claude/agents/worklog-scribe.md). The commands are `/decision`, `/gate`, `/ui-review` and `/export-logs`.
+- **Agent setup:** [`CLAUDE.md`](CLAUDE.md), [`AGENTS.md`](AGENTS.md), [`.mcp.json`](.mcp.json) (Tidewave MCP for agents) and [`.claude/`](.claude/). The reviewers are [`elixir-reviewer`](.claude/agents/elixir-reviewer.md), [`qa-verifier`](.claude/agents/qa-verifier.md), [`ui-reviewer`](.claude/agents/ui-reviewer.md) and [`worklog-scribe`](.claude/agents/worklog-scribe.md). The commands are `/decision`, `/gate`, `/ui-review` and `/export-logs`.
 - **Demo:** the video [script](docs/demo/script.md) and [run-sheet](docs/demo/run-sheet.md).
 - **Deploy:** [`docs/DEPLOY.md`](docs/DEPLOY.md).
