@@ -726,7 +726,7 @@ defmodule UformWeb.ProfileLive do
             ]}
           >
             <span class={[
-              "flex size-7 items-center justify-center rounded-chip border font-mono text-sm tabular-nums",
+              "flex size-7 items-center justify-center rounded-chip border text-sm font-medium tabular-nums",
               "border-line-strong transition-[background-color,border-color,color] duration-(--motion-fast) ease-out-soft",
               "group-aria-[current=step]:border-sun group-aria-[current=step]:bg-sun group-aria-[current=step]:text-sun-ink"
             ]}>

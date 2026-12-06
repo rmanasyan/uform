@@ -32,8 +32,9 @@
 
 /* Faces (SIL OFL 1.1, licences beside them in priv/static/fonts/), self-hosted
    so the CSP stays 'self'-only. Variable weight, latin subset. Host Grotesk is
-   everything a person reads; Atkinson Hyperlegible Mono is what the planner
-   measured (hours, dates, percentages, versions). */
+   everything a person reads, and what the planner measured at 500 with its
+   equal-width figures (hours, dates, percentages, versions; D12); Atkinson
+   Hyperlegible Mono is for code only. */
 @font-face {
   font-family: "Host Grotesk";
   src: url("/fonts/host-grotesk-latin-wght.woff2") format("woff2");
@@ -99,7 +100,7 @@
 
   --color-shade: #17130f; /* the colour of a floating shadow, never text */
 
-  /* Type: one family for reading and heads, one mono for measured values. */
+  /* Type: one family for reading, heads and readings; the mono for code. */
   --font-sans: "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -108,10 +109,6 @@
   /* The wordmark: one step looser than a head, so the f's crossbar stays clear
      of the o at 23px (docs/design.md § Brand). */
   --tracking-wordmark: -0.02em;
-  /* The mono gives its decimal point a full cell, so "6.4" reads "6 . 4".
-     A reading sets its last whole digit and the point in tracking-point,
-     which closes the cell around the point (docs/design.md, Type). */
-  --tracking-point: -0.2em;
 
   /* The shell collapses to the bottom tab bar under 60rem (docs/design.md,
      Page rules): shell:... is the top bar's breakpoint. */
@@ -314,6 +311,18 @@
 
   .link:active {
     color: var(--color-primary-hover);
+  }
+
+  /* .reading-unit: a duration's unit, quieter than its figure (reading/1):
+     smaller, at 400, in the faint ink. Two thirds of the figure at display
+     sizes, never under text-xs (12px), so "25 min" in a sentence stays
+     legible. The no-break space before it sits inside it, so the gap is the
+     unit's size too. A caller's colour utility outranks it (utilities come
+     after components). */
+  .reading-unit {
+    font-size: max(0.68em, var(--text-xs));
+    font-weight: 400;
+    color: var(--color-ink-faint);
   }
 }
 

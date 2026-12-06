@@ -50,8 +50,7 @@
         <h2 class="text-sm font-medium tracking-normal text-ink">Alex's path</h2>
         <p class="text-sm text-ink-muted">
           <.reading minutes={@page.hero.total_minutes} fixed class="text-ink" /> in
-          <span class="font-mono tabular-nums">{@page.hero.step_count}</span>
-          steps
+          <.reading text={to_string(@page.hero.step_count)} class="text-ink" /> steps
         </p>
       </figcaption>
 
@@ -67,7 +66,7 @@
               </li>
             <% {:step, step} -> %>
               <li id={"hero-step-#{step.key}"} class="flex items-start gap-3 px-5 py-3.5">
-                <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-chip border border-line-strong font-mono text-sm tabular-nums text-ink-muted">
+                <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-chip border border-line-strong text-sm font-medium tabular-nums text-ink-muted">
                   {step.position}
                 </span>
                 <%= if step.key == @page.hero.lead do %>
@@ -86,8 +85,7 @@
                       <.reading
                         minutes={step.minutes}
                         fixed
-                        class="text-5xl tracking-tighter text-ink"
-                        unit_class="text-2xl tracking-normal text-ink-muted"
+                        class="text-5xl tracking-display text-ink"
                       />
                       <.struck minutes={step.base_minutes} fixed class="text-xl" />
                     </p>
@@ -261,7 +259,7 @@
               {@page.week.sessions} sessions of {Format.duration(@page.week.session_minutes)} a day
             </span>
             <span aria-hidden="true">
-              <span class="font-mono tabular-nums text-ink">{@page.week.sessions}</span>
+              <.reading text={to_string(@page.week.sessions)} sr={false} class="text-ink" />
               sessions of
               <.reading minutes={@page.week.session_minutes} fixed sr={false} class="text-ink" />
               a day

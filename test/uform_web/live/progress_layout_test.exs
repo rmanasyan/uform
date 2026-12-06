@@ -34,10 +34,10 @@ defmodule UformWeb.ProgressLayoutTest do
       {:ok, view, _html} = live(conn, ~p"/progress")
 
       assert has_element?(view, "dl#progress-stats #stat-done dt", "Steps done")
-      assert has_element?(view, "#stat-done dd .font-mono")
+      assert has_element?(view, "#stat-done dd [data-reading]")
       assert has_element?(view, "#stat-done [role=progressbar]")
       assert has_element?(view, "#stat-left dt", "To go")
-      assert has_element?(view, "#stat-left dd .font-mono", " h")
+      assert has_element?(view, "#stat-left dd [data-reading]", " h")
       assert has_element?(view, "#stat-finish dt", "Finish")
       assert has_element?(view, "#stat-finish dd", "Steady pace")
     end
@@ -61,7 +61,7 @@ defmodule UformWeb.ProgressLayoutTest do
       assert has_element?(view, "#version-2 li.bg-danger-soft [aria-hidden]", "−")
       # the change in hours is a reading, not a chip
       refute has_element?(view, "#version-2 .hero-clock-mini")
-      assert has_element?(view, "#version-2 p .font-mono", " h")
+      assert has_element?(view, "#version-2 p [data-reading]", " h")
     end
   end
 

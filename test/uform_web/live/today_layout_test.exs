@@ -46,8 +46,8 @@ defmodule UformWeb.TodayLayoutTest do
     test "the next step's hours and the steps done are readings", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/today")
 
-      assert has_element?(view, "#next-up .font-mono", " h")
-      assert has_element?(view, "#steps-done .font-mono", "of")
+      assert has_element?(view, "#next-up [data-reading]", " h")
+      assert has_element?(view, "#steps-done [data-reading]", "of")
     end
   end
 end

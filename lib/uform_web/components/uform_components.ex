@@ -401,26 +401,26 @@ defmodule UformWeb.UformComponents do
   ## Readings, estimates and steps
 
   @doc """
-  A reading: a value the planner measured, in the measured face, set so it
-  reads as one figure. The mono gives its decimal point and its spaces a
-  full cell ("6 . 4  h"), so the last whole digit and the point sit in
-  `tracking-point` and every space is the body face's, a third as wide
-  (docs/design.md, Type). The text is unchanged ("6.4 h"), for screen
-  readers and tests.
+  A reading: a value the planner measured, set as one figure in the body
+  face at 500 with tabular figures, so a column of readings lines up
+  (docs/design.md, Type). A duration's unit is quieter than its figure: a
+  step smaller, at 400, in the faint ink (`.reading-unit` in `app.css`),
+  after a no-break space set at the unit's own size, so "28.7 h" sits close
+  and never breaks.
 
   Give `minutes` for a duration, written as `UformWeb.Format.duration/1`
   writes it ("2 h", "6.4 h", "45 min"), or with `fixed` with one decimal
   on every hour count ("2.0 h"), so a column of readings lines up. Give
   `text` for any other reading: a finish date, "3 of 9". `unit_class`
-  sizes a duration's unit apart from its value.
+  recolours a duration's unit (it keeps its size relative to the figure).
 
-  The styled runs would reach a screen reader as five pieces ("28", ".",
-  "7", " ", "h"), so they are hidden from it and a plain copy ("28.7 h")
-  is read instead; the copy can't be selected, so copying the page yields
-  the figure once. A container that gives its whole sentence one plain copy
-  passes `sr={false}` to the readings inside it.
+  The styled runs would reach a screen reader as two pieces ("28.7", "h"),
+  so they are hidden from it and a plain copy ("28.7 h") is read instead;
+  the copy can't be selected, so copying the page yields the figure once. A
+  container that gives its whole sentence one plain copy passes `sr={false}`
+  to the readings inside it. `data-reading` marks every reading for tests.
 
-      <.reading minutes={384} class="text-3xl" unit_class="text-lg" />
+      <.reading minutes={384} class="text-3xl" />
       <.reading text={Format.date(finish_on, today)} />
   """
   attr :minutes, :integer, default: nil
@@ -440,13 +440,18 @@ defmodule UformWeb.UformComponents do
 
     assigns =
       assign(assigns,
-        runs: reading_runs(value),
+        value: value,
         unit: unit,
         plain: if(unit, do: value <> " " <> unit, else: value)
       )
 
     ~H"""
-    <span class={["font-mono whitespace-nowrap tabular-nums", @class]} {@rest} phx-no-format><span :if={@sr} class="sr-only select-none">{@plain}</span><span aria-hidden={@sr && "true"}><span :for={{class, run} <- @runs} class={class}>{run}</span><span :if={@unit} class={@unit_class}><span class="font-sans"> </span>{@unit}</span></span></span>
+    <span
+      data-reading
+      class={["font-sans font-medium whitespace-nowrap tabular-nums", @class]}
+      {@rest}
+      phx-no-format
+    ><span :if={@sr} class="sr-only select-none">{@plain}</span><span aria-hidden={@sr && "true"}>{@value}<span :if={@unit} class={["reading-unit", @unit_class]}>{" "}{@unit}</span></span></span>
     """
   end
 
@@ -456,24 +461,6 @@ defmodule UformWeb.UformComponents do
   end
 
   defp reading_value(%{text: text}) when is_binary(text), do: {text, nil}
-
-  # {class, text} runs: plain text (no class), the last whole digit and the
-  # point closed up in tracking-point, and every space in the body face.
-  defp reading_runs(text) do
-    text
-    |> String.split(" ")
-    |> Enum.map(&point_runs/1)
-    |> Enum.intersperse([{"font-sans", " "}])
-    |> List.flatten()
-    |> Enum.reject(fn {_class, run} -> run == "" end)
-  end
-
-  defp point_runs(word) do
-    case Regex.run(~r/^(.*?)(\d)\.(\d.*)$/u, word) do
-      [_word, lead, last, rest] -> [{nil, lead}, {"tracking-point", last <> "."}, {nil, rest}]
-      nil -> [{nil, word}]
-    end
-  end
 
   @doc """
   The signature: the transfer reading.
@@ -555,7 +542,7 @@ defmodule UformWeb.UformComponents do
         <.phrase parts={@estimate} class="text-ink" />
         <span :if={@saved > 0} class="text-ink-faint">
           <span class="sr-only">{gettext("instead of")}</span>
-          <.reading minutes={@base_minutes} class="line-through decoration-ink-faint" />
+          <.reading minutes={@base_minutes} class="line-through decoration-ink-faint decoration-1" />
         </span>
         <.phrase :if={@transfer} parts={@transfer} class="text-primary" />
         <.phrase
@@ -763,7 +750,7 @@ defmodule UformWeb.UformComponents do
     >
       <div class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[1.75rem_minmax(0,1fr)_auto] sm:gap-x-6">
         <span class={[
-          "mt-0.5 flex size-7 items-center justify-center rounded-chip font-mono text-sm tabular-nums",
+          "mt-0.5 flex size-7 items-center justify-center rounded-chip text-sm font-medium tabular-nums",
           @state == :current && "bg-sun text-sun-ink",
           @state == :pending && "border border-line-strong text-ink-muted",
           @state == :done && "bg-ok-soft text-ok-soft-ink",
@@ -816,11 +803,7 @@ defmodule UformWeb.UformComponents do
         >
           <%= if @lead do %>
             <p class="flex flex-col items-start sm:items-end">
-              <.reading
-                minutes={@left}
-                class="text-3xl text-ink"
-                unit_class="text-lg text-ink-muted"
-              />
+              <.reading minutes={@left} class="text-3xl tracking-display text-ink" />
               <span
                 :if={@progress > 0 or @saved > 0}
                 class="flex flex-wrap items-baseline gap-x-2 text-sm text-ink-muted sm:justify-end"
@@ -956,7 +939,11 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <span class={["text-ink-faint", @class]}>
       <span class="sr-only">{gettext("instead of")}</span>
-      <.reading minutes={@minutes} fixed={@fixed} class="line-through decoration-ink-faint" />
+      <.reading
+        minutes={@minutes}
+        fixed={@fixed}
+        class="line-through decoration-ink-faint decoration-1"
+      />
     </span>
     """
   end
