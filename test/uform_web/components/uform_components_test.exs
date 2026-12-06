@@ -9,6 +9,38 @@ defmodule UformWeb.UformComponentsTest do
   defp html(component, assigns),
     do: render_component(component, assigns) |> LazyHTML.from_fragment()
 
+  describe "ai_badge/1 asking again" do
+    test "looks the same, so nothing beside it moves, and says it is asking" do
+      at_rest = html(&UformComponents.ai_badge/1, status: :cached, reason: "AI is overloaded")
+
+      asking =
+        html(&UformComponents.ai_badge/1,
+          status: :cached,
+          reason: "AI is overloaded",
+          asking: true
+        )
+
+      [badge] = asking |> LazyHTML.query("[role=status]") |> Enum.to_list()
+      assert LazyHTML.attribute(badge, "data-status") == ["cached"]
+      assert LazyHTML.attribute(badge, "aria-atomic") == ["true"]
+      # the same words and tint on screen, read as "Asking again" until it settles
+      assert LazyHTML.attribute(badge, "class") ==
+               at_rest |> LazyHTML.query("[role=status]") |> LazyHTML.attribute("class")
+
+      assert badge |> LazyHTML.query(".sr-only") |> LazyHTML.text() == "Asking again"
+
+      assert badge |> LazyHTML.query("[aria-hidden=true]") |> LazyHTML.text() =~
+               "Saved answer (AI is overloaded)"
+    end
+
+    test "at rest hides none of its words and has no asking line" do
+      doc = html(&UformComponents.ai_badge/1, status: :fallback, label: "Self-check")
+
+      assert doc |> LazyHTML.query(".sr-only") |> Enum.count() == 0
+      assert doc |> LazyHTML.query("[aria-hidden=true]") |> LazyHTML.text() == ""
+    end
+  end
+
   describe "ask_again/1" do
     defp button(assigns) do
       doc = html(&UformComponents.ask_again/1, assigns)

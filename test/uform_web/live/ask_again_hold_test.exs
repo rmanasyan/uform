@@ -26,12 +26,21 @@ defmodule UformWeb.AskAgainHoldTest do
     on_exit(fn -> Application.put_env(:uform, :ask_again_hold_ms, previous) end)
   end
 
-  # Presses Ask again and waits for the retry to settle: how long it stayed busy, in ms.
-  defp busy_ms(view, button) do
+  # Presses Ask again and waits for the retry to settle: how long it stayed
+  # busy, in ms, and the page as the press left it.
+  defp press(view, button) do
     started = System.monotonic_time(:millisecond)
-    view |> element(button) |> render_click()
+    busy = view |> element(button) |> render_click() |> LazyHTML.from_fragment()
     render_async(view, 2_000)
-    System.monotonic_time(:millisecond) - started
+    {System.monotonic_time(:millisecond) - started, busy}
+  end
+
+  # While it asks, the badge keeps its words and tint (so Ask again beside it
+  # never moves) and reads "Asking again"; once settled it reads the outcome.
+  defp assert_badge_kept(busy, view, badge, status) do
+    assert busy |> LazyHTML.query("#{badge}[data-status=#{status}]") |> Enum.count() == 1
+    assert busy |> LazyHTML.query("#{badge} .sr-only") |> LazyHTML.text() == "Asking again"
+    refute has_element?(view, "#{badge} .sr-only")
   end
 
   test "Today's coach notes hold a retry that fails again", %{conn: conn, scope: scope} do
@@ -41,7 +50,9 @@ defmodule UformWeb.AskAgainHoldTest do
     render_async(view, 2_000)
     assert has_element?(view, "#coach-notes-badge[data-status=fallback]")
 
-    assert busy_ms(view, "#coach-notes-refresh") >= @hold
+    {ms, busy} = press(view, "#coach-notes-refresh")
+    assert ms >= @hold
+    assert_badge_kept(busy, view, "#coach-notes-badge", :fallback)
     assert has_element?(view, "#coach-notes-refresh[aria-busy=false]")
     assert has_element?(view, "#coach-notes-badge[data-status=fallback]", "AI is overloaded")
   end
@@ -55,7 +66,9 @@ defmodule UformWeb.AskAgainHoldTest do
     render_async(view, 2_000)
     assert has_element?(view, "#readiness-self-check")
 
-    assert busy_ms(view, "#readiness-retry") >= @hold
+    {ms, busy} = press(view, "#readiness-retry")
+    assert ms >= @hold
+    assert_badge_kept(busy, view, "#readiness-badge", :fallback)
     assert has_element?(view, "#readiness-retry[aria-busy=false]")
     assert has_element?(view, "#readiness-self-check")
   end
@@ -73,7 +86,13 @@ defmodule UformWeb.AskAgainHoldTest do
     render_async(view, 2_000)
     assert has_element?(view, "#replan-explanation [data-status=fallback]")
 
-    assert busy_ms(view, "#replan-explanation-refresh") >= @hold
+    {ms, busy} = press(view, "#replan-explanation-refresh")
+    assert ms >= @hold
+    assert_badge_kept(busy, view, "#replan-explanation-badge", :fallback)
+
+    assert busy |> LazyHTML.query("#replan-explanation-badge") |> LazyHTML.text() =~
+             "Standard summary"
+
     assert has_element?(view, "#replan-explanation-refresh[aria-busy=false]")
     assert has_element?(view, "#replan-explanation [data-status=fallback]")
   end

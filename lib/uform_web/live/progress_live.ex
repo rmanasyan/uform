@@ -378,12 +378,13 @@ defmodule UformWeb.ProgressLive do
         id={"#{@id}-head"}
         class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7"
       >
-        <%!-- nothing shown yet is always busy --%>
+        <%!-- asking again keeps the badge of what is shown, so the row never moves --%>
         <.ai_badge
           id={"#{@id}-badge"}
-          status={if(@busy?, do: :loading, else: @shown.status)}
+          status={if(@shown, do: @shown.status, else: :loading)}
           reason={@shown && @shown.reason && CoachText.reason(@shown.reason)}
-          label={if(@standard? and not @busy?, do: "Standard summary")}
+          label={if(@standard?, do: "Standard summary")}
+          asking={@busy? and @shown != nil}
         />
         <.ask_again
           :if={@retry?}

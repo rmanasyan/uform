@@ -1087,6 +1087,7 @@ defmodule UformWeb.TodayLive do
         status={:fallback}
         label="Self-check"
         reason={CoachText.reason(@reason)}
+        asking={@busy?}
       />
       <.ask_again
         id="readiness-retry"
