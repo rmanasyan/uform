@@ -1254,24 +1254,6 @@ defmodule UformWeb.UformComponents do
   end
 
   @doc """
-  Whether a coach-notes state is a call in flight: `:loading` (nothing to
-  show yet) or `{:loading, previous}` (asking again over the notes shown).
-  """
-  @spec notes_loading?(term()) :: boolean()
-  def notes_loading?(:loading), do: true
-  def notes_loading?({:loading, _previous}), do: true
-  def notes_loading?(_other), do: false
-
-  @doc """
-  The state of asking again: the notes already shown stay under the call
-  (`{:loading, previous}`), or `:loading` when there are none.
-  """
-  @spec notes_asking(term()) :: :loading | {:loading, Result.t()}
-  def notes_asking(%Result{} = previous), do: {:loading, previous}
-  def notes_asking({:loading, %Result{}} = asking), do: asking
-  def notes_asking(_nothing), do: :loading
-
-  @doc """
   The coach's transfer notes for one step, on the AI tint, in a compact form:
   a status badge and "Ask again", the suggestion (`UformWeb.CoachText.adjust/3`,
   led by the step's hours), the micro-task and the first thing that carries

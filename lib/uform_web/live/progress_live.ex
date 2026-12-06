@@ -16,7 +16,7 @@ defmodule UformWeb.ProgressLive do
   alias Uform.Paths
   alias Uform.Paths.{LearningPath, Progress}
   alias Uform.Profiles
-  alias UformWeb.{CoachText, PlanText, PlanUpdates}
+  alias UformWeb.{CoachCalls, CoachText, PlanText, PlanUpdates}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -34,7 +34,7 @@ defmodule UformWeb.ProgressLive do
   def handle_event("refresh_explanation", %{"id" => id}, socket) when is_binary(id) do
     case active_version(socket) do
       %LearningPath{id: ^id} = version ->
-        if notes_loading?(socket.assigns.explanations[id]),
+        if CoachCalls.asking?(socket, :explanations, id),
           do: {:noreply, socket},
           else: {:noreply, start_explanation(socket, version)}
 
@@ -45,30 +45,24 @@ defmodule UformWeb.ProgressLive do
 
   def handle_event("refresh_explanation", _params, socket), do: {:noreply, socket}
 
+  # A version that is gone shows nothing; a crashed task (a coach bug) still
+  # shows the summary from the diff.
   @impl true
-  def handle_async({:explain, id}, {:ok, {:ok, %Result{} = result}}, socket),
-    do: {:noreply, update(socket, :explanations, &Map.put(&1, id, result))}
+  def handle_async({:explanations, id}, async_result, socket) do
+    %{versions: versions, names: names} = socket.assigns
 
-  # the version is gone: nothing to show for it
-  def handle_async({:explain, id}, {:ok, {:error, :not_found}}, socket),
-    do: {:noreply, update(socket, :explanations, &Map.delete(&1, id))}
+    on_exit = fn ->
+      case Enum.find(versions, &(&1.id == id)) do
+        %LearningPath{} = version ->
+          sentences = fallback_sentences(version, names)
+          {:ok, Coach.explain_replan_fallback(version, sentences, :unavailable)}
 
-  # a crashed task (a coach bug) still shows the summary from the diff
-  def handle_async({:explain, id}, {:exit, _reason}, socket) do
-    case Enum.find(socket.assigns.versions, &(&1.id == id)) do
-      %LearningPath{} = version ->
-        result =
-          Coach.explain_replan_fallback(
-            version,
-            fallback_sentences(version, socket),
-            :unavailable
-          )
-
-        {:noreply, update(socket, :explanations, &Map.put(&1, id, result))}
-
-      nil ->
-        {:noreply, update(socket, :explanations, &Map.delete(&1, id))}
+        nil ->
+          {:error, :not_found}
+      end
     end
+
+    {:noreply, CoachCalls.settle(socket, :explanations, id, async_result, on_exit)}
   end
 
   ## Loading
@@ -125,18 +119,15 @@ defmodule UformWeb.ProgressLive do
   # One call: what is shown stays under it (`{:loading, previous}`).
   defp start_explanation(socket, %LearningPath{id: id} = version) do
     scope = socket.assigns.current_scope
-    fallback = fallback_sentences(version, socket)
+    fallback = fallback_sentences(version, socket.assigns.names)
     figures = PlanText.replan_figures(version.diff)
 
-    socket
-    |> update(:explanations, &Map.put(&1, id, notes_asking(&1[id])))
-    |> start_async({:explain, id}, fn -> Coach.explain_replan(scope, id, fallback, figures) end,
-      supervisor: Uform.TaskSupervisor
-    )
+    CoachCalls.ask(socket, :explanations, id, fn ->
+      Coach.explain_replan(scope, id, fallback, figures)
+    end)
   end
 
-  defp fallback_sentences(version, socket),
-    do: PlanText.replan_sentences(version.diff, socket.assigns.names)
+  defp fallback_sentences(version, names), do: PlanText.replan_sentences(version.diff, names)
 
   # Done steps of the active path, oldest first.
   defp done_steps(%Progress{path: path}) do

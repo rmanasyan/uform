@@ -57,7 +57,7 @@ defmodule UformWeb.TodayLive do
   alias Uform.Paths.{PathStep, Progress}
   alias Uform.Planning.Schedule
   alias Uform.Profiles
-  alias UformWeb.{CoachText, PlanText, PlanUpdates}
+  alias UformWeb.{CoachCalls, CoachText, PlanText, PlanUpdates}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -140,7 +140,7 @@ defmodule UformWeb.TodayLive do
         %{assigns: %{status: :ready, progress: %Progress{next_step: %PathStep{id: id}}}} = socket
       )
       when is_binary(id) do
-    if notes_loading?(socket.assigns.notes[id]),
+    if CoachCalls.asking?(socket, :notes, id),
       do: {:noreply, socket},
       else: {:noreply, start_notes(socket, id)}
   end
@@ -251,20 +251,13 @@ defmodule UformWeb.TodayLive do
   def handle_event(event, _params, socket) when event in ~w(done skip log),
     do: {:noreply, refuse(socket, "That step isn't on your path.")}
 
+  # A step replanned away shows nothing; a crashed task (a coach bug) still
+  # shows the standard notes.
   @impl true
-  def handle_async({:notes, id}, {:ok, {:ok, %Result{} = result}}, socket),
-    do: {:noreply, update(socket, :notes, &Map.put(&1, id, result))}
-
-  # the step is gone (replanned away): nothing to show for it
-  def handle_async({:notes, id}, {:ok, {:error, :not_found}}, socket),
-    do: {:noreply, update(socket, :notes, &Map.delete(&1, id))}
-
-  # a crashed task (a coach bug) still shows the standard notes
-  def handle_async({:notes, id}, {:exit, _reason}, socket) do
-    case Coach.transfer_notes_fallback(socket.assigns.current_scope, id, :unavailable) do
-      {:ok, %Result{} = result} -> {:noreply, update(socket, :notes, &Map.put(&1, id, result))}
-      {:error, :not_found} -> {:noreply, update(socket, :notes, &Map.delete(&1, id))}
-    end
+  def handle_async({:notes, id}, async_result, socket) do
+    scope = socket.assigns.current_scope
+    on_exit = fn -> Coach.transfer_notes_fallback(scope, id, :unavailable) end
+    {:noreply, CoachCalls.settle(socket, :notes, id, async_result, on_exit)}
   end
 
   def handle_async({:readiness, :questions}, {:ok, {id, {:ok, %Result{} = result}}}, socket),
@@ -558,12 +551,7 @@ defmodule UformWeb.TodayLive do
 
   defp start_notes(socket, id) do
     scope = socket.assigns.current_scope
-
-    socket
-    |> update(:notes, &Map.put(&1, id, notes_asking(&1[id])))
-    |> start_async({:notes, id}, fn -> Coach.transfer_notes(scope, id) end,
-      supervisor: Uform.TaskSupervisor
-    )
+    CoachCalls.ask(socket, :notes, id, fn -> Coach.transfer_notes(scope, id) end)
   end
 
   defp assign_progress(socket, progress) do
