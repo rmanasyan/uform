@@ -19,11 +19,11 @@ defmodule UformWeb.PathLayoutTest do
   end
 
   describe "Path" do
-    test "keeps the default column, so the bar's edge holds between tabs", %{conn: conn} do
+    test "keeps the shell's one column, so the bar's edge holds between tabs", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/path")
 
-      assert has_element?(view, "main.max-w-3xl")
-      refute has_element?(view, "main.max-w-5xl")
+      assert has_element?(view, "main.max-w-5xl")
+      refute has_element?(view, "main.max-w-3xl")
     end
 
     test "the Skipped lede says why for the steps it holds", %{conn: conn, scope: scope} do
