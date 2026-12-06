@@ -49,4 +49,36 @@ defmodule UformWeb.ClientIpTest do
     assert ClientIp.get(request("6.6.6.6, 2001:db8::1")) == "2001:db8::1"
     assert ClientIp.get(request(nil, {0, 0, 0, 0, 0, 0, 0, 1})) == "::1"
   end
+
+  describe "bucket/1" do
+    test "an IPv4 address is its own bucket" do
+      hops(1)
+      assert ClientIp.bucket(request("6.6.6.6, 203.0.113.7")) == "203.0.113.7"
+      assert ClientIp.bucket(request("203.0.113.8")) == "203.0.113.8"
+      assert ClientIp.bucket(request(nil, {198, 51, 100, 20})) == "198.51.100.20"
+    end
+
+    test "two IPv6 addresses in one /64 share a bucket, so rotating within it can't dodge the limit" do
+      hops(1)
+      one = ClientIp.bucket(request("2001:db8:1:2:aaaa:bbbb:cccc:1"))
+      two = ClientIp.bucket(request("2001:db8:1:2::9"))
+
+      assert one == two
+      assert one == "2001:db8:1:2::/64"
+      refute ClientIp.bucket(request("2001:db8:1:3::1")) == one
+    end
+
+    test "the socket's IPv6 address is masked the same way" do
+      hops(0)
+
+      assert ClientIp.bucket(request(nil, {0x2001, 0xDB8, 0, 5, 1, 2, 3, 4})) ==
+               "2001:db8:0:5::/64"
+    end
+
+    test "an IPv4-mapped IPv6 address keys as the IPv4 address it carries" do
+      hops(1)
+      assert ClientIp.bucket(request("::ffff:203.0.113.7")) == "203.0.113.7"
+      refute ClientIp.bucket(request("::ffff:203.0.113.8")) == "203.0.113.7"
+    end
+  end
 end

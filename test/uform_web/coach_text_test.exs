@@ -18,6 +18,14 @@ defmodule UformWeb.CoachTextTest do
     end
   end
 
+  test "every reason is a short phrase with no full stop" do
+    for reason <- Error.reasons() do
+      refute CoachText.reason(reason) =~ ".", "#{reason}: #{CoachText.reason(reason)}"
+    end
+
+    assert CoachText.reason(:throttled) == "Too many AI requests for now"
+  end
+
   # A rejected request is our fault, not the learner's, and they can do no more
   # about it than about an outage, so it reads the same as :unavailable.
   test "every other error reason has its own text" do

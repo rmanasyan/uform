@@ -22,7 +22,7 @@ defmodule UformWeb.CoachText do
   def reason(:max_tokens), do: "AI answer was cut off"
   def reason(:circuit_open), do: "AI paused after errors"
   def reason(:budget_exceeded), do: "Daily AI budget used"
-  def reason(:throttled), do: "Too many AI requests. Try again in a few minutes"
+  def reason(:throttled), do: "Too many AI requests for now"
   def reason(:disabled), do: "AI is off"
 
   @doc """

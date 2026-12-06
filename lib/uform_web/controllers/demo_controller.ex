@@ -13,7 +13,8 @@ defmodule UformWeb.DemoController do
   "Try the demo": creates a guest seeded with persona Alex and logs it in
   with a remember-me cookie, so closing the browser does not lose the demo.
   A visitor who has started too many demos from one address in an hour is turned
-  away with a message (`UformWeb.ClientIp` finds the address behind the proxy).
+  away with a message (`UformWeb.ClientIp.bucket/1` finds the address behind the
+  proxy, and counts an IPv6 /64 as one address).
   The optional `"today"` param is the browser's local date (see `UformWeb.LocalDate`).
   A visitor who is already logged in (a guest or a real account) is sent
   home without creating anything.
@@ -23,7 +24,7 @@ defmodule UformWeb.DemoController do
   end
 
   def create(conn, params) do
-    case RateLimit.check(:demo, ClientIp.get(conn)) do
+    case RateLimit.check(:demo, ClientIp.bucket(conn)) do
       :ok ->
         start(conn, params)
 

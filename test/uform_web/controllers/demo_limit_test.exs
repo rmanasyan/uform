@@ -37,4 +37,20 @@ defmodule UformWeb.DemoLimitTest do
     assert redirected_to(other) == ~p"/today"
     assert {_user, _} = Accounts.get_user_by_session_token(get_session(other, :user_token))
   end
+
+  test "another IPv6 address in the same /64 shares the limit", %{conn: conn} do
+    first = conn |> from({0x2001, 0xDB8, 0x7, 0x64, 0, 0, 0, 1}) |> post(~p"/demo")
+    assert redirected_to(first) == ~p"/today"
+    guests = Repo.aggregate(User, :count)
+
+    rotated =
+      build_conn() |> from({0x2001, 0xDB8, 0x7, 0x64, 0xA, 0xB, 0xC, 0xD}) |> post(~p"/demo")
+
+    assert redirected_to(rotated) == ~p"/"
+    assert Repo.aggregate(User, :count) == guests
+
+    # the next /64 is someone else
+    other = build_conn() |> from({0x2001, 0xDB8, 0x7, 0x65, 0, 0, 0, 1}) |> post(~p"/demo")
+    assert redirected_to(other) == ~p"/today"
+  end
 end
