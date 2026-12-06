@@ -801,8 +801,11 @@ defmodule UformWeb.UformComponentsTest do
   defp fallback_card do
     %TopicCards.Card{
       kind: :practise,
-      idea: "Read and write patterns that pull values out of tuples and maps.",
-      task: "Spend this session on Pattern matching, using a trusted guide for Elixir.",
+      idea: "Match tuples and maps in function heads.",
+      task:
+        "With the docs closed, write what you did last session on pattern matching again " <>
+          "from memory. Where you get stuck, look it up, close the docs and carry on, then " <>
+          "make it do one thing more.",
       doc_url: "",
       check: nil
     }

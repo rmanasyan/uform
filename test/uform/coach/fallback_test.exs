@@ -1,9 +1,11 @@
 defmodule Uform.Coach.FallbackTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
-  alias Uform.Coach.{Fallback, GoalInterpretation}
+  alias Uform.Coach.{Fallback, GoalInterpretation, TopicCards}
   alias Uform.Coach.TransferNotes.CarriesOver
   alias Uform.Paths.PathStep
+  alias Uform.Planning.Syllabus
   alias Uform.Skills.{Affinity, Catalog, Graph, Skill}
 
   @catalog Catalog.dev()
@@ -119,37 +121,125 @@ defmodule Uform.Coach.FallbackTest do
       %{step: %PathStep{skill_key: "target", name: "Target"}}
     end
 
+    defp sessions(step, total), do: Enum.map(Fallback.syllabus(step, total).topics, & &1.sessions)
+
     test "standard phases fit a small total", %{step: step} do
       syllabus = Fallback.syllabus(step, 2)
 
-      assert Enum.map(syllabus.topics, & &1.title) == ["Get set up", "Core ideas"]
+      assert Enum.map(syllabus.topics, & &1.title) == ["Getting started", "Core ideas"]
+      assert sessions(step, 2) == [1, 1]
     end
 
-    test "five phases with weights, at most, and no carry", %{step: step} do
+    test "five phases named as topics, no carry", %{step: step} do
       syllabus = Fallback.syllabus(step, 12)
 
-      assert Enum.map(syllabus.topics, & &1.sessions) == [1, 3, 3, 2, 1]
+      assert Enum.map(syllabus.topics, & &1.title) == [
+               "Getting started",
+               "Core ideas",
+               "Everyday patterns",
+               "Project layout and tooling",
+               "Errors and debugging"
+             ]
 
-      assert hd(syllabus.topics).goal ==
-               "Install what you need and run your first Target example."
-
+      assert hd(syllabus.topics).goal == "Install Target and run a first small example."
       assert Enum.all?(syllabus.topics, &(&1.carry.from == "none" and &1.carry.note == ""))
+    end
+
+    test "set-up and review take one session each up to ten", %{step: step} do
+      assert sessions(step, 5) == [1, 1, 1, 1, 1]
+      assert sessions(step, 6) == [1, 2, 1, 1, 1]
+      assert sessions(step, 10) == [1, 3, 3, 2, 1]
+    end
+
+    test "past ten they take two, never scaled by weight, and the rest splits 3:3:2", %{
+      step: step
+    } do
+      assert sessions(step, 11) == [2, 3, 2, 2, 2]
+      assert sessions(step, 22) == [2, 7, 7, 4, 2]
+      assert sessions(step, 84) == [2, 30, 30, 20, 2]
+    end
+
+    property "every total is met exactly, each topic at least one session, as fitted", %{
+      step: step
+    } do
+      check all(total <- integer(1..200)) do
+        topics = Fallback.syllabus(step, total).topics
+        counts = Enum.map(topics, & &1.sessions)
+
+        assert Enum.sum(counts) == total
+        assert length(counts) == min(5, total)
+        assert Enum.all?(counts, &(&1 >= 1))
+        assert hd(counts) <= 2 and List.last(counts) <= 2
+        # the fitting Today and the coach apply leaves them as they are
+        assert topics |> Syllabus.normalize(total) |> Enum.map(& &1.sessions) == counts
+      end
     end
   end
 
   describe "cards/3" do
-    test "one check-less card per kind, from the topic" do
-      step = %PathStep{skill_key: "target", name: "Target"}
-      topic = %{title: "Core ideas", goal: "Learn the main ideas."}
+    setup do
+      %{step: %PathStep{skill_key: "target", name: "Target"}}
+    end
 
-      assert %Uform.Coach.TopicCards{cards: cards} = Fallback.cards(step, topic, [:try, :use])
+    defp tasks(step, topic),
+      do: Fallback.cards(step, topic, [:try, :practise, :use]).cards |> Enum.map(& &1.task)
+
+    test "one check-less card per kind, with no link", %{step: step} do
+      topic = %{title: "Core ideas", goal: "Learn the main ideas of Target."}
+
+      assert %TopicCards{cards: cards} = Fallback.cards(step, topic, [:try, :use])
 
       assert Enum.map(cards, & &1.kind) == [:try, :use]
-      assert Enum.all?(cards, &(&1.idea == "Learn the main ideas." and &1.doc_url == ""))
-      assert Enum.all?(cards, &is_nil(&1.check))
+      assert Enum.all?(cards, &(&1.doc_url == "" and is_nil(&1.check)))
+    end
 
-      assert hd(cards).task ==
-               "Spend this session on Core ideas, using a trusted guide for Target."
+    test "a standard phase's idea is a fact about the skill, not its goal", %{step: step} do
+      for topic <- Fallback.syllabus(step, 12).topics do
+        [card] = Fallback.cards(step, topic, [:try]).cards
+
+        refute card.idea == topic.goal
+        assert card.idea =~ "Target"
+      end
+
+      [card] = Fallback.cards(step, %{title: "Core ideas", goal: "Learn them."}, [:try]).cards
+
+      assert card.idea ==
+               "A few core ideas carry most of Target, and the rest of this step builds on them."
+    end
+
+    test "each kind has its own routine, the topic in lower case and the official docs named",
+         %{step: step} do
+      [try, practise, use] = tasks(step, %{title: "Core ideas", goal: "Learn them."})
+
+      assert try ==
+               "Find the pages on core ideas in the official Target docs and read them with a " <>
+                 "terminal open. Type the first example in yourself rather than pasting it, run " <>
+                 "it, then change one thing and run it again."
+
+      assert practise =~ "last session on core ideas"
+      assert use =~ "what you now know of core ideas"
+
+      for task <- [try, practise, use] do
+        refute task =~ "Core ideas"
+        refute task =~ "Spend this session"
+        refute task =~ "trusted guide"
+      end
+    end
+
+    test "a coach's topic keeps its goal as the idea and any name it starts with", %{step: step} do
+      topic = %{title: "Pattern matching", goal: "Match tuples and maps in function heads."}
+
+      [card] = Fallback.cards(step, topic, [:try]).cards
+      assert card.idea == "Match tuples and maps in function heads."
+      assert card.task =~ "the pages on pattern matching in"
+
+      [task | _] = tasks(step, %{title: "Real-time updates", goal: "A goal."})
+      assert task =~ "the pages on real-time updates in"
+
+      for title <- ["GenServer basics", "SQL joins", "Target releases", "I/O and files"] do
+        [task | _] = tasks(step, %{title: title, goal: "A goal."})
+        assert task =~ "the pages on #{title} in", title
+      end
     end
   end
 end

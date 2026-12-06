@@ -95,7 +95,7 @@ defmodule UformWeb.TodaySessionCardsTest do
     {:ok, view, _html} = live(conn, ~p"/today")
 
     assert has_element?(view, "#session #session-card[data-step-id='#{step.id}']")
-    assert has_element?(view, "#session-card-topic", ~r/^\s*Get set up\s*$/)
+    assert has_element?(view, "#session-card-topic", ~r/^\s*Getting started\s*$/)
     assert session_line?(view, "1 of 1", "1 of 5", "to try it out")
     assert has_element?(view, "#session-card-idea", "The idea for topic 1, session 1.")
     assert has_element?(view, "#session-card-task", "The task for topic 1, session 1.")
@@ -275,9 +275,18 @@ defmodule UformWeb.TodaySessionCardsTest do
 
     assert has_element?(view, "#session-card-badge[data-status=fallback]", "Standard session")
     assert has_element?(view, "#session-card-badge", "AI is overloaded")
-    assert has_element?(view, "#session-card-topic", "Get set up")
+    assert has_element?(view, "#session-card-topic", "Getting started")
     assert reading?(view, "#session-card-session", "1 of 5")
-    assert has_element?(view, "#session-card-task", "Spend this session on Get set up")
+    # a fact for the idea, a routine for the task, the official docs named
+    assert has_element?(view, "#session-card-idea", "#{step.name} is installed")
+
+    assert has_element?(
+             view,
+             "#session-card-task",
+             "Find the pages on getting started in the official #{step.name} docs"
+           )
+
+    refute has_element?(view, "#session-card-doc")
     assert has_element?(view, "#session-card-reflect")
     refute has_element?(view, "#session-card-check")
     assert calls(:topic_cards) == 0
@@ -401,13 +410,14 @@ defmodule UformWeb.TodaySessionCardsTest do
     {:ok, view, _html} = live(conn, ~p"/today")
     assert session_line?(view, "2 of 2", "2 of 5", "to put it to use")
 
-    # At 5 minutes the step is 22 sessions, its topics [2, 7, 7, 4, 2]: 40
-    # minutes in is topic 2's card 7, in a batch nothing stored yet
+    # At 5 minutes the step is 22 sessions, the stored topics [1, 2, 1, 1, 1]
+    # fitted to [4, 7, 4, 4, 3]: 40 minutes in is topic 2's card 5, in its
+    # second batch, which nothing stored yet
     {:ok, _profile} = Profiles.save_profile(scope, %{"session_minutes" => 5})
     _ = render(view)
 
     assert has_element?(view, "#session-card-topic", "Core ideas")
-    assert session_line?(view, "7 of 7", "2 of 5", "to put it to use")
+    assert session_line?(view, "5 of 7", "2 of 5", "for practice")
     assert_receive {:llm_call, :topic_cards, _}, 2_000
     settle(view)
 
@@ -418,7 +428,7 @@ defmodule UformWeb.TodaySessionCardsTest do
 
     # a reload finds it all stored
     {:ok, view, _html} = live(conn, ~p"/today")
-    assert session_line?(view, "7 of 7", "2 of 5", "to put it to use")
+    assert session_line?(view, "5 of 7", "2 of 5", "for practice")
     assert has_element?(view, "#session-card-badge[data-status=cached]")
     render_async(view, 2_000)
     assert calls(:topic_cards) == 0

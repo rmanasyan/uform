@@ -215,10 +215,10 @@ defmodule UformWeb.SessionCardsTest do
       view = SessionCards.view(@current, at(@current, 0), @minutes, %{"a" => fallback}, %{}, %{})
 
       assert view.result == fallback
-      assert view.topic_title == "Get set up"
+      assert view.topic_title == "Getting started"
       assert view.topic_count == 5
       assert view.card.check == nil
-      assert view.card.task =~ "Get set up"
+      assert view.card.task =~ "getting started"
       assert view.card.kind == :try
     end
 
@@ -238,7 +238,7 @@ defmodule UformWeb.SessionCardsTest do
 
       assert view.slot.in_batch == 2
       assert view.card.check == nil
-      assert view.card.task =~ "Pattern matching"
+      assert view.card.task =~ "pattern matching"
       assert view.result.status == :fallback
     end
   end

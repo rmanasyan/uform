@@ -1588,16 +1588,23 @@ defmodule UformWeb.UformComponents do
       adjust: adjust,
       task: task,
       body?: notes != nil and Enum.any?([adjust, task, parts[:first], parts[:more?]]),
-      shown?: not (assigns.reference and notes != nil and is_nil(adjust) and not parts[:more?]),
-      badge?: not (assigns.ai_off_shown and ai_off?(status, reason))
+      shown?: shown?(assigns.reference, notes, adjust, parts[:more?]),
+      badge?: badge?(assigns.ai_off_shown, status, reason)
     ] ++ parts
   end
 
-  # A badge that says the AI is off: a fallback, or a stored answer shown
-  # because a call failed.
-  defp ai_off?(:fallback, _reason), do: true
-  defp ai_off?(:cached, reason), do: reason != nil
-  defp ai_off?(_status, _reason), do: false
+  # Reference notes with no suggestion and nothing behind "Reference" add
+  # nothing beside the card; while the first answer loads the zone shows.
+  defp shown?(true = _reference, notes, nil = _adjust, false = _more?) when notes != nil,
+    do: false
+
+  defp shown?(_reference, _notes, _adjust, _more?), do: true
+
+  # Left out when the panel already says the AI is off and this badge would
+  # say it again: a fallback, or a stored answer shown because a call failed.
+  defp badge?(true = _ai_off_shown, :fallback, _reason), do: false
+  defp badge?(true = _ai_off_shown, :cached, reason) when reason != nil, do: false
+  defp badge?(_ai_off_shown, _status, _reason), do: true
 
   defp notes_state(:loading), do: {:loading, nil, nil, true}
   # asking again: the badge keeps the answer shown, so the row never moves

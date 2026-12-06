@@ -8,6 +8,7 @@ defmodule Uform.Coach.Fallback do
 
   alias Uform.Coach.{GoalInterpretation, StepSyllabus, Text, TopicCards, TransferNotes}
   alias Uform.Paths.PathStep
+  alias Uform.Planning.Syllabus
   alias Uform.Skills.{GoalTemplate, Graph}
 
   @stopwords ~w(a an and the build deploy ship developer engineer stack app service)
@@ -84,29 +85,49 @@ defmodule Uform.Coach.Fallback do
     ]
   end
 
+  # The standard phases, each a topic a docs page could be on (its title
+  # reads mid-sentence in lower case): set up, core ideas, practice, a
+  # project's shape and, as the review, errors. Each has a goal and the idea
+  # its cards state, a fact about the skill (%s).
   @phases [
-    {"Get set up", "Install what you need and run your first %s example.", 1},
-    {"Core ideas", "Learn the main ideas of %s and how they fit together.", 3},
-    {"Practise", "Practise the everyday moves in %s until they feel familiar.", 3},
-    {"Build something small", "Build a small thing with %s from start to finish.", 2},
-    {"Review", "Look back at what you built in %s and fill the gaps.", 1}
+    {"Getting started", "Install %s and run a first small example.",
+     "Once %s is installed and a small example runs on your machine, every later session " <>
+       "can start with code instead of setup."},
+    {"Core ideas", "Learn the main ideas of %s and how they fit together.",
+     "A few core ideas carry most of %s, and the rest of this step builds on them."},
+    {"Everyday patterns", "Practise the patterns that come up every day in %s.",
+     "Most day-to-day %s code repeats a handful of patterns, and knowing them by heart " <>
+       "leaves your attention for the problem."},
+    {"Project layout and tooling",
+     "Set up a small %s project the way its community does, with its usual tools.",
+     "A real %s project follows a layout and a set of tools other developers expect, " <>
+       "which is what makes it easy to find your way around."},
+    {"Errors and debugging", "Read the errors %s gives you and fill the gaps they show.",
+     "Error messages in %s say a lot about how it works, so reading them closely is the " <>
+       "quickest way to find what you haven't understood yet."}
   ]
 
   @doc """
   The standard topic list for a step when the model gave none: the first
-  `min(5, total)` of five phases (set up, core ideas, practise, build, review)
-  weighted 1, 3, 3, 2, 1, with no carry-overs.
+  `min(5, total)` of five phases (getting started, core ideas, everyday
+  patterns, project layout and tooling, errors and debugging), with no
+  carry-overs. Their sessions already sum to `total`, so
+  `Uform.Planning.Syllabus.normalize/2` keeps them: one each up to five;
+  past that set-up and review take one session each (two past ten), never
+  scaled by weight, and the middle three share the rest 3:3:2, each at
+  least one.
   """
   @spec syllabus(PathStep.t(), pos_integer()) :: StepSyllabus.t()
   def syllabus(%PathStep{} = step, total) when is_integer(total) and total > 0 do
+    phases = Enum.take(@phases, min(5, total))
+
     topics =
-      @phases
-      |> Enum.take(min(5, total))
-      |> Enum.map(fn {title, goal, weight} ->
+      Enum.zip_with(phases, phase_sessions(length(phases), total), fn {title, goal, _idea},
+                                                                      sessions ->
         struct!(StepSyllabus.Topic,
           title: title,
           goal: String.replace(goal, "%s", step.name),
-          sessions: weight,
+          sessions: sessions,
           carry: struct!(StepSyllabus.Topic.Carry, from: "none", note: "")
         )
       end)
@@ -114,26 +135,93 @@ defmodule Uform.Coach.Fallback do
     %StepSyllabus{topics: topics}
   end
 
+  # Fewer than five phases means fewer than five sessions: one each.
+  defp phase_sessions(count, _total) when count < 5, do: List.duplicate(1, count)
+
+  defp phase_sessions(5, total) do
+    edge = if total <= 10, do: 1, else: 2
+
+    middle =
+      [3, 3, 2]
+      |> Enum.map(&%{sessions: &1})
+      |> Syllabus.normalize(total - 2 * edge)
+      |> Enum.map(& &1.sessions)
+
+    [edge | middle] ++ [edge]
+  end
+
   @doc """
-  The standard session for each of `kinds` when the model gave no cards: the
-  topic's goal as the idea, a task that points at a trusted guide, no link and
-  no check. `topic` is anything with a `title` and a `goal`.
+  The standard session for each of `kinds` when the model gave no cards, no
+  link and no check. The idea is stated as a fact: a standard phase's own
+  (`syllabus/2`), else the topic's goal as the coach wrote it. The task is a
+  routine for the kind, with the topic in it mid-sentence: `:try` reads the
+  pages on it in the official docs with a terminal open, `:practise` writes
+  last session's work again from memory, `:use` puts it in something of the
+  learner's own. The catalog has no docs URLs, so the docs are named, not
+  linked. `topic` is anything with a `title` and a `goal`.
   """
   @spec cards(PathStep.t(), %{title: String.t(), goal: String.t()}, [:try | :practise | :use]) ::
           TopicCards.t()
   def cards(%PathStep{} = step, %{title: title, goal: goal}, kinds) when is_list(kinds) do
+    topic = in_sentence(title, step.name)
+    idea = phase_idea(title, step.name) || goal
+
     %TopicCards{
       cards:
         for kind <- kinds do
           struct!(TopicCards.Card,
             kind: kind,
-            idea: goal,
-            task: "Spend this session on #{title}, using a trusted guide for #{step.name}.",
+            idea: idea,
+            task: routine(kind, topic, step.name),
             doc_url: "",
             check: nil
           )
         end
     }
+  end
+
+  defp routine(:try, topic, skill) do
+    "Find the pages on #{topic} in the official #{skill} docs and read them with a terminal " <>
+      "open. Type the first example in yourself rather than pasting it, run it, then change " <>
+      "one thing and run it again."
+  end
+
+  defp routine(:practise, topic, _skill) do
+    "With the docs closed, write what you did last session on #{topic} again from memory. " <>
+      "Where you get stuck, look it up, close the docs and carry on, then make it do one " <>
+      "thing more."
+  end
+
+  defp routine(:use, topic, _skill) do
+    "Use what you now know of #{topic} in something of your own: a short script, or one " <>
+      "function in a project you already have. If you have to look something up twice, " <>
+      "that's what to practise next."
+  end
+
+  defp phase_idea(title, skill) do
+    Enum.find_value(@phases, fn
+      {^title, _goal, idea} -> String.replace(idea, "%s", skill)
+      _other -> nil
+    end)
+  end
+
+  # The topic as it reads mid-sentence: its first letter lowered, unless its
+  # first word is a name (a capital after its first letter, a digit or a
+  # symbol, or a word of the skill's own name), as in "GenServer basics",
+  # "SQL joins" or "Ecto changesets" in an Ecto step.
+  defp in_sentence(title, skill) do
+    first = title |> String.split(" ", parts: 2) |> hd()
+
+    if name?(first, skill),
+      do: title,
+      else: String.downcase(String.first(title) || "") <> String.slice(title, 1..-1//1)
+  end
+
+  defp name?(word, skill) do
+    rest = String.slice(word, 1..-1//1)
+
+    rest != String.downcase(rest) or String.match?(word, ~r/[^\p{L}'-]/u) or
+      word in String.split(skill)
   end
 
   defp matched_skills(lower, graph) do

@@ -136,7 +136,8 @@ defmodule Uform.Coach.TopicCardsCoachTest do
              Coach.topic_cards(scope, big.id, 0, 0)
 
     assert [%{kind: :try, check: nil, doc_url: "", idea: "Learn it all."} | _] = cards
-    assert hd(cards).task =~ "Everything"
+    # the coach's topic, mid-sentence in lower case
+    assert hd(cards).task =~ "the pages on everything in the official"
     assert {:ok, %{coach: coach}} = Paths.get_step(scope, big.id)
     assert coach["cards"] == nil
   end

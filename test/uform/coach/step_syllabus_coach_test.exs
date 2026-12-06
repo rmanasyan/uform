@@ -81,7 +81,7 @@ defmodule Uform.Coach.StepSyllabusCoachTest do
     assert {:ok, %Result{status: :fallback, reason: :timeout, value: syllabus}} =
              Coach.step_syllabus(scope, big.id)
 
-    assert hd(syllabus.topics).title == "Get set up"
+    assert hd(syllabus.topics).title == "Getting started"
     assert {:ok, %{coach: coach}} = Paths.get_step(scope, big.id)
     assert coach == nil or not Map.has_key?(coach, "syllabus")
   end

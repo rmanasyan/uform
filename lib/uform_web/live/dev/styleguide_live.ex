@@ -952,13 +952,18 @@ defmodule UformWeb.Dev.StyleguideLive do
         picked: nil,
         attrs: %{
           result: %Result{status: :fallback, reason: :overloaded},
-          slot: %{slot | topic: 1, card: 0, kind: :try, topic_sessions: 27},
+          # the standard phases of an 84-session step are [2, 30, 30, 20, 2]
+          slot: %{slot | topic: 1, card: 0, kind: :try, topic_sessions: 30},
           topic_title: "Core ideas",
           topic_count: 5,
           card: %TopicCards.Card{
             kind: :try,
-            idea: "Learn the main ideas of Elixir and how they fit together.",
-            task: "Spend this session on Core ideas, using a trusted guide for Elixir.",
+            idea:
+              "A few core ideas carry most of Elixir, and the rest of this step builds on them.",
+            task:
+              "Find the pages on core ideas in the official Elixir docs and read them with a " <>
+                "terminal open. Type the first example in yourself rather than pasting it, run " <>
+                "it, then change one thing and run it again.",
             doc_url: "",
             check: nil
           }
