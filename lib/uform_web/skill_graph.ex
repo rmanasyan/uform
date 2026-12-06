@@ -93,9 +93,10 @@ defmodule UformWeb.SkillGraph do
   @doc """
   The nodes and edges for a skill map (`Uform.Skills.Pack`) before it is a
   goal. Each row is a node keyed by `Uform.Skills.Pack.key/1`: `:goal` when
-  no other row builds on it, `:gap` when one does. Its detail is the hours
-  the row gives the planner. An edge runs from each row in `requires` to the
-  row that names it.
+  no other row builds on it, `:gap` when one does. Its detail is the plan's
+  estimate, from `minutes` (by key, from the planned steps), as on Gaps;
+  without one, the hours the row asked for. An edge runs from each row in
+  `requires` to the row that names it.
 
   ## Examples
 
@@ -111,8 +112,9 @@ defmodule UformWeb.SkillGraph do
          %{key: "u-throwing", label: "Throwing", detail: "12 h", tone: :goal}
        ], [{"u-wedging-clay", "u-throwing"}]}
   """
-  @spec from_pack(Pack.t()) :: {[GraphLayout.node_in()], [GraphLayout.edge_in()]}
-  def from_pack(%Pack{skills: rows}) do
+  @spec from_pack(Pack.t(), %{String.t() => non_neg_integer()}) ::
+          {[GraphLayout.node_in()], [GraphLayout.edge_in()]}
+  def from_pack(%Pack{skills: rows}, minutes \\ %{}) do
     by_id = Map.new(rows, &{&1.id, &1})
 
     edges =
@@ -127,7 +129,8 @@ defmodule UformWeb.SkillGraph do
       for row <- rows do
         key = Pack.key(row)
         tone = if key in built_on, do: :gap, else: :goal
-        %{key: key, label: row.name, detail: Format.duration(row.hours * 60), tone: tone}
+        detail = Format.duration(Map.get(minutes, key, row.hours * 60))
+        %{key: key, label: row.name, detail: detail, tone: tone}
       end
 
     {nodes, edges}

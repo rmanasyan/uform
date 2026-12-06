@@ -148,6 +148,18 @@ defmodule UformWeb.SkillGraphTest do
              ]
     end
 
+    test "gives each node the plan's estimate when there is one" do
+      minutes = %{"u-throwing" => 648, "u-glazing" => 432}
+      {nodes, _edges} = SkillGraph.from_pack(pack(), minutes)
+
+      assert Enum.map(nodes, &{&1.key, &1.detail}) == [
+               {"u-wedging-clay", "2 h"},
+               {"u-throwing", "10.8 h"},
+               {"u-glazing", "7.2 h"},
+               {"u-trimming", "30 h"}
+             ]
+    end
+
     test "an empty pack has no nodes" do
       assert SkillGraph.from_pack(%Pack{skills: []}) == {[], []}
     end
