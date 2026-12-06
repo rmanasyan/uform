@@ -1463,6 +1463,8 @@ defmodule UformWeb.UformComponents do
   screens. Focus is trapped inside, Escape and clicking outside close it.
   It sits above the flash toasts (z 60 to their 50), so a toast never
   covers a sheet's actions; on phones the actions stack in their DOM order.
+  The `actions` render at the end of the content, so a confirmation's first
+  action (put the safe one first) takes focus when the sheet opens.
 
       <.sheet id="add-skill" show={@adding?} on_cancel={JS.push("close_add")}>
         <:title>Add a skill</:title>
@@ -1530,9 +1532,17 @@ defmodule UformWeb.UformComponents do
                   <.icon name="hero-x-mark" class="size-5" />
                 </button>
               </div>
-              <div id={"#{@id}-content"}>{render_slot(@inner_block)}</div>
-              <div :if={@actions != []} class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
-                {render_slot(@actions)}
+              <%!-- The actions sit inside the content, so show_sheet's
+                   focus_first reaches the first of them (the safe choice)
+                   when the content above holds no control. --%>
+              <div id={"#{@id}-content"}>
+                {render_slot(@inner_block)}
+                <div
+                  :if={@actions != []}
+                  class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end"
+                >
+                  {render_slot(@actions)}
+                </div>
               </div>
             </div>
           </.focus_wrap>
@@ -1597,7 +1607,8 @@ defmodule UformWeb.UformComponents do
 
   `inset` draws it as the last zone of a panel, below the controls that
   caused it, so it never pushes them away: no edge or radius of its own,
-  only a line above (the caller sets the padding to the panel's).
+  only a line above (the caller sets the padding to the panel's). Its
+  `kind` is on `data-kind`, for tests and styles that ask what it says.
   """
   attr :id, :string, default: nil
   attr :kind, :atom, default: :info, values: [:info, :success, :warn, :error]
@@ -1611,6 +1622,7 @@ defmodule UformWeb.UformComponents do
     <div
       id={@id}
       role={if @kind == :error, do: "alert", else: "status"}
+      data-kind={@kind}
       class={[
         "flex items-start gap-3 px-4 py-3 text-sm motion-safe:animate-rise",
         if(@inset, do: "border-t", else: "rounded-card border"),

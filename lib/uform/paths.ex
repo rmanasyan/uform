@@ -418,6 +418,21 @@ defmodule Uform.Paths do
     end
   end
 
+  @doc """
+  Whether `on_date` is recorded as a missed day on the user's path, on any
+  version (as `log_missed/2` records it once per date).
+  """
+  @spec missed_on?(Scope.t(), Date.t()) :: boolean()
+  def missed_on?(%Scope{user: user}, %Date{} = on_date) do
+    Repo.exists?(
+      from s in StudySession,
+        join: p in LearningPath,
+        on: p.id == s.path_id,
+        join: pr in assoc(p, :profile),
+        where: pr.user_id == ^user.id and s.status == :missed and s.on_date == ^on_date
+    )
+  end
+
   defp fetch_step(%Scope{user: user}, step_id, statuses) do
     with {:ok, id} <- Ecto.UUID.cast(step_id),
          %PathStep{} = step <-

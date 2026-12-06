@@ -16,8 +16,11 @@ defmodule UformWeb.TodayLive do
   moves. Mark done, Skip and Undo replace the step the buttons belong to,
   so the server moves focus to what comes next (the `"focus"` event, which
   `app.js` handles once the page is patched): Undo after Mark done or Skip,
-  Mark done after Undo. Once yesterday is marked missed, "I missed
-  yesterday" reads as disabled for the rest of the visit.
+  Mark done after Undo, and Undo is described by the notice's text, so a
+  screen reader hears what happened with it. Once yesterday is recorded as
+  missed (`Uform.Paths.missed_on?/2`, read with the rest, so a reload keeps
+  it), "I missed yesterday" reads as disabled; a press records nothing new
+  (`Uform.Paths.log_missed/2` is idempotent) and only says so again.
   """
   use UformWeb, :live_view
 
@@ -37,7 +40,7 @@ defmodule UformWeb.TodayLive do
         status: :loading,
         progress: nil,
         notice: nil,
-        missed_marked: false
+        missed_yesterday?: false
       )
 
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
@@ -91,10 +94,6 @@ defmodule UformWeb.TodayLive do
     end
   end
 
-  # Yesterday is already marked: the button reads as disabled and does nothing.
-  def handle_event("missed", _params, %{assigns: %{missed_marked: true}} = socket),
-    do: {:noreply, socket}
-
   def handle_event("missed", _params, socket) do
     %{current_scope: scope, today: today} = socket.assigns
 
@@ -117,6 +116,8 @@ defmodule UformWeb.TodayLive do
 
   defp load(socket) do
     %{current_scope: scope, today: today} = socket.assigns
+
+    socket = assign(socket, missed_yesterday?: Paths.missed_on?(scope, Date.add(today, -1)))
 
     case Paths.progress(scope, today) do
       {:ok, progress} -> assign_progress(socket, progress)
@@ -208,13 +209,10 @@ defmodule UformWeb.TodayLive do
         text =
           sentences(["Marked yesterday as missed.", restart_sentence(schedule, deadline, today)])
 
-        assign(socket, notice: notice(kind, text, nil, :missed), missed_marked: true)
+        assign(socket, notice: notice(kind, text, nil, :missed))
 
       _no_path ->
-        assign(socket,
-          notice: notice(:info, "Marked yesterday as missed.", nil, :missed),
-          missed_marked: true
-        )
+        assign(socket, notice: notice(:info, "Marked yesterday as missed.", nil, :missed))
     end
   end
 
@@ -372,7 +370,7 @@ defmodule UformWeb.TodayLive do
             origins={@origins}
             today={@today}
             notice={@notice}
-            missed_marked={@missed_marked}
+            missed_yesterday?={@missed_yesterday?}
           />
           <.standing
             progress={@progress}
@@ -397,7 +395,7 @@ defmodule UformWeb.TodayLive do
   attr :origins, :map, required: true
   attr :today, Date, required: true
   attr :notice, :map, default: nil
-  attr :missed_marked, :boolean, default: false
+  attr :missed_yesterday?, :boolean, default: false
 
   defp session(assigns) do
     assigns = assign(assigns, :step, assigns.progress.next_step)
@@ -465,7 +463,7 @@ defmodule UformWeb.TodayLive do
           variant="ghost"
           size="sm"
           phx-click="missed"
-          aria-disabled={@missed_marked && "true"}
+          aria-disabled={@missed_yesterday? && "true"}
           class={[
             "-ml-4 max-sm:order-first sm:-mr-3 sm:ml-auto",
             "aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:hover:bg-transparent!"
@@ -484,8 +482,9 @@ defmodule UformWeb.TodayLive do
     """
   end
 
-  # What the last action did, with an Undo after Mark done or Skip. `inset`
-  # draws it as the session panel's zone under the actions.
+  # What the last action did, with an Undo after Mark done or Skip (described
+  # by the text, since focus moves to it). `inset` draws it as the session
+  # panel's zone under the actions.
   attr :notice, :map, required: true
   attr :inset, :boolean, default: false
   attr :class, :any, default: nil
@@ -493,9 +492,10 @@ defmodule UformWeb.TodayLive do
   defp notice_toast(assigns) do
     ~H"""
     <.toast id="notice" kind={@notice.kind} inset={@inset} class={@class}>
-      {@notice.text}
+      <span id="notice-text">{@notice.text}</span>
+      <%!-- focus moves here after Mark done or Skip, so the outcome is read with it --%>
       <div :if={@notice.undo} class="mt-2">
-        <.button id="undo" size="sm" phx-click="undo">Undo</.button>
+        <.button id="undo" size="sm" phx-click="undo" aria-describedby="notice-text">Undo</.button>
       </div>
     </.toast>
     """

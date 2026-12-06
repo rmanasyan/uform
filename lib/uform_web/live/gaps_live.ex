@@ -413,10 +413,13 @@ defmodule UformWeb.GapsLive do
     |> Enum.map(fn {key, name} -> {name, key} end)
   end
 
+  # A prerequisite asks first, in a sheet the server opens. show_sheet/2
+  # remembers what has focus, and closing returns it there; JS.focus/0 makes
+  # sure that is this button even where a click doesn't focus one (Safari).
   defp remove_click(%Requirement{key: key} = gap) do
     case dependents(gap) do
       [] -> JS.push("exclude", value: %{key: key})
-      _dependents -> JS.push_focus() |> JS.push("ask_remove", value: %{key: key})
+      _dependents -> JS.focus() |> JS.push("ask_remove", value: %{key: key})
     end
   end
 
@@ -516,7 +519,7 @@ defmodule UformWeb.GapsLive do
         <.button
           id="add-skill"
           variant="primary"
-          phx-click={JS.push_focus() |> JS.push("open_add")}
+          phx-click={JS.focus() |> JS.push("open_add")}
           class="shrink-0"
         >
           <.icon name="hero-plus-mini" class="size-4" /> Add a skill
@@ -794,9 +797,9 @@ defmodule UformWeb.GapsLive do
       <p class="text-ink-muted text-pretty">
         {builds_on_line(@names, @confirm.dependents)}, so uform will treat {@name} as already known.
       </p>
-      <%!-- The buttons sit in the content so the sheet focuses "Keep it" first.
-           A long name truncates in the button; the title above holds it whole. --%>
-      <div class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
+      <%!-- "Keep it" comes first, so the sheet focuses it. A long name
+           truncates in the button; the title above holds it whole. --%>
+      <:actions>
         <.button id="cancel-remove" phx-click={JS.exec("data-cancel", to: "#confirm-remove")}>
           Keep it
         </.button>
@@ -808,7 +811,7 @@ defmodule UformWeb.GapsLive do
         >
           <span class="min-w-0 truncate">Remove {@name}</span>
         </.button>
-      </div>
+      </:actions>
     </.sheet>
     """
   end
