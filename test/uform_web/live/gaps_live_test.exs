@@ -28,7 +28,7 @@ defmodule UformWeb.GapsLiveTest do
       assert has_element?(
                view,
                "#covered #known-functional-programming",
-               "from React.js leaves under #{Format.duration(Estimator.skip_below_minutes())}"
+               "from React.js leaves under #{String.replace(Format.duration(Estimator.skip_below_minutes()), " ", "\u00A0")}"
              )
 
       assert has_element?(view, "#covered", "Covered by what you know")

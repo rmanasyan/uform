@@ -66,11 +66,15 @@ defmodule UformWeb.UformComponentsTest do
     end
 
     test "says what is left once study has started" do
-      text =
-        html(&UformComponents.estimate_bar/1, minutes: 708, base_minutes: 800, progress: 24)
-        |> LazyHTML.text()
+      doc = html(&UformComponents.estimate_bar/1, minutes: 708, base_minutes: 800, progress: 24)
 
-      assert text =~ "11.4 h left of 11.8 h"
+      # what a screen reader reads: each reading's plain copy, around "left of"
+      assert doc |> LazyHTML.text() =~ " h left of 11.8 h"
+
+      assert doc
+             |> LazyHTML.query("[data-reading] .sr-only")
+             |> Enum.map(&LazyHTML.text/1)
+             |> Enum.take(2) == ["11.4 h", "11.8 h"]
 
       refute html(&UformComponents.estimate_bar/1, minutes: 708, base_minutes: 800)
              |> LazyHTML.text() =~ "left of"

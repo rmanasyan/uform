@@ -6,7 +6,7 @@ defmodule UformWeb.UformComponents do
 
   The signature piece is `estimate_bar/1`, the transfer reading: a step's
   real estimate as a cool fill, the time that known skills save hatched in
-  cool beside it, and, in the measured face, the estimate next to its struck
+  cool beside it, and, as readings (`reading/1`), the estimate next to its struck
   baseline with the skill the saving came from named in amber.
 
   Two meanings, never swapped: amber is the person (the primary action, the
@@ -102,7 +102,7 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   A figure with its label, as one term of a `<dl>`: the label in the body
-  face, the figure under it in the measured face (put a `reading/1` in the
+  face, the figure under it as a reading (put a `reading/1` in the
   slot, so a decimal point closes up), then an optional `detail` line and
   any `extra` (a progress bar). Render it inside a `<dl>`.
 
@@ -411,8 +411,11 @@ defmodule UformWeb.UformComponents do
   Give `minutes` for a duration, written as `UformWeb.Format.duration/1`
   writes it ("2 h", "6.4 h", "45 min"), or with `fixed` with one decimal
   on every hour count ("2.0 h"), so a column of readings lines up. Give
-  `text` for any other reading: a finish date, "3 of 9". `unit_class`
-  recolours a duration's unit (it keeps its size relative to the figure).
+  `text` for any other reading: a finish date, "3 of 9"; with `unit` a
+  figure that arrives as parts ("−7.2" and "h", `Format.signed_duration_parts/1`)
+  gets the same quieter unit. Only durations' units ("h", "min") are set
+  apart: "11 days" stays one run of text. `unit_class` restyles the unit;
+  a size utility there replaces its size (the landing hero halves it).
 
   The styled runs would reach a screen reader as two pieces ("28.7", "h"),
   so they are hidden from it and a plain copy ("28.7 h") is read instead;
@@ -425,6 +428,7 @@ defmodule UformWeb.UformComponents do
   """
   attr :minutes, :integer, default: nil
   attr :text, :string, default: nil
+  attr :unit, :string, default: nil, doc: "with `text`: a duration's unit, set apart"
   attr :fixed, :boolean, default: false
 
   attr :sr, :boolean,
@@ -432,7 +436,7 @@ defmodule UformWeb.UformComponents do
     doc: "read one plain copy; false inside a container's own copy"
 
   attr :class, :any, default: nil
-  attr :unit_class, :any, default: nil
+  attr :unit_class, :any, default: nil, doc: "restyles the unit; a size utility replaces its size"
   attr :rest, :global
 
   def reading(assigns) do
@@ -441,7 +445,8 @@ defmodule UformWeb.UformComponents do
     assigns =
       assign(assigns,
         value: value,
-        unit: unit,
+        # the no-break space sits inside the unit, at the unit's size
+        unit_text: unit && "\u00A0" <> unit,
         plain: if(unit, do: value <> " " <> unit, else: value)
       )
 
@@ -451,16 +456,14 @@ defmodule UformWeb.UformComponents do
       class={["font-sans font-medium whitespace-nowrap tabular-nums", @class]}
       {@rest}
       phx-no-format
-    ><span :if={@sr} class="sr-only select-none">{@plain}</span><span aria-hidden={@sr && "true"}>{@value}<span :if={@unit} class={["reading-unit", @unit_class]}>{" "}{@unit}</span></span></span>
+    ><span :if={@sr} class="sr-only select-none">{@plain}</span><span aria-hidden={@sr && "true"}>{@value}<span :if={@unit_text} class={["reading-unit", @unit_class]}>{@unit_text}</span></span></span>
     """
   end
 
-  defp reading_value(%{minutes: minutes, fixed: fixed}) when is_integer(minutes) do
-    [value, unit] = String.split(Format.duration(minutes, fixed: fixed), " ", parts: 2)
-    {value, unit}
-  end
+  defp reading_value(%{minutes: minutes, fixed: fixed}) when is_integer(minutes),
+    do: Format.duration_parts(minutes, fixed: fixed)
 
-  defp reading_value(%{text: text}) when is_binary(text), do: {text, nil}
+  defp reading_value(%{text: text, unit: unit}) when is_binary(text), do: {text, unit}
 
   @doc """
   The signature: the transfer reading.
@@ -472,7 +475,7 @@ defmodule UformWeb.UformComponents do
   `progress` (minutes already studied, the person's) runs in amber from
   the start of the fill.
 
-  The line under it says the same in the measured face: the estimate beside
+  The line under it says the same in readings: the estimate beside
   its struck baseline, the saving ("−35%") in cool and the skill it came
   from in amber ("from React.js"). The bar itself is decorative for screen
   readers. Once study has started the estimate reads "11.4 h left of
@@ -543,10 +546,7 @@ defmodule UformWeb.UformComponents do
       </div>
       <p :if={@show_label} class="mt-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-sm">
         <.phrase parts={@estimate} class="text-ink" />
-        <span :if={@saved > 0} class="text-ink-faint">
-          <span class="sr-only">{gettext("instead of")}</span>
-          <.reading minutes={@base_minutes} class="reading-struck" />
-        </span>
+        <.struck :if={@saved > 0} minutes={@base_minutes} />
         <.phrase :if={@transfer} parts={@transfer} class="text-primary" />
         <.phrase
           :if={@experience}
@@ -592,19 +592,25 @@ defmodule UformWeb.UformComponents do
 
   defp phrase(assigns) do
     ~H"""
-    <span class={@class} {@rest} phx-no-format><%= for {text, face} <- @parts do %><%= if face == :text do %>{text}<% else %><.reading text={text} class={if face == :saving, do: "text-cool", else: @figure_class} /><% end %><% end %></span>
+    <span class={@class} {@rest} phx-no-format><%= for {text, face} <- @parts do %><%= if face == :text do %>{text}<% else %><.reading text={figure_value(text)} unit={figure_unit(text)} class={if face == :saving, do: "text-cool", else: @figure_class} /><% end %><% end %></span>
     """
   end
 
+  # A phrase's figure: its text, or a duration as {figure, unit}.
+  defp figure_value({value, _unit}), do: value
+  defp figure_value(text), do: text
+  defp figure_unit({_value, unit}), do: unit
+  defp figure_unit(_text), do: nil
+
   defp estimate_parts(minutes, progress) when progress > 0 do
     [
-      {Format.duration(max(minutes - progress, 0)), :figure},
+      {Format.duration_parts(max(minutes - progress, 0)), :figure},
       {" " <> gettext("left of") <> " ", :text},
-      {Format.duration(minutes), :figure}
+      {Format.duration_parts(minutes), :figure}
     ]
   end
 
-  defp estimate_parts(minutes, _progress), do: [{Format.duration(minutes), :figure}]
+  defp estimate_parts(minutes, _progress), do: [{Format.duration_parts(minutes), :figure}]
 
   @doc """
   The length of a step's estimate bar, in minutes: its baseline, or its
@@ -757,7 +763,7 @@ defmodule UformWeb.UformComponents do
         "grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 sm:gap-x-6",
         if(@lead,
           do: "sm:grid-cols-[1.75rem_minmax(0,1fr)_auto]",
-          else: "sm:grid-cols-[1.75rem_minmax(0,1fr)_8rem]"
+          else: "sm:grid-cols-[1.75rem_minmax(0,1fr)_var(--hours-col)]"
         )
       ]}>
         <span class={[
@@ -856,6 +862,23 @@ defmodule UformWeb.UformComponents do
           <% end %>
         </div>
 
+        <%!-- a row's actions: right under its bar, on phones and from sm in
+             the hours column (a skipped row has no hours, so they take its
+             place), so they never drop with a transfer line or reasons beside
+             them; before the disclosures, so Tab follows the eye --%>
+        <div
+          :if={!@lead and @actions != []}
+          class={[
+            "col-start-2 mt-2 flex flex-wrap items-center gap-2 sm:col-start-3 sm:self-start",
+            if(@state == :skipped,
+              do: "sm:row-start-1 sm:mt-0",
+              else: "sm:row-span-2 sm:row-start-2"
+            )
+          ]}
+        >
+          {render_slot(@actions)}
+        </div>
+
         <div class={[
           "min-w-0",
           if(@lead, do: "col-span-2 sm:col-start-2 sm:col-end-4", else: "col-start-2")
@@ -890,52 +913,30 @@ defmodule UformWeb.UformComponents do
           </div>
         </div>
 
-        <%!-- a row's disclosures and actions. On phones, one line: the
-             disclosures, then the actions at its end. From sm the wrapper
-             gives way (contents): the disclosures stay in the text column
-             and the actions sit in the hours column, right under the bar
-             (a skipped row has no hours, so they take its place), so they
-             never drop with a transfer line or reasons beside them. --%>
+        <%!-- a row's disclosures, in the text column under its transfer line --%>
         <div
-          :if={!@lead and (@why or @actions != [] or @extras != [])}
-          class="col-start-2 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 sm:contents"
+          :if={!@lead and (@why or @extras != [])}
+          class="col-start-2 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1"
         >
-          <div
-            :if={@why or @extras != []}
-            class="flex flex-wrap items-center gap-x-4 gap-y-1 sm:col-start-2 sm:mt-2"
-          >
-            <button
-              :if={@why}
-              id={"#{@id}-why-toggle"}
-              type="button"
-              aria-expanded="false"
-              aria-controls={"#{@id}-why"}
-              phx-click={toggle_why(@id)}
-              class={[
-                "group -ml-1 inline-flex min-h-8 items-center gap-1 rounded-control px-1 text-sm max-sm:min-h-11",
-                "text-ink-muted transition-[color] duration-(--motion-fast) hover:text-ink"
-              ]}
-            >
-              {gettext("Why this step")}<span class="sr-only">: {@name}</span>
-              <.icon
-                name="hero-chevron-right-mini"
-                class="size-4 transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-90"
-              />
-            </button>
-            {render_slot(@extras)}
-          </div>
-          <div
-            :if={@actions != []}
+          <button
+            :if={@why}
+            id={"#{@id}-why-toggle"}
+            type="button"
+            aria-expanded="false"
+            aria-controls={"#{@id}-why"}
+            phx-click={toggle_why(@id)}
             class={[
-              "ml-auto flex flex-wrap items-center gap-2 sm:col-start-3 sm:ml-0 sm:self-start",
-              if(@state == :skipped,
-                do: "sm:row-start-1",
-                else: "sm:row-span-2 sm:row-start-2 sm:mt-2"
-              )
+              "group -ml-1 inline-flex min-h-8 items-center gap-1 rounded-control px-1 text-sm max-sm:min-h-11",
+              "text-ink-muted transition-[color] duration-(--motion-fast) hover:text-ink"
             ]}
           >
-            {render_slot(@actions)}
-          </div>
+            {gettext("Why this step")}<span class="sr-only">: {@name}</span>
+            <.icon
+              name="hero-chevron-right-mini"
+              class="size-4 transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-90"
+            />
+          </button>
+          {render_slot(@extras)}
         </div>
         <div :if={@why} id={"#{@id}-why"} class="col-start-2 hidden pb-1">
           <.step_why note={@note} reasons={@reasons} />
@@ -963,11 +964,7 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <span class={["text-ink-faint", @class]}>
       <span class="sr-only">{gettext("instead of")}</span>
-      <.reading
-        minutes={@minutes}
-        fixed={@fixed}
-        class="reading-struck"
-      />
+      <.reading minutes={@minutes} fixed={@fixed} class="reading-struck" data-struck />
     </span>
     """
   end
@@ -1072,7 +1069,8 @@ defmodule UformWeb.UformComponents do
   @doc """
   Shows whether the path fits the time budget: a line from `today` to the
   `deadline`, the planned time in cool and the finish date marked on it.
-  Past the deadline the overflow turns to the warn amber (a deviation) and
+  Past the deadline the overflow turns to the bright amber (sun, a deviation
+  that reads against the cool by its lightness, never a dark brown) and
   says by how much; the deadline is then labelled under its tick and the
   bar's right end with the finish date. Without a deadline it shows the
   finish date alone.
@@ -1113,7 +1111,7 @@ defmodule UformWeb.UformComponents do
           <span class="h-full bg-cool" style={"width: #{@fill_pct}%"} />
           <span
             :if={@over_days > 0}
-            class="h-full border-l-2 border-surface bg-warn-soft-ink"
+            class="h-full border-l-2 border-surface bg-sun"
             style={"width: #{@over_pct}%"}
           />
         </div>
@@ -1630,7 +1628,7 @@ defmodule UformWeb.UformComponents do
   # The change in study time as phrase parts: a signed reading ("+1.5 h" of
   # study), or "no change" in words.
   defp hours_change(minutes) when is_integer(minutes) and minutes != 0,
-    do: [{Format.signed_duration(minutes), :figure}, {" " <> gettext("of study"), :text}]
+    do: [{Format.signed_duration_parts(minutes), :figure}, {" " <> gettext("of study"), :text}]
 
   defp hours_change(_minutes),
     do: [{Format.signed_duration(0) <> " " <> gettext("in study time"), :text}]

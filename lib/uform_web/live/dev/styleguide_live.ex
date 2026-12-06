@@ -136,11 +136,14 @@ defmodule UformWeb.Dev.StyleguideLive do
             </p>
             <p class="text-xs text-ink-faint">Hints and captions.</p>
             <p class="flex flex-wrap items-baseline gap-x-3 text-sm text-ink-muted">
-              <span>What the planner measured is in the mono:</span>
-              <span class="font-medium text-ink tabular-nums">6.4 h</span>
-              <span class="font-medium tabular-nums">−35%</span>
-              <span class="font-medium tabular-nums">Thu 20 May 2027</span>
-              <span class="font-medium tabular-nums">version 3</span>
+              <span>What the planner measured is a reading:</span>
+              <.reading minutes={384} class="text-ink" />
+              <.reading text="−35%" class="text-cool" />
+              <.reading text="Thu 20 May 2027" class="text-ink" />
+              <span>version <.reading text="3" class="text-ink" /></span>
+              <.reading minutes={1722} class="text-3xl tracking-display text-ink" />
+              <.struck minutes={1980} />
+              <span>code is in the mono: <code class="font-mono text-xs">mix precommit</code></span>
             </p>
             <p class="max-w-prose text-base text-ink">
               A link reads like <.link href="#sg-colour" id="sg-link" class="link">this one</.link>:
@@ -526,7 +529,9 @@ defmodule UformWeb.Dev.StyleguideLive do
               remaining_minutes={7542}
             />
             <div>
-              <p class="mb-2 text-sm text-ink-muted tabular-nums">2 of 11 steps done</p>
+              <p class="mb-2 text-sm text-ink-muted">
+                <.reading text="2 of 11" class="text-ink" /> steps done
+              </p>
               <.progress_bar id="sg-progress" value={2} max={11} label="Steps done" />
             </div>
           </div>

@@ -178,9 +178,9 @@ defmodule UformWeb.PlanText do
 
       iex> step = %Uform.Planning.Step{key: "liveview", name: "LiveView", from: 0, to: 2, minutes: 10, base_minutes: 40, importance: :core, discount: 0.5, transfer_from: "reactjs"}
       iex> UformWeb.PlanText.skipped_reason_parts(step, %{"reactjs" => "React.js"})
-      {:transfer, 0.5, "React.js", " leaves under 30 min."}
+      {:transfer, 0.5, "React.js", " leaves under 30\u00A0min."}
       iex> UformWeb.PlanText.skipped_reason_parts(%{step | discount: 0.0}, %{})
-      {:text, "Under 30 min of study, so uform skips it."}
+      {:text, "Under 30\u00A0min of study, so uform skips it."}
   """
   @spec skipped_reason_parts(Step.t() | PathStep.t(), %{String.t() => String.t()}) ::
           {:transfer, float(), String.t(), String.t()} | {:text, String.t()}
@@ -209,7 +209,9 @@ defmodule UformWeb.PlanText do
     end
   end
 
-  defp skip_below, do: Format.duration(Estimator.skip_below_minutes())
+  # "30 min" with a no-break space, so the unit never wraps away from its figure
+  defp skip_below,
+    do: Estimator.skip_below_minutes() |> Format.duration() |> String.replace(" ", "\u00A0")
 
   @doc """
   The factor years of experience scale a list's estimates by, said once

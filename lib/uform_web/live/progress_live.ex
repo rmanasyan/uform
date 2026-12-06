@@ -296,7 +296,7 @@ defmodule UformWeb.ProgressLive do
         >
           <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <h3 class="text-base text-ink">
-              Version <span class="tabular-nums">{version.version}</span>
+              Version <.reading text={to_string(version.version)} sr={false} />
             </h3>
             <.tag :if={version.status == :active} tone="cool">active</.tag>
             <.reading text={version_date(version, @today)} class="ml-auto text-sm text-ink-muted" />

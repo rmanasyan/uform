@@ -11,7 +11,7 @@ defmodule UformWeb.PlanTextPartsTest do
   alias UformWeb.{Format, PlanText}
 
   @names %{"reactjs" => "React.js"}
-  @under Format.duration(Estimator.skip_below_minutes())
+  @under Estimator.skip_below_minutes() |> Format.duration() |> String.replace(" ", "\u00A0")
 
   # A learner's skip keeps its position; the planner's has none.
   defp yours, do: %PathStep{status: :skipped, position: 3, discount: 0.0}

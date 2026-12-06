@@ -573,7 +573,7 @@ defmodule UformWeb.ProfileLive do
     end
   end
 
-  # Once saved, the bar and its button are gone: if focus went with them,
+  # Once saved, the save row's button goes disabled: if focus was on it,
   # the step's head takes it, and the page stays where it was.
   defp focus_after_save(socket) do
     push_event(socket, "focus", %{
@@ -703,7 +703,7 @@ defmodule UformWeb.ProfileLive do
 
   attr :step, :atom, required: true
 
-  # The three steps as links, each with its number in the measured face on
+  # The three steps as links, each with its number in tabular figures on
   # the path's step marker: the current one on the bright amber.
   defp stepper(assigns) do
     assigns = assign(assigns, :items, Enum.with_index(@steps, 1))
@@ -989,7 +989,7 @@ defmodule UformWeb.ProfileLive do
   attr :replannable?, :boolean, default: false
 
   # The head, the describe form, then the goals as rows of one surface per
-  # kind, each a radio with its skill count in the measured face; the chosen
+  # kind, each a radio with its skill count in tabular figures; the chosen
   # row takes the bright-amber tint. The coach's proposal is the first row
   # of the goal form, so it is one more choice in the same radio group.
   defp goal_step(assigns) do
@@ -1349,10 +1349,14 @@ defmodule UformWeb.ProfileLive do
   # with the reason beside it (with no path yet it stays live, since saving
   # the goal plans it). With unsaved answers the row itself turns into the
   # bar: it sticks to the bottom (above the tab bar on phones) while the
-  # form's end is out of view, says so, and Save turns primary. After a save
-  # the button goes disabled, so focus can't stay on it, and the step's head
-  # takes focus instead (`focus_after_save/1`).
+  # form's end is out of view, says so, and Save turns primary; the bar's
+  # padding sits in negative margins, so Save never moves and the form never
+  # jumps. The line is a status region in both states, so the change is
+  # announced. After a save the button goes disabled, so focus can't stay on
+  # it, and the step's head takes focus instead (`focus_after_save/1`).
   defp step_actions(%{mode: :edit} = assigns) do
+    assigns = assign(assigns, :can_save?, assigns.unsaved? or assigns.replannable?)
+
     ~H"""
     <div
       id={"save-row-#{@step}"}
@@ -1362,14 +1366,14 @@ defmodule UformWeb.ProfileLive do
         if(@unsaved?,
           do: [
             "sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 shell:bottom-4",
-            "justify-between rounded-card border border-line bg-surface py-2 pr-2 pl-4 shadow-float"
+            "-my-2 -mr-2 justify-between rounded-card bg-surface py-2 pr-2 pl-4 shadow-float"
           ],
           else: "justify-end"
         )
       ]}
     >
       <p
-        role={@unsaved? && "status"}
+        role="status"
         class={["text-sm", if(@unsaved?, do: "font-medium text-ink", else: "text-ink-muted")]}
       >
         <%= cond do %>
@@ -1385,8 +1389,8 @@ defmodule UformWeb.ProfileLive do
         type="submit"
         variant={if @unsaved?, do: "primary", else: "secondary"}
         id={"save-#{@step}"}
-        disabled={!@unsaved? and !@replannable?}
-        phx-disable-with={(@unsaved? or @replannable?) && "Saving…"}
+        disabled={!@can_save?}
+        phx-disable-with="Saving…"
       >
         Save
       </.button>

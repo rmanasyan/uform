@@ -37,11 +37,30 @@ defmodule UformWeb.Format do
       "20 min"
   """
   @spec duration(integer(), keyword()) :: String.t()
-  def duration(minutes, opts \\ [])
-  def duration(minutes, _opts) when is_integer(minutes) and minutes < 60, do: "#{minutes} min"
+  def duration(minutes, opts \\ []) do
+    {value, unit} = duration_parts(minutes, opts)
+    value <> " " <> unit
+  end
 
-  def duration(minutes, opts) when is_integer(minutes),
-    do: hours(minutes, Keyword.get(opts, :fixed, false)) <> " h"
+  @doc """
+  A duration as its figure and its unit, as `duration/2` writes them, for a
+  reading that sets the unit apart (`UformComponents.reading/1`).
+
+      iex> UformWeb.Format.duration_parts(384)
+      {"6.4", "h"}
+      iex> UformWeb.Format.duration_parts(45)
+      {"45", "min"}
+      iex> UformWeb.Format.duration_parts(120, fixed: true)
+      {"2.0", "h"}
+  """
+  @spec duration_parts(integer(), keyword()) :: {String.t(), String.t()}
+  def duration_parts(minutes, opts \\ [])
+
+  def duration_parts(minutes, _opts) when is_integer(minutes) and minutes < 60,
+    do: {Integer.to_string(minutes), "min"}
+
+  def duration_parts(minutes, opts) when is_integer(minutes),
+    do: {hours(minutes, Keyword.get(opts, :fixed, false)), "h"}
 
   @doc """
   A signed change in study time, with a true minus sign.
@@ -55,8 +74,30 @@ defmodule UformWeb.Format do
   """
   @spec signed_duration(integer()) :: String.t()
   def signed_duration(0), do: "no change"
-  def signed_duration(minutes) when minutes > 0, do: "+" <> duration(minutes)
-  def signed_duration(minutes), do: @minus <> duration(-minutes)
+
+  def signed_duration(minutes) do
+    {value, unit} = signed_duration_parts(minutes)
+    value <> " " <> unit
+  end
+
+  @doc """
+  A signed, non-zero change in study time as its figure and its unit.
+
+      iex> UformWeb.Format.signed_duration_parts(210)
+      {"+3.5", "h"}
+      iex> UformWeb.Format.signed_duration_parts(-40)
+      {"−40", "min"}
+  """
+  @spec signed_duration_parts(integer()) :: {String.t(), String.t()}
+  def signed_duration_parts(minutes) when is_integer(minutes) and minutes > 0 do
+    {value, unit} = duration_parts(minutes)
+    {"+" <> value, unit}
+  end
+
+  def signed_duration_parts(minutes) when is_integer(minutes) and minutes < 0 do
+    {value, unit} = duration_parts(-minutes)
+    {@minus <> value, unit}
+  end
 
   # Hours to the tenth; a whole count drops its ".0" unless `fixed`.
   defp hours(minutes, fixed) do

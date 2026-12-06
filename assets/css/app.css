@@ -74,7 +74,7 @@
 
   --color-canvas: #faf8f4; /* the ground */
   --color-surface: #fefdfb; /* panels, sheets */
-  --color-sunk: #f3f0ea; /* wells, inputs, tracks, a changed row */
+  --color-sunk: #f3f0ea; /* wells, inputs, a changed row */
   --color-line: #e0dcd5; /* hairlines between and around panels */
   --color-line-strong: #8b857f; /* control edges (3:1) */
 
@@ -150,7 +150,9 @@
   --text-3xl--line-height: 2.375rem;
   --text-4xl: clamp(2rem, 2.5vw + 1rem, 3.5rem);
   --text-4xl--line-height: 1.05;
-  --text-5xl: clamp(2.75rem, 5vw + 1rem, 5.25rem);
+  /* capped at 80px, where the hero head "Learn your next stack without
+     starting over." holds "starting over." on one line in its half column */
+  --text-5xl: clamp(2.75rem, 5vw + 1rem, 5rem);
   --text-5xl--line-height: 1.04;
 
   /* Radius by nesting level: chips, controls, panels, floating sheets. */
@@ -199,6 +201,9 @@
 
 /* Motion durations, used as duration-(--motion-base) */
 :root {
+  /* A ledger's hours column (Path and Gaps rows): one width down the list,
+     so every row's reading, bar and actions start on the same edge. */
+  --hours-col: 8rem;
   --motion-fast: 120ms;
   --motion-base: 220ms;
   --motion-slow: 320ms;
@@ -301,7 +306,8 @@
   }
 }
 
-/* Two shared states the components use as plain classes. */
+/* Shared classes the components use: two states (.press, .link) and the
+   parts of a reading (.reading-unit, .reading-struck). */
 @layer components {
   /* .press: a control sinks a pixel while it is pressed, never while
      disabled. Buttons, menu rows and chips' buttons take it; the duration
@@ -332,13 +338,14 @@
   }
 
   /* .reading-unit: a duration's unit, quieter than its figure (reading/1):
-     smaller, at 400, in the faint ink. Two thirds of the figure at display
-     sizes, never under text-xs (12px), so "25 min" in a sentence stays
-     legible. The no-break space before it sits inside it, so the gap is the
-     unit's size too. A caller's colour utility outranks it (utilities come
-     after components). */
+     at 400 in the faint ink, and smaller only where the figure is set large.
+     In a sentence or a row (up to text-sm) it keeps the text's size, so
+     "20 min" reads as words; above that it shrinks, never under text-sm,
+     down to two thirds of a display figure. The no-break space before it
+     sits inside it, so the gap is the unit's size too. A caller's utility
+     outranks it (utilities come after components). */
   .reading-unit {
-    font-size: max(0.68em, var(--text-xs));
+    font-size: max(0.68em, min(1em, var(--text-sm)));
     font-weight: 400;
     color: var(--color-ink-faint);
   }
@@ -353,6 +360,22 @@
     background-repeat: no-repeat;
     background-position: 0 50%;
     background-size: 100% 1px;
+  }
+
+  /* A struck baseline's unit keeps the figure's size: a smaller "h" would
+     meet the line at its shoulder and read as "ħ". */
+  .reading-struck .reading-unit {
+    font-size: 1em;
+  }
+
+  /* Forced colours drop a gradient, and print skips backgrounds: there the
+     strike falls back to a line-through, so the baseline still reads as
+     struck. */
+  @media (forced-colors: active), print {
+    .reading-struck {
+      background-image: none;
+      text-decoration-line: line-through;
+    }
   }
 }
 

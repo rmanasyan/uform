@@ -84,7 +84,7 @@ defmodule UformWeb.PlanTextTest do
   end
 
   describe "skipped_reason/2" do
-    @under Format.duration(Estimator.skip_below_minutes())
+    @under Estimator.skip_below_minutes() |> Format.duration() |> String.replace(" ", "\u00A0")
 
     defp step(discount) do
       %Step{

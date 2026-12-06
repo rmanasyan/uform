@@ -626,7 +626,7 @@ defmodule UformWeb.GapsLive do
     ~H"""
     <li
       id={"gap-#{@gap.key}"}
-      class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:gap-x-6 sm:px-5"
+      class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_var(--hours-col)_auto] sm:gap-x-6 sm:px-5"
     >
       <div class="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <h4 class="text-lg text-ink">{@name}</h4>

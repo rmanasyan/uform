@@ -27,7 +27,7 @@ defmodule UformWeb.PathLayoutTest do
     end
 
     test "the Skipped lede says why for the steps it holds", %{conn: conn, scope: scope} do
-      below = Format.duration(Estimator.skip_below_minutes())
+      below = String.replace(Format.duration(Estimator.skip_below_minutes()), " ", "\u00A0")
       steps = Paths.active_path(scope).steps
       planner_skipped = Enum.find(steps, &(&1.status == :skipped))
 

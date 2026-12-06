@@ -57,7 +57,7 @@ defmodule UformWeb.GapsLayoutTest do
   test "a row's hours are a reading beside the struck baseline", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/gaps")
 
-    assert has_element?(view, "#gap-liveview [data-reading].reading-struck")
+    assert has_element?(view, "#gap-liveview [data-struck]")
     assert has_element?(view, "#gap-liveview .text-cool", "−")
     assert has_element?(view, "#gap-liveview", "from React.js")
   end
