@@ -1287,11 +1287,15 @@ defmodule UformWeb.UformComponents do
   standard summary. `class` places it; on phones, where it wraps under its
   badge, pull it back by its padding (`max-sm:-ml-4`) and widen the row's gap
   as much (`max-sm:gap-x-7`), so its label starts on the badge's edge.
+  `label` replaces "Ask again" where the row needs to say what it refreshes
+  (Today's reference notes: "Ask for new notes"); an `aria-label` should
+  start with it.
   """
   attr :id, :string, required: true
   attr :event, :string, required: true
   attr :busy?, :boolean, default: false
   attr :tone, :atom, values: [:ai, :plain], default: :ai
+  attr :label, :string, default: nil, doc: "replaces \"Ask again\""
   attr :class, :any, default: nil
   attr :rest, :global
 
@@ -1318,7 +1322,7 @@ defmodule UformWeb.UformComponents do
         name="hero-arrow-path-mini"
         class="size-4 shrink-0 motion-safe:animate-spin"
       />
-      {gettext("Ask again")}
+      {@label || gettext("Ask again")}
     </.button>
     """
   end
@@ -1340,6 +1344,22 @@ defmodule UformWeb.UformComponents do
   only if `Uform.Coach.DocLinks.allowed?/1` says so, even when the notes were
   stored. "Ask again" sends `refresh_notes` with the step's id. `class` is the
   zone's spacing: the caller decides how it sits.
+
+  `reference` is the notes beside a session card (Today), whose task
+  replaces the micro-task. "Try this" is left out, and every carry-over,
+  what works differently, what to watch out for and the links wait behind
+  one disclosure, "Reference". The zone's head is one row: the badge, the
+  "Reference" toggle and the refresh, labelled for what it refreshes ("Ask
+  for new notes", its `aria-label` naming the step); the suggestion stays in
+  view under it. Notes with no suggestion and nothing behind "Reference"
+  render nothing at all, not a badge and a button with nothing to refresh;
+  the first answer's loading still shows. `open` draws "Reference" open.
+
+  `ai_off_shown` says another chip in the panel already says the AI is off
+  (Today's session card, from a fallback or a stored answer with a reason):
+  a badge here that says the same (a fallback, or a stored answer with a
+  reason) is left out, so the panel shows one. A badge that says the notes
+  are the coach's, or stored with nothing wrong, stays.
   """
   attr :id, :string, required: true
   attr :result, :any, required: true, doc: "a `Result`, `:loading` or `{:loading, Result}`"
@@ -1348,6 +1368,13 @@ defmodule UformWeb.UformComponents do
   attr :minutes, :integer, default: nil, doc: "the step's estimate"
   attr :skip_label, :string, default: "Skip, I know it"
   attr :names, :map, default: %{}
+  attr :reference, :boolean, default: false, doc: "the notes as reference beside a session card"
+  attr :open, :boolean, default: false, doc: "as reference, draw \"Reference\" open"
+
+  attr :ai_off_shown, :boolean,
+    default: false,
+    doc: "the panel already shows an AI-off chip: leave out a badge that repeats it"
+
   attr :class, :any, default: nil
 
   def coach_notes(assigns) do
@@ -1355,133 +1382,229 @@ defmodule UformWeb.UformComponents do
 
     ~H"""
     <section
+      :if={@shown?}
       id={@id}
       aria-label={gettext("Coach notes")}
       aria-busy={to_string(@busy?)}
       data-step-id={@step_id}
       class={["bg-ai-soft text-ai-soft-ink", @class]}
     >
-      <%!-- as tall as the row with "Ask again", so hiding it while loading
-           moves nothing. On phones "Ask again" pulls back by its padding
-           (-ml-4) and the gap grows by as much (gap-x-7), so it wraps at the
-           same width as before, and once wrapped its label starts on the
-           badge's edge. --%>
-      <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7">
-        <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} asking={@asking?} />
-        <.ask_again
-          :if={@result != :loading}
-          id={"#{@id}-refresh"}
-          event="refresh_notes"
-          phx-value-id={@step_id}
-          busy?={@busy?}
-          aria-label={@step_name && gettext("Ask again: %{name}", name: @step_name)}
-          class="max-sm:-ml-4"
-        />
-      </div>
-      <%!-- the compact answer's shape: the suggestion, then two short blocks --%>
-      <div :if={@busy? and @notes == nil} class="mt-3 max-w-[54ch] space-y-4" aria-hidden="true">
-        <div class="space-y-2">
-          <div class="skeleton skeleton-on-tint h-4 w-full" />
-          <div class="skeleton skeleton-on-tint h-4 w-4/5" />
-          <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
-        </div>
-        <div :for={_ <- 1..2} class="space-y-2">
-          <div class="skeleton skeleton-on-tint h-4 w-24" />
-          <div class="skeleton skeleton-on-tint h-4 w-full" />
-          <div class="skeleton skeleton-on-tint h-4 w-3/5" />
-          <%!-- real blocks wrap to more lines on a phone --%>
-          <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
-        </div>
-        <%!-- the "More from the coach" toggle's row --%>
-        <div class="flex min-h-8 items-center max-sm:min-h-11">
-          <div class="skeleton skeleton-on-tint h-4 w-36" />
-        </div>
-      </div>
-      <div :if={@notes} class="mt-3 max-w-[54ch] space-y-3 text-sm">
-        <p :if={@adjust} id={"#{@id}-adjust"} class="text-pretty">
-          <.coach_text text={@adjust} />
-        </p>
-        <div :if={@notes.micro_task} id={"#{@id}-task"}>
-          <h4 class="font-medium">{gettext("Try this")}</h4>
-          <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@notes.micro_task)} /></p>
-        </div>
-        <div :if={@first} id={"#{@id}-carries"}>
-          <h4 class="font-medium">{gettext("Carries over")}</h4>
-          <p class="mt-1 text-pretty">
-            {gettext("from")} {from_name(@first.from, @names)}: <.coach_text text={@first.note} />
-          </p>
-        </div>
-        <div :if={@more?}>
+      <%= if @reference do %>
+        <%!-- the zone's head, as tall as a row with a button, so loading
+             moves nothing: where the notes came from, the disclosure, and the
+             refresh at the row's end (on phones its padding pulled back, so
+             its label ends on the zone's edge) --%>
+        <div class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 max-sm:min-h-11">
+          <.ai_badge
+            :if={@badge?}
+            id={"#{@id}-badge"}
+            status={@status}
+            reason={@reason}
+            asking={@asking?}
+          />
           <.disclosure
+            :if={@more?}
             id={"#{@id}-more-toggle"}
+            expanded={@open}
             class="text-ai-soft-ink! hover:text-ai-soft-ink!"
             aria-controls={"#{@id}-more"}
             phx-click={toggle_more(@id)}
           >
-            {gettext("More from the coach")}
+            {gettext("Reference")}
           </.disclosure>
-          <div id={"#{@id}-more"} class="mt-3 hidden space-y-3">
-            <div :if={@more != []} id={"#{@id}-carries-more"}>
-              <h4 class="font-medium">{gettext("Also carries over")}</h4>
-              <ul class="mt-1 space-y-1">
-                <li :for={item <- @more}>
-                  {gettext("from")} {from_name(item.from, @names)}: <.coach_text text={item.note} />
-                </li>
-              </ul>
-            </div>
-            <.notes_list
-              :if={@notes.differs != []}
-              id={"#{@id}-differs"}
-              title={gettext("Works differently")}
-              items={@notes.differs}
-            />
-            <.notes_list
-              :if={@notes.pitfalls != []}
-              id={"#{@id}-pitfalls"}
-              title={gettext("Watch out for")}
-              items={@notes.pitfalls}
-            />
-            <ul :if={@links != []} id={"#{@id}-links"} class="flex flex-wrap gap-x-4 gap-y-1">
-              <li :for={link <- @links}>
-                <a
-                  href={String.trim(link.url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1 font-medium underline decoration-current/40 underline-offset-2 transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current max-sm:min-h-11"
-                >
-                  {link.title}
-                  <.icon name="hero-arrow-top-right-on-square-mini" class="size-4 shrink-0" />
-                  <span class="sr-only">({gettext("opens in a new tab")})</span>
-                </a>
-              </li>
-            </ul>
+          <.ask_again
+            :if={@result != :loading}
+            id={"#{@id}-refresh"}
+            event="refresh_notes"
+            phx-value-id={@step_id}
+            busy?={@busy?}
+            label={gettext("Ask for new notes")}
+            aria-label={@step_name && gettext("Ask for new notes on %{name}", name: @step_name)}
+            class="ml-auto max-sm:-mr-4"
+          />
+        </div>
+        <%!-- the suggestion's shape while the first answer is on its way --%>
+        <div :if={@busy? and @notes == nil} class="mt-2 max-w-[54ch] space-y-2" aria-hidden="true">
+          <div class="skeleton skeleton-on-tint h-4 w-full" />
+          <div class="skeleton skeleton-on-tint h-4 w-3/5" />
+        </div>
+        <p :if={@adjust} id={"#{@id}-adjust"} class="mt-2 max-w-[54ch] text-sm text-pretty">
+          <.coach_text text={@adjust} />
+        </p>
+        <.notes_more
+          :if={@more?}
+          id={@id}
+          reference
+          open={@open}
+          notes={@notes}
+          more={@more}
+          links={@links}
+          names={@names}
+          class="mt-3 max-w-[54ch] text-sm"
+        />
+      <% else %>
+        <%!-- as tall as the row with "Ask again", so hiding it while loading
+             moves nothing. On phones "Ask again" pulls back by its padding
+             (-ml-4) and the gap grows by as much (gap-x-7), so it wraps at the
+             same width as before, and once wrapped its label starts on the
+             badge's edge. --%>
+        <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7">
+          <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} asking={@asking?} />
+          <.ask_again
+            :if={@result != :loading}
+            id={"#{@id}-refresh"}
+            event="refresh_notes"
+            phx-value-id={@step_id}
+            busy?={@busy?}
+            aria-label={@step_name && gettext("Ask again: %{name}", name: @step_name)}
+            class="max-sm:-ml-4"
+          />
+        </div>
+        <%!-- the compact answer's shape: the suggestion, then two short blocks --%>
+        <div :if={@busy? and @notes == nil} class="mt-3 max-w-[54ch] space-y-4" aria-hidden="true">
+          <div class="space-y-2">
+            <div class="skeleton skeleton-on-tint h-4 w-full" />
+            <div class="skeleton skeleton-on-tint h-4 w-4/5" />
+            <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
+          </div>
+          <div :for={_ <- 1..2} class="space-y-2">
+            <div class="skeleton skeleton-on-tint h-4 w-24" />
+            <div class="skeleton skeleton-on-tint h-4 w-full" />
+            <div class="skeleton skeleton-on-tint h-4 w-3/5" />
+            <%!-- real blocks wrap to more lines on a phone --%>
+            <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
+          </div>
+          <%!-- the "More from the coach" toggle's row --%>
+          <div class="flex min-h-8 items-center max-sm:min-h-11">
+            <div class="skeleton skeleton-on-tint h-4 w-36" />
           </div>
         </div>
-      </div>
+        <div :if={@body?} class="mt-3 max-w-[54ch] space-y-3 text-sm">
+          <p :if={@adjust} id={"#{@id}-adjust"} class="text-pretty">
+            <.coach_text text={@adjust} />
+          </p>
+          <div :if={@task} id={"#{@id}-task"}>
+            <h4 class="font-medium">{gettext("Try this")}</h4>
+            <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@task)} /></p>
+          </div>
+          <div :if={@first} id={"#{@id}-carries"}>
+            <h4 class="font-medium">{gettext("Carries over")}</h4>
+            <p class="mt-1 text-pretty">
+              {gettext("from")} {from_name(@first.from, @names)}: <.coach_text text={@first.note} />
+            </p>
+          </div>
+          <div :if={@more?}>
+            <.disclosure
+              id={"#{@id}-more-toggle"}
+              class="text-ai-soft-ink! hover:text-ai-soft-ink!"
+              aria-controls={"#{@id}-more"}
+              phx-click={toggle_more(@id)}
+            >
+              {gettext("More from the coach")}
+            </.disclosure>
+            <.notes_more
+              id={@id}
+              notes={@notes}
+              more={@more}
+              links={@links}
+              names={@names}
+              class="mt-3"
+            />
+          </div>
+        </div>
+      <% end %>
     </section>
     """
   end
 
+  # What waits behind the disclosure: the carry-overs not in view (all of
+  # them as reference), what works differently, what to watch out for and
+  # the links. Hidden until the toggle shows it, unless `open`.
+  attr :id, :string, required: true, doc: "the notes' id"
+  attr :reference, :boolean, default: false
+  attr :open, :boolean, default: false
+  attr :notes, :any, required: true
+  attr :more, :list, required: true
+  attr :links, :list, required: true
+  attr :names, :map, required: true
+  attr :class, :any, default: nil
+
+  defp notes_more(assigns) do
+    ~H"""
+    <div id={"#{@id}-more"} class={["space-y-3", !@open && "hidden", @class]}>
+      <div :if={@more != []} id={if @reference, do: "#{@id}-carries", else: "#{@id}-carries-more"}>
+        <h4 class="font-medium">
+          {if @reference, do: gettext("Carries over"), else: gettext("Also carries over")}
+        </h4>
+        <ul class="mt-1 space-y-1">
+          <li :for={item <- @more}>
+            {gettext("from")} {from_name(item.from, @names)}: <.coach_text text={item.note} />
+          </li>
+        </ul>
+      </div>
+      <.notes_list
+        :if={@notes.differs != []}
+        id={"#{@id}-differs"}
+        title={gettext("Works differently")}
+        items={@notes.differs}
+      />
+      <.notes_list
+        :if={@notes.pitfalls != []}
+        id={"#{@id}-pitfalls"}
+        title={gettext("Watch out for")}
+        items={@notes.pitfalls}
+      />
+      <ul :if={@links != []} id={"#{@id}-links"} class="flex flex-wrap gap-x-4 gap-y-1">
+        <li :for={link <- @links}>
+          <.coach_link href={String.trim(link.url)}>{link.title}</.coach_link>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
   # What the notes show for a result: its badge, the notes (kept while asking
-  # again), the suggestion, the first carry-over, the rest and the links.
+  # again), the suggestion, the micro-task (none as reference), the first
+  # carry-over, the rest and the links. `body?` is whether any of them shows
+  # under the badge row. `shown?` is false for reference notes with nothing
+  # to show beside the card (no suggestion, nothing behind "Reference"), and
+  # `badge?` false for a badge that repeats the panel's AI-off chip.
   defp notes_view(result, assigns) do
     {status, reason, notes, busy?} = notes_state(result)
+    adjust = notes && CoachText.adjust(notes.adjust, assigns.minutes, assigns.skip_label)
+    task = notes && !assigns.reference && notes.micro_task
 
-    base = [
+    parts =
+      if notes,
+        do: notes_parts(notes, assigns.reference),
+        else: [first: nil, more: [], links: [], more?: false]
+
+    [
       status: status,
       reason: reason && CoachText.reason(reason),
       notes: notes,
       busy?: busy?,
       asking?: busy? and notes != nil,
-      adjust: notes && CoachText.adjust(notes.adjust, assigns.minutes, assigns.skip_label),
-      first: nil,
-      more: [],
-      links: [],
-      more?: false
-    ]
-
-    if notes, do: Keyword.merge(base, notes_parts(notes)), else: base
+      adjust: adjust,
+      task: task,
+      body?: notes != nil and Enum.any?([adjust, task, parts[:first], parts[:more?]]),
+      shown?: shown?(assigns.reference, notes, adjust, parts[:more?]),
+      badge?: badge?(assigns.ai_off_shown, status, reason)
+    ] ++ parts
   end
+
+  # Reference notes with no suggestion and nothing behind "Reference" add
+  # nothing beside the card; while the first answer loads the zone shows.
+  defp shown?(true = _reference, notes, nil = _adjust, false = _more?) when notes != nil,
+    do: false
+
+  defp shown?(_reference, _notes, _adjust, _more?), do: true
+
+  # Left out when the panel already says the AI is off and this badge would
+  # say it again: a fallback, or a stored answer shown because a call failed.
+  defp badge?(true = _ai_off_shown, :fallback, _reason), do: false
+  defp badge?(true = _ai_off_shown, :cached, reason) when reason != nil, do: false
+  defp badge?(_ai_off_shown, _status, _reason), do: true
 
   defp notes_state(:loading), do: {:loading, nil, nil, true}
   # asking again: the badge keeps the answer shown, so the row never moves
@@ -1491,15 +1614,22 @@ defmodule UformWeb.UformComponents do
   defp notes_state(%Result{status: status, reason: reason, value: notes}),
     do: {status, reason, notes, false}
 
-  defp notes_parts(notes) do
+  # As reference every carry-over waits behind the disclosure; otherwise the
+  # first stays in view.
+  defp notes_parts(notes, reference?) do
     links = Enum.filter(notes.doc_links, &DocLinks.allowed?(&1.url))
-    more? = notes.differs != [] or notes.pitfalls != [] or links != []
+
+    {first, more} =
+      case {reference?, notes.carries_over} do
+        {false, [first | more]} -> {first, more}
+        {_reference_or_none, carries} -> {nil, carries}
+      end
 
     [
-      first: List.first(notes.carries_over),
-      more: Enum.drop(notes.carries_over, 1),
+      first: first,
+      more: more,
       links: links,
-      more?: more? or length(notes.carries_over) > 1
+      more?: more != [] or notes.differs != [] or notes.pitfalls != [] or links != []
     ]
   end
 
@@ -1559,6 +1689,473 @@ defmodule UformWeb.UformComponents do
 
   defp from_name("experience", _names), do: gettext("your experience")
   defp from_name(key, names), do: Map.get(names, key, key)
+
+  ## Session cards
+
+  @doc """
+  One session's card, a compact block on the coach's tint like the coach
+  notes under it. The topic's title leads, its badge at the row's end; under
+  it one quieter sentence says where the session sits, its figures readings
+  ("Session 2 of 7 on topic 3 of 12, for practice."). Then the idea, the
+  card's lede, and the only two labelled blocks: "Your task", with a docs
+  link (`coach_link/1`) when `Uform.Coach.DocLinks.allowed?/1` passes it, and
+  "Quick check", which answers at once, its choices in one column held to
+  the measure. `actions` (Today's Log) close the card, after the check or the
+  write-it-down line, so the notice that answers them can follow the card.
+
+  `slot` is `Uform.Planning.Syllabus.locate/2`'s slot, `topic_title` and
+  `topic_count` name the topic and count the step's topics, and `card` is a
+  `Uform.Coach.TopicCards` card. `result` is the `Uform.Coach.Result` the card
+  came from, for the badge: a fallback reads "Standard session" with its
+  reason, a stored card "Saved card" (never "answer", beside a quiz). `tally`
+  is the topic's answers so far; once a pick lands the result line ends with
+  it as its own sentence ("That's 2 of 3 right in this topic."), and before
+  that nothing sits beside "Quick check", so it never reads as this
+  question's score.
+
+  Each choice is a `<button>` (`<id>-choice-<index>`) that sends `pick_choice`
+  with the step, topic, card and index as `phx-value-*`. Once `picked` holds
+  an index the check is a record, not a control: every button is `disabled`
+  (so a second pick can't be sent), the pick is marked `data-state="right"`
+  or `"wrong"`, the right answer `"missed"` when the pick wasn't it, and each
+  says so to screen readers. The right answer is always the filled tile, with
+  its check; a wrong pick keeps the surface, with a danger edge and a cross;
+  the rest step back to plain text, so nothing still looks pressable.
+  `<id>-result` is a status region from the first render, so "Right." or
+  "Not quite." and the reason are announced when they fill it; it takes focus
+  (`tabindex="-1"`, with the global ring drawn inside its edge) for the
+  caller to move there, since the pressed button is disabled by the pick.
+  The marks and the line arrive as transitions, so they move when a pick
+  lands, never when a page opens on an answered card, and reduced motion
+  zeroes them. A card without a check (the standard session) asks the
+  learner to write one thing down instead.
+
+  `state={:loading}` (or no `card` yet) draws a skeleton in the card's shape
+  under a loading badge that names what it waits on (`loading_label`), and
+  keeps the topic's lines when `slot` is known; `actions` stay at its foot.
+  All text is the model's, so it is escaped and code spans are set by
+  `coach_text/1`. `class` is the zone's spacing.
+  """
+  attr :id, :string, required: true
+  attr :step_id, :string, required: true
+  attr :state, :atom, default: :ready, values: [:loading, :ready]
+  attr :result, :any, default: nil, doc: "the `Result` the card came from, for its badge"
+  attr :slot, :map, default: nil, doc: "`Syllabus.locate/2`'s slot"
+  attr :topic_title, :string, default: nil
+  attr :topic_count, :integer, default: nil
+  attr :card, :any, default: nil, doc: "a `TopicCards` card"
+  attr :picked, :integer, default: nil, doc: "the learner's pick: an index into the choices"
+  attr :tally, :map, default: %{right: 0, answered: 0}, doc: "the topic's answers so far"
+  attr :loading_label, :string, default: "Writing this session"
+  attr :class, :any, default: nil
+
+  slot :actions,
+    doc: "the card's own controls (Today's Log), at its foot after the check or the reflect line"
+
+  def session_card(assigns) do
+    assigns = assign(assigns, session_view(assigns))
+
+    ~H"""
+    <section
+      id={@id}
+      data-step-id={@step_id}
+      aria-labelledby={@slot && "#{@id}-topic"}
+      aria-label={!@slot && gettext("This session")}
+      aria-busy={to_string(@loading?)}
+      class={["bg-ai-soft text-ai-soft-ink", @class]}
+    >
+      <%!-- the title leads, the session's sentence under it; the badge sits at
+           the row's end from sm (wrapping under the title on its left edge
+           when a long one leaves no room) and after the sentence on phones,
+           so the heading and its sentence stay together --%>
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 :if={@slot} id={"#{@id}-topic"} class="min-w-0 text-base font-medium text-pretty">
+          {@heading}
+        </h3>
+        <div :if={!@slot} class="skeleton skeleton-on-tint h-5 w-56 max-w-full" aria-hidden="true" />
+        <.session_line :if={@slot} id={"#{@id}-session"} place={@place} />
+        <div
+          :if={!@slot}
+          class="skeleton skeleton-on-tint h-4 w-60 max-w-full basis-full sm:order-last"
+          aria-hidden="true"
+        />
+        <.session_badge id={"#{@id}-badge"} badge={@badge} />
+      </div>
+      <%= if @loading? do %>
+        <.session_card_skeleton id={"#{@id}-skeleton"} />
+      <% else %>
+        <p id={"#{@id}-idea"} class="mt-3 max-w-[60ch] text-base text-pretty">
+          <.coach_text text={CoachText.sentence(@card.idea)} />
+        </p>
+        <div id={"#{@id}-task"} class="mt-4 max-w-[60ch] text-sm">
+          <h4 class="font-medium">{gettext("Your task")}</h4>
+          <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@card.task)} /></p>
+          <.coach_link :if={@doc} id={"#{@id}-doc"} href={@doc.url} class="mt-1.5">
+            {gettext("Read on %{host}", host: @doc.host)}
+          </.coach_link>
+        </div>
+        <div :if={@check} id={"#{@id}-check"} class="mt-4 text-sm">
+          <h4 class="font-medium">{gettext("Quick check")}</h4>
+          <p id={"#{@id}-question"} class="mt-1 max-w-[60ch] text-pretty">
+            <.coach_text text={@check.question} />
+          </p>
+          <div
+            role="group"
+            aria-labelledby={"#{@id}-question"}
+            class="mt-2.5 flex max-w-[60ch] flex-col gap-2"
+          >
+            <.session_choice
+              :for={choice <- @choices}
+              id={"#{@id}-choice-#{choice.n}"}
+              choice={choice}
+              step_id={@step_id}
+              slot={@slot}
+            />
+          </div>
+          <.check_result
+            id={"#{@id}-result"}
+            tally_id={"#{@id}-tally"}
+            check={@check}
+            picked={@picked}
+            right?={@right?}
+            tally={@tally}
+          />
+        </div>
+        <.session_reflect :if={!@check} id={"#{@id}-reflect"} class="mt-4" />
+      <% end %>
+      <div :if={@actions != []} id={"#{@id}-actions"} class="mt-4 flex flex-wrap items-center gap-2">
+        {render_slot(@actions)}
+      </div>
+    </section>
+    """
+  end
+
+  # What the card shows, worked out once: the badge, the heading and the
+  # session's place, the docs link, the choices with their states and the
+  # tally.
+  defp session_view(assigns) do
+    %{card: card, slot: slot} = assigns
+    loading? = assigns.state == :loading or is_nil(card)
+    check = if loading?, do: nil, else: card.check
+    picked = valid_pick(check, assigns.picked)
+
+    [
+      loading?: loading?,
+      check: check,
+      picked: picked,
+      right?: picked != nil and picked == check.answer,
+      choices: session_choices(check, picked),
+      badge: session_badge_view(assigns.result, loading?, assigns.loading_label),
+      heading: slot && topic_heading(slot, assigns.topic_title),
+      place: slot && session_place(slot, assigns.topic_count),
+      doc: if(loading?, do: nil, else: doc_view(card.doc_url)),
+      tally: tally_reading(assigns.tally)
+    ]
+  end
+
+  # A pick that points at no choice (or a card with no check) counts as none.
+  defp valid_pick(%{choices: choices}, picked)
+       when is_integer(picked) and picked >= 0 and picked < length(choices),
+       do: picked
+
+  defp valid_pick(_check, _picked), do: nil
+
+  defp session_choices(nil, _picked), do: []
+
+  defp session_choices(check, picked) do
+    for {text, n} <- Enum.with_index(check.choices) do
+      %{n: n, text: text, state: choice_state(n, picked, check.answer)}
+    end
+  end
+
+  # nil before a pick; then :right (picked, right), :wrong (picked, not
+  # right), :missed (the right answer, not picked) or :rest.
+  defp choice_state(_n, nil, _answer), do: nil
+  defp choice_state(n, n, n), do: :right
+  defp choice_state(n, n, _answer), do: :wrong
+  defp choice_state(n, _picked, n), do: :missed
+  defp choice_state(_n, _picked, _answer), do: :rest
+
+  defp session_badge_view(_result, true, label),
+    do: %{status: :loading, label: label, reason: nil}
+
+  defp session_badge_view(%Result{status: status, reason: reason}, false, _label),
+    do: %{status: status, label: badge_label(status), reason: reason && CoachText.reason(reason)}
+
+  defp session_badge_view(_result, false, _label), do: nil
+
+  defp badge_label(:fallback), do: gettext("Standard session")
+  defp badge_label(:cached), do: gettext("Saved card")
+  defp badge_label(_ai), do: nil
+
+  # The card's head: the topic's title alone, or its number when the model
+  # gave it none.
+  defp topic_heading(%{topic: topic}, title) do
+    if title in [nil, ""], do: gettext("Topic %{n}", n: topic + 1), else: title
+  end
+
+  # Where the session sits, as the readings and words of one sentence.
+  defp session_place(%{card: card, topic_sessions: sessions, topic: topic, kind: kind}, count) do
+    %{
+      session: "#{card + 1} of #{sessions}",
+      topic: if(is_integer(count), do: "#{topic + 1} of #{count}", else: "#{topic + 1}"),
+      kind: kind_words(kind)
+    }
+  end
+
+  # The kind in words that end the sentence: "practise" is the verb, so the
+  # noun is "practice".
+  defp kind_words(:try), do: gettext("to try it out")
+  defp kind_words(:use), do: gettext("to put it to use")
+  defp kind_words(_practise), do: gettext("for practice")
+
+  defp doc_view(url) do
+    if DocLinks.allowed?(url) do
+      url = String.trim(url)
+      %{url: url, host: URI.parse(url).host}
+    end
+  end
+
+  defp tally_reading(%{right: right, answered: answered})
+       when is_integer(answered) and answered > 0,
+       do: "#{right} of #{answered}"
+
+  defp tally_reading(_tally), do: nil
+
+  attr :id, :string, required: true
+  attr :badge, :map, default: nil
+
+  defp session_badge(assigns) do
+    ~H"""
+    <.ai_badge
+      :if={@badge}
+      id={@id}
+      status={@badge.status}
+      label={@badge.label}
+      reason={@badge.reason}
+    />
+    """
+  end
+
+  # "Session 2 of 7 on topic 3 of 12, for practice." One sentence under the
+  # title, quieter by size and weight, its figures readings.
+  attr :id, :string, required: true
+  attr :place, :map, required: true
+
+  defp session_line(assigns) do
+    ~H"""
+    <p id={@id} class="basis-full text-sm text-pretty sm:order-last">
+      {gettext("Session")} <.reading text={@place.session} /> {gettext("on topic")}
+      <.reading text={@place.topic} />, {@place.kind}.
+    </p>
+    """
+  end
+
+  @doc """
+  A link out from coach text: a docs page the session card or the coach notes
+  point at. It sits on the coach's tint in that tint's own ink, underlined in
+  it at 40% (full under the pointer), with the opens-elsewhere mark and an
+  "opens in a new tab" note for screen readers; a 44 px target on phones.
+  `href` must already have passed `Uform.Coach.DocLinks.allowed?/1`. `class`
+  places it.
+  """
+  attr :id, :string, default: nil
+  attr :href, :string, required: true
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def coach_link(assigns) do
+    ~H"""
+    <a
+      id={@id}
+      href={@href}
+      target="_blank"
+      rel="noopener noreferrer"
+      class={[
+        "inline-flex items-center gap-1 font-medium underline decoration-current/40 underline-offset-2",
+        "transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current max-sm:min-h-11",
+        @class
+      ]}
+    >
+      {render_slot(@inner_block)}
+      <.icon name="hero-arrow-top-right-on-square-mini" class="size-4 shrink-0" />
+      <span class="sr-only">({gettext("opens in a new tab")})</span>
+    </a>
+    """
+  end
+
+  # One choice. Before a pick, a control on the surface whose edge darkens
+  # under the pointer; once answered, a record: the right answer filled ok
+  # with its check, a wrong pick on the surface with a danger edge and a
+  # cross, the rest plain text on the tint, all disabled so nothing is sent
+  # twice.
+  attr :id, :string, required: true
+  attr :choice, :map, required: true
+  attr :step_id, :string, required: true
+  attr :slot, :map, required: true
+
+  defp session_choice(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      phx-click="pick_choice"
+      phx-value-step={@step_id}
+      phx-value-topic={@slot.topic}
+      phx-value-card={@slot.card}
+      phx-value-index={@choice.n}
+      disabled={@choice.state != nil}
+      data-state={@choice.state in [:right, :wrong, :missed] && @choice.state}
+      class={[
+        "press flex min-h-10 w-full items-center justify-between gap-2 rounded-control border px-3 py-2 text-left text-sm max-sm:min-h-11",
+        "transition-[background-color,border-color,color,transform] duration-(--motion-fast) ease-out-soft",
+        "disabled:cursor-default phx-click-loading:cursor-progress",
+        choice_tone(@choice.state)
+      ]}
+    >
+      <span class="min-w-0 flex-1 text-pretty">
+        <.coach_text text={@choice.text} />
+        <span :if={choice_said(@choice.state)} class="sr-only">({choice_said(@choice.state)})</span>
+      </span>
+      <.spinner class="size-4 phx-click-loading:inline-block" />
+      <.choice_mark state={@choice.state} />
+    </button>
+    """
+  end
+
+  attr :state, :atom, default: nil
+
+  defp choice_mark(assigns) do
+    ~H"""
+    <%= case @state do %>
+      <% :wrong -> %>
+        <.icon name="hero-x-mark-mini" class="size-4 shrink-0 text-danger" />
+      <% state when state in [:right, :missed] -> %>
+        <.icon name="hero-check-mini" class="size-4 shrink-0" />
+      <% _ -> %>
+    <% end %>
+    """
+  end
+
+  # Hover darkens the edge, as on an input, never a warm fill in the cool card.
+  defp choice_tone(nil),
+    do: "border-line-strong bg-surface text-ink enabled:hover:border-ink-faint"
+
+  defp choice_tone(state) when state in [:right, :missed],
+    do: "border-ok bg-ok-soft text-ok-soft-ink"
+
+  defp choice_tone(:wrong), do: "border-danger bg-surface text-ink"
+  defp choice_tone(:rest), do: "border-transparent bg-transparent text-ink-muted"
+
+  defp choice_said(:right), do: gettext("your pick, right")
+  defp choice_said(:wrong), do: gettext("your pick, not right")
+  defp choice_said(:missed), do: gettext("the right answer")
+  defp choice_said(_state), do: nil
+
+  # The status region is there from the first render, empty until the pick,
+  # so what fills it is announced. Its line is there too, so the pick only
+  # changes its classes: the line fades and rises in as a transition, which
+  # runs when the pick lands and never when a page opens on an answered card
+  # (no reveal on load); reduced motion zeroes it. Its words keep the tint's
+  # ink and the mark carries the colour; the topic's tally, when there is
+  # one, ends it as its own sentence. It takes focus from the caller once the
+  # pressed button is disabled, and the global ring shows there, drawn inside
+  # its edge: the padding (taken back by margins, so nothing moves) keeps the
+  # ring off the words.
+  attr :id, :string, required: true
+  attr :tally_id, :string, required: true
+  attr :check, :any, required: true
+  attr :picked, :integer, default: nil
+  attr :right?, :boolean, default: false
+  attr :tally, :string, default: nil, doc: "the topic's answers so far, \"2 of 3\""
+
+  defp check_result(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      role="status"
+      aria-atomic="true"
+      tabindex="-1"
+      class={[
+        "-mx-2 rounded-control px-2 -outline-offset-2",
+        @picked != nil && "mt-1.5 -mb-1.5 py-1.5"
+      ]}
+    >
+      <p class={[
+        "flex max-w-[60ch] gap-2 text-pretty",
+        "transition-[opacity,translate] duration-(--motion-base) ease-out-soft",
+        if(@picked != nil, do: "translate-y-0 opacity-100", else: "translate-y-1 opacity-0")
+      ]}>
+        <%= if @picked != nil do %>
+          <.icon
+            name={if(@right?, do: "hero-check-circle-mini", else: "hero-x-circle-mini")}
+            class={["mt-0.5 size-4 shrink-0", if(@right?, do: "text-ok", else: "text-danger")]}
+          />
+          <span>
+            <span class="font-medium">
+              {if(@right?, do: gettext("Right."), else: gettext("Not quite."))}
+            </span>
+            <.coach_text text={CoachText.sentence(@check.why)} />
+            <span :if={@tally} id={@tally_id}>
+              {gettext("That's")} <.reading text={@tally} /> {gettext("right in this topic.")}
+            </span>
+          </span>
+        <% end %>
+      </p>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :class, :any, default: nil
+
+  defp session_reflect(assigns) do
+    ~H"""
+    <p id={@id} class={["flex gap-2 text-sm text-pretty", @class]}>
+      <.icon name="hero-pencil-square-mini" class="mt-0.5 size-4 shrink-0" />
+      {gettext("Before you log it, write down one thing you learned.")}
+    </p>
+    """
+  end
+
+  # The card's body while it loads, in its shape: the idea (the lede, a step
+  # larger), the task under its label, then the question and its choices in
+  # one column.
+  # Public so Today's connect skeleton draws the same body, with its Log bar.
+  attr :id, :string, required: true
+
+  attr :log, :boolean,
+    default: false,
+    doc: "draws the Log bar at the foot, as the actions slot would"
+
+  def session_card_skeleton(assigns) do
+    ~H"""
+    <div id={@id} class="mt-3 max-w-[60ch]" aria-hidden="true">
+      <div class="space-y-2">
+        <div class="skeleton skeleton-on-tint h-5 w-full" />
+        <div class="skeleton skeleton-on-tint h-5 w-3/5" />
+      </div>
+      <div class="mt-4 space-y-2">
+        <div :for={w <- ~w(w-20 w-full w-4/5)} class={["skeleton skeleton-on-tint h-4", w]} />
+      </div>
+      <div class="mt-4 space-y-2">
+        <div class="skeleton skeleton-on-tint h-4 w-24" />
+        <div class="skeleton skeleton-on-tint h-4 w-3/4" />
+        <div class="flex flex-col gap-2 pt-0.5">
+          <div :for={_ <- 1..3} class="skeleton skeleton-on-tint h-10 max-sm:h-11" />
+        </div>
+      </div>
+    </div>
+    <div
+      :if={@log}
+      id={"#{@id}-log"}
+      class="mt-4 flex flex-wrap items-center gap-2"
+      aria-hidden="true"
+    >
+      <div class="skeleton skeleton-on-tint h-10 w-28 max-sm:h-11 max-sm:w-full" />
+    </div>
+    """
+  end
 
   ## Replans
 

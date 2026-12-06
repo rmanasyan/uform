@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_step_syllabus",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"topics\": [{\"title\": \"Function components and assigns\", \"goal\": \"Render a page from assigns and update it on change.\", \"sessions\": 2, \"carry\": {\"from\": \"reactjs\", \"note\": \"Props and state map onto function components and assigns, so you can move quickly.\"}}, {\"title\": \"Events and handle_event\", \"goal\": \"Send a click to the server and update the page from it.\", \"sessions\": 2, \"carry\": {\"from\": \"none\", \"note\": \"\"}}, {\"title\": \"Forms and changesets\", \"goal\": \"Build a form that validates as you type.\", \"sessions\": 3, \"carry\": {\"from\": \"none\", \"note\": \"\"}}, {\"title\": \"Streams for long lists\", \"goal\": \"Show a growing list without keeping every item in assigns.\", \"sessions\": 2, \"carry\": {\"from\": \"none\", \"note\": \"\"}}, {\"title\": \"PubSub and live updates\", \"goal\": \"Push a change from one browser tab to another.\", \"sessions\": 2, \"carry\": {\"from\": \"none\", \"note\": \"\"}}]}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 1500,
+    "output_tokens": 600
+  }
+}

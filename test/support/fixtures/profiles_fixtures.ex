@@ -3,7 +3,9 @@ defmodule Uform.ProfilesFixtures do
   Test helpers for entities created via `Uform.Profiles` and `Uform.Paths`.
   """
 
+  alias Uform.Coach.{Fallback, StepSyllabus}
   alias Uform.Paths
+  alias Uform.Planning.Syllabus
   alias Uform.Profiles
 
   @doc "Saves a profile for `scope`; `attrs` (string keys) override the defaults."
@@ -40,9 +42,33 @@ defmodule Uform.ProfilesFixtures do
   end
 
   @doc """
+  Stores transfer notes on one step with something behind Today's
+  "Reference" disclosure (a carry-over, a difference, a pitfall), so the
+  notes zone beside its session card shows and can be asked again. The
+  minimal notes of `coach_notes_fixture/1` add nothing to the card there, so
+  that zone renders nothing.
+  """
+  def reference_notes_fixture(scope, step_id) do
+    notes = %{
+      "carries_over" => [
+        %{"from" => "reactjs", "note" => "Components map to function components."}
+      ],
+      "differs" => ["State lives on the server."],
+      "pitfalls" => ["Large lists in assigns."],
+      "adjust" => %{"action" => "keep", "pct" => 0, "reason" => "Fine as it is."},
+      "micro_task" => "Build a counter.",
+      "doc_links" => []
+    }
+
+    {:ok, _} = Paths.put_step_coach(scope, step_id, %{"notes" => notes, "model" => "fixture"})
+    :ok
+  end
+
+  @doc """
   Stores minimal valid transfer notes on every step of the active path, so a
   Today or Path view in a test that isn't about the coach finds them cached and
-  starts no model call (a call would outlive the test and its mock).
+  starts no model call (a call would outlive the test and its mock). It
+  stores the session cards too (`session_cards_fixture/1`).
   """
   def coach_notes_fixture(scope) do
     notes = %{
@@ -59,7 +85,70 @@ defmodule Uform.ProfilesFixtures do
         Paths.put_step_coach(scope, step.id, %{"notes" => notes, "model" => "fixture"})
     end
 
+    session_cards_fixture(scope)
+  end
+
+  @doc """
+  Stores a topic list and every batch of session cards on every step of the
+  active path, so Today in a test that isn't about session cards starts no
+  `step_syllabus` or `topic_cards` call (a call outlives the test).
+
+  The topics are the standard phases (`Uform.Coach.Fallback.syllabus/2`)
+  stored as the coach's (`"model" => "fixture"`), fitted to the step's
+  sessions at the profile's session length. Each batch is placed as the
+  coach places it (`"first"`, `"topic"`), and each card names its place
+  ("The idea for topic 2, session 1.") and has a quick check whose right
+  answer is choice 1.
+  """
+  def session_cards_fixture(scope) do
+    minutes = Profiles.get_profile(scope).session_minutes
+
+    for step <- Paths.active_path(scope).steps do
+      total = Syllabus.total_sessions(step.est_minutes, minutes)
+      syllabus = Fallback.syllabus(step, total)
+
+      cards =
+        for {topic, t} <- syllabus.topics |> Syllabus.normalize(total) |> Enum.with_index(),
+            b <- 0..(length(Syllabus.batches(topic.sessions)) - 1),
+            into: %{} do
+          {Syllabus.batch_key(t, b),
+           %{
+             "cards" => fixture_cards(t, topic.sessions, b),
+             "first" => Syllabus.first_card(topic.sessions, b),
+             "topic" => topic.title,
+             "model" => "fixture"
+           }}
+        end
+
+      {:ok, _} =
+        Paths.put_step_coach(scope, step.id, %{
+          "syllabus" => syllabus |> StepSyllabus.to_map() |> Map.put("model", "fixture"),
+          "cards" => cards
+        })
+    end
+
     :ok
+  end
+
+  defp fixture_cards(topic, topic_sessions, batch) do
+    first = Syllabus.first_card(topic_sessions, batch)
+
+    for {kind, n} <- topic_sessions |> Syllabus.kinds(batch) |> Enum.with_index(first) do
+      place = "topic #{topic + 1}, session #{n + 1}"
+
+      %{
+        "kind" => Atom.to_string(kind),
+        "idea" => "The idea for #{place}.",
+        "task" => "The task for #{place}.",
+        "doc_url" => "",
+        "check" => %{
+          "question" => "The question for #{place}?",
+          "choices" => ["Not this one", "The right one", "Not this either"],
+          "answer" => 1,
+          "why" => "It is the right one."
+        }
+      }
+    end
   end
 
   @doc """

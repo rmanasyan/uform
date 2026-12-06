@@ -17,6 +17,8 @@ defmodule UformWeb.TodayCoachTest do
   setup %{scope: scope} do
     today = Date.utc_today()
     path_fixture(scope, today)
+    # stored session cards: these tests are about the notes' calls alone
+    session_cards_fixture(scope)
     {:ok, %{next_step: next, path: path}} = Paths.progress(scope, today)
     other = Enum.find(path.steps, &(&1.status == :pending and &1.id != next.id))
     %{today: today, next: next, other: other}
@@ -38,7 +40,7 @@ defmodule UformWeb.TodayCoachTest do
       transfer_notes: fn _request ->
         if Agent.get_and_update(counter, &{&1, &1 + 1}) == 0 do
           receive do
-            :go -> {:ok, notes_response(%{"micro_task" => "Answer for the first step."})}
+            :go -> {:ok, notes_response(%{"differs" => ["Answer for the first step."]})}
           end
         else
           {:ok, response(:transfer_notes)}
@@ -67,19 +69,16 @@ defmodule UformWeb.TodayCoachTest do
 
     assert has_element?(view, "#session #coach-notes[data-step-id='#{next.id}']")
     assert has_element?(view, "#coach-notes-badge[data-status=ai]")
-    assert has_element?(view, "#coach-notes", "React.js")
-    assert has_element?(view, "#coach-notes", "Build a counter LiveView")
     assert has_element?(view, "#coach-notes-adjust", "This step could take about")
     assert has_element?(view, "#coach-notes-adjust", "less (20%)")
 
-    # the compact form: the rest waits behind a disclosure
-    assert has_element?(
-             view,
-             "#coach-notes-more-toggle[aria-expanded=false]",
-             "More from the coach"
-           )
-
+    # as reference beside the session card: the rest waits behind a
+    # disclosure, and the card's task stands in for the micro-task
+    assert has_element?(view, "#coach-notes-more-toggle[aria-expanded=false]", "Reference")
+    assert has_element?(view, "#coach-notes-more", "React.js")
     assert has_element?(view, "#coach-notes-more", "State lives on the server")
+    refute has_element?(view, "#coach-notes-task")
+    refute has_element?(view, "#coach-notes", "Build a counter LiveView")
     assert has_element?(view, "#coach-notes-more [href]")
 
     assert has_element?(
@@ -100,30 +99,50 @@ defmodule UformWeb.TodayCoachTest do
     refute_received {:llm_call, :transfer_notes, _}
   end
 
-  test "a failed call shows standard notes and the reason, and the step still works", %{
-    conn: conn,
-    next: next
-  } do
-    script_llm(self(), %{transfer_notes: fn _ -> error(:overloaded) end})
+  test "a failed call with nothing to add beside the card shows no notes, and the step still works",
+       %{conn: conn, next: next} do
+    script_llm(self(), %{
+      transfer_notes: fn _ ->
+        receive do
+          :go -> error(:overloaded)
+        end
+      end
+    })
+
     {:ok, view, _html} = live(conn, ~p"/today")
+    assert_receive {:llm_call, :transfer_notes, pid}
+    assert has_element?(view, "#coach-notes [data-status=loading]")
+
+    send(pid, :go)
     render_async(view)
 
-    assert has_element?(view, "#coach-notes-badge[data-status=fallback]", "Standard notes")
-    assert has_element?(view, "#coach-notes-badge", "AI is overloaded")
-    assert has_element?(view, "#coach-notes", "20\u00A0minutes")
+    # the step's standard notes keep the estimate, and their micro-task gives
+    # way to the session card's task: nothing is left to show
+    refute has_element?(view, "#coach-notes")
+    assert has_element?(view, "#session-card-task")
 
     view |> element("#mark-done") |> render_click()
     assert has_element?(view, "#notice", "Marked #{next.name} done")
     # the next step's notes are asked for; let that finish inside the test
+    assert_receive {:llm_call, :transfer_notes, pid}
+    send(pid, :go)
     render_async(view)
   end
 
-  test "a cut-off answer falls back", %{conn: conn} do
+  test "a cut-off answer over saved notes keeps them and says why", %{
+    conn: conn,
+    scope: scope,
+    next: next
+  } do
+    reference_notes_fixture(scope, next.id)
     script_llm(self(), %{transfer_notes: fn _ -> error(:max_tokens) end})
     {:ok, view, _html} = live(conn, ~p"/today")
+
+    view |> element("#coach-notes-refresh") |> render_click()
     render_async(view)
 
-    assert has_element?(view, "#coach-notes-badge[data-status=fallback]", "AI answer was cut off")
+    assert has_element?(view, "#coach-notes-badge[data-status=cached]", "AI answer was cut off")
+    assert has_element?(view, "#coach-notes-more", "State lives on the server.")
   end
 
   test "ask again keeps the saved answer when the call fails", %{conn: conn} do
@@ -142,14 +161,14 @@ defmodule UformWeb.TodayCoachTest do
     assert document |> LazyHTML.query("#coach-notes-refresh[disabled]") |> Enum.count() == 0
 
     assert document
-           |> LazyHTML.query("#coach-notes[aria-busy=true] #coach-notes-task")
+           |> LazyHTML.query("#coach-notes[aria-busy=true] #coach-notes-adjust")
            |> Enum.count() == 1
 
     render_async(view)
     assert has_element?(view, "#coach-notes-refresh[aria-busy=false]")
 
     assert has_element?(view, "#coach-notes-badge[data-status=cached]", "AI took too long")
-    assert has_element?(view, "#coach-notes", "Build a counter LiveView")
+    assert has_element?(view, "#coach-notes", "State lives on the server")
   end
 
   test "a late answer for a finished step doesn't show on the next one", %{
@@ -171,9 +190,9 @@ defmodule UformWeb.TodayCoachTest do
 
     assert has_element?(view, "#coach-notes[data-step-id='#{second.id}'] [data-status=ai]")
     refute has_element?(view, "#coach-notes", "Answer for the first step.")
-    assert has_element?(view, "#coach-notes", "Build a counter LiveView")
+    assert has_element?(view, "#coach-notes", "State lives on the server")
 
-    assert {:ok, %{coach: %{"notes" => %{"micro_task" => "Answer for the first step."}}}} =
+    assert {:ok, %{coach: %{"notes" => %{"differs" => ["Answer for the first step."]}}}} =
              Paths.get_step(scope, first.id)
   end
 
@@ -244,7 +263,7 @@ defmodule UformWeb.TodayCoachTest do
 
     coach =
       cached_coach(%{
-        "micro_task" => "<b>x</b> then run `mix new calc` and `<i>z</i>`",
+        "differs" => ["<b>x</b> then run `mix new calc` and `<i>z</i>`"],
         "doc_links" => [
           %{"title" => "Fine", "url" => "https://hexdocs.pm/ecto"},
           %{"title" => "Script", "url" => "javascript:alert(1)"},
@@ -260,23 +279,25 @@ defmodule UformWeb.TodayCoachTest do
     refute has_element?(view, "#coach-notes b")
     refute has_element?(view, "#coach-notes i")
     # backtick spans are code, their text still escaped
-    assert has_element?(view, "#coach-notes-task code", "mix new calc")
-    assert has_element?(view, "#coach-notes-task code", "<i>z</i>")
+    assert has_element?(view, "#coach-notes-differs code", "mix new calc")
+    assert has_element?(view, "#coach-notes-differs code", "<i>z</i>")
     assert has_element?(view, ~s|#coach-notes a[href="https://hexdocs.pm/ecto"]|)
     refute has_element?(view, "#coach-notes a[href^=javascript]")
     refute has_element?(view, "#coach-notes a[href^='http:']")
     refute has_element?(view, "#coach-notes a[href*=evil]")
   end
 
-  test "a crashed notes task still shows standard notes", %{conn: conn} do
+  test "a crashed notes task falls back to the standard notes", %{conn: conn} do
     script_llm(self(), %{transfer_notes: fn _ -> raise "boom" end})
 
     capture_log(fn ->
       {:ok, view, _html} = live(conn, ~p"/today")
       render_async(view)
 
-      assert has_element?(view, "#coach-notes [data-status=fallback]")
-      assert has_element?(view, "#coach-notes", "20\u00A0minutes")
+      # the standard notes add nothing beside the card, so the loading zone
+      # gives way to none, and the step still works
+      refute has_element?(view, "#coach-notes")
+      assert has_element?(view, "#mark-done")
     end)
   end
 

@@ -185,4 +185,17 @@ defmodule Uform.Coach.CoachNotesTest do
     assert {:ok, %Result{status: :cached, reason: :unavailable}} =
              Coach.transfer_notes_fallback(scope, liveview.id, :unavailable)
   end
+
+  test "the transfer_notes prompt lists already_said", %{scope: scope, path: path} do
+    liveview = step(path, "liveview")
+    assert liveview.transfer_note =~ ~r/\S/
+
+    expect(Mock, :complete, fn %Request{prompt: prompt, system: system} ->
+      assert prompt =~ "<already_said>\n#{liveview.transfer_note}"
+      assert system =~ "Don't repeat anything in <already_said>"
+      {:ok, LLMFixtures.response(:transfer_notes)}
+    end)
+
+    assert {:ok, %Result{status: :ai}} = Coach.transfer_notes(scope, liveview.id)
+  end
 end

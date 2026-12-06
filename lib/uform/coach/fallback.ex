@@ -11,8 +11,9 @@ defmodule Uform.Coach.Fallback do
   assumes neither.
   """
 
-  alias Uform.Coach.{GoalInterpretation, Text, TransferNotes}
+  alias Uform.Coach.{GoalInterpretation, StepSyllabus, Text, TopicCards, TransferNotes}
   alias Uform.Paths.PathStep
+  alias Uform.Planning.Syllabus
   alias Uform.Skills.{GoalTemplate, Graph}
   alias Uform.Skills.Pack
 
@@ -110,6 +111,196 @@ defmodule Uform.Coach.Fallback do
       "Build or change something small with #{step.name} using only the official docs.",
       "Say where #{step.name} differs from #{source}."
     ]
+  end
+
+  # The standard phases of a software skill, each a topic a docs page could
+  # be on (its title reads mid-sentence in lower case): set up, core ideas,
+  # practice, a project's shape and, as the review, errors. Each has a goal
+  # and the idea its cards state, a fact about the skill (%s).
+  @software_phases [
+    {"Getting started", "Install %s and run a first small example.",
+     "Once %s is installed and a small example runs on your machine, every later session " <>
+       "can start with code instead of setup."},
+    {"Core ideas", "Learn the main ideas of %s and how they fit together.",
+     "A few core ideas carry most of %s, and the rest of this step builds on them."},
+    {"Everyday patterns", "Practise the patterns that come up every day in %s.",
+     "Most day-to-day %s code repeats a handful of patterns, and knowing them by heart " <>
+       "leaves your attention for the problem."},
+    {"Project layout and tooling",
+     "Set up a small %s project the way its community does, with its usual tools.",
+     "A real %s project follows a layout and a set of tools other developers expect, " <>
+       "which is what makes it easy to find your way around."},
+    {"Errors and debugging", "Read the errors %s gives you and fill the gaps they show.",
+     "Error messages in %s say a lot about how it works, so reading them closely is the " <>
+       "quickest way to find what you haven't understood yet."}
+  ]
+
+  # The same five for a skill of a domain pack, which can be any field
+  # (diving, pottery), so nothing assumes a computer: a start with a guide,
+  # core ideas, practice, a project of the learner's own and a review.
+  @any_field_phases [
+    {"Getting started", "Find a good guide to %s and try the basics once.",
+     "Once you've tried the basics of %s with a good guide, every later session can start " <>
+       "with practice instead of getting set up."},
+    {"Core ideas", "Learn the main ideas of %s and how they fit together.",
+     "A few core ideas carry most of %s, and the rest of this step builds on them."},
+    {"Everyday practice", "Practise the things you'll do most often in %s.",
+     "Most of %s comes down to a handful of things done again and again, and doing them " <>
+       "without thinking leaves your attention for the hard parts."},
+    {"A small project of your own", "Use %s in a small project of your own, start to finish.",
+     "A small project of your own shows which parts of %s you can already do alone and " <>
+       "which you still look up."},
+    {"Review", "Go back over what tripped you up in %s and fill the gaps.",
+     "The mistakes you make in %s point at what you haven't understood yet, so going back " <>
+       "over them is the quickest way to close the gaps."}
+  ]
+
+  @doc """
+  The standard topic list for a step when the model gave none: the first
+  `min(5, total)` of five phases, with no carry-overs. A catalog skill's are
+  getting started, core ideas, everyday patterns, project layout and
+  tooling, and errors and debugging; a domain pack skill's (key `"u-…"`, any
+  field) are getting started, core ideas, everyday practice, a small project
+  of your own, and review. Their sessions already sum to `total`, so
+  `Uform.Planning.Syllabus.normalize/2` keeps them: one each up to five;
+  past that set-up and review take one session each (two past ten), never
+  scaled by weight, and the middle three share the rest 3:3:2, each at
+  least one.
+  """
+  @spec syllabus(PathStep.t(), pos_integer()) :: StepSyllabus.t()
+  def syllabus(%PathStep{} = step, total) when is_integer(total) and total > 0 do
+    phases = step |> phases() |> Enum.take(min(5, total))
+
+    topics =
+      Enum.zip_with(phases, phase_sessions(length(phases), total), fn {title, goal, _idea},
+                                                                      sessions ->
+        struct!(StepSyllabus.Topic,
+          title: title,
+          goal: String.replace(goal, "%s", step.name),
+          sessions: sessions,
+          carry: struct!(StepSyllabus.Topic.Carry, from: "none", note: "")
+        )
+      end)
+
+    %StepSyllabus{topics: topics}
+  end
+
+  # Fewer than five phases means fewer than five sessions: one each.
+  defp phase_sessions(count, _total) when count < 5, do: List.duplicate(1, count)
+
+  defp phase_sessions(5, total) do
+    edge = if total <= 10, do: 1, else: 2
+
+    middle =
+      [3, 3, 2]
+      |> Enum.map(&%{sessions: &1})
+      |> Syllabus.normalize(total - 2 * edge)
+      |> Enum.map(& &1.sessions)
+
+    [edge | middle] ++ [edge]
+  end
+
+  @doc """
+  The standard session for each of `kinds` when the model gave no cards, no
+  link and no check. The idea is stated as a fact: a standard phase's own
+  (`syllabus/2`), else the topic's goal as the coach wrote it. The task is a
+  routine for the kind, with the topic in it mid-sentence. For a catalog
+  skill, `:try` reads the pages on it in the official docs with a terminal
+  open, `:practise` writes last session's work again from memory, `:use`
+  puts it in something of the learner's own; the catalog has no docs URLs,
+  so the docs are named, not linked. A domain pack skill (any field) gets
+  the same three without a computer: a first exercise from a guide the
+  learner trusts, last session again from memory, and something of their
+  own. `topic` is anything with a `title` and a `goal`.
+  """
+  @spec cards(PathStep.t(), %{title: String.t(), goal: String.t()}, [:try | :practise | :use]) ::
+          TopicCards.t()
+  def cards(%PathStep{} = step, %{title: title, goal: goal}, kinds) when is_list(kinds) do
+    topic = in_sentence(title, step.name)
+    idea = phase_idea(phases(step), title, step.name) || goal
+    field = field(step)
+
+    %TopicCards{
+      cards:
+        for kind <- kinds do
+          struct!(TopicCards.Card,
+            kind: kind,
+            idea: idea,
+            task: routine(field, kind, topic, step.name),
+            doc_url: "",
+            check: nil
+          )
+        end
+    }
+  end
+
+  # A custom skill (see `custom?/1`) can be any field; the catalog's are software.
+  defp field(%PathStep{} = step), do: if(custom?(step), do: :any, else: :software)
+
+  defp phases(step) do
+    case field(step) do
+      :any -> @any_field_phases
+      :software -> @software_phases
+    end
+  end
+
+  defp routine(:any, :try, topic, _skill) do
+    "Pick a first exercise for #{topic} from a guide you trust, such as a book, a course or " <>
+      "a teacher. Work through it slowly once, then do it again and change one thing."
+  end
+
+  defp routine(:any, :practise, topic, _skill) do
+    "Without looking anything up, redo what you did last session for #{topic} from memory. " <>
+      "Where you get stuck, check your guide, put it away and carry on, then add one thing more."
+  end
+
+  defp routine(:any, :use, _topic, _skill) do
+    "Put what you can do so far to use in something of your own, however small. If you have " <>
+      "to look something up twice, that's what to practise next."
+  end
+
+  defp routine(:software, :try, topic, skill) do
+    "Find the pages on #{topic} in the official #{skill} docs and read them with a terminal " <>
+      "open. Type the first example in yourself rather than pasting it, run it, then change " <>
+      "one thing and run it again."
+  end
+
+  defp routine(:software, :practise, topic, _skill) do
+    "With the docs closed, write what you did last session on #{topic} again from memory. " <>
+      "Where you get stuck, look it up, close the docs and carry on, then make it do one " <>
+      "thing more."
+  end
+
+  defp routine(:software, :use, topic, _skill) do
+    "Use what you now know of #{topic} in something of your own: a short script, or one " <>
+      "function in a project you already have. If you have to look something up twice, " <>
+      "that's what to practise next."
+  end
+
+  defp phase_idea(phases, title, skill) do
+    Enum.find_value(phases, fn
+      {^title, _goal, idea} -> String.replace(idea, "%s", skill)
+      _other -> nil
+    end)
+  end
+
+  # The topic as it reads mid-sentence: its first letter lowered, unless its
+  # first word is a name (a capital after its first letter, a digit or a
+  # symbol, or a word of the skill's own name), as in "GenServer basics",
+  # "SQL joins" or "Ecto changesets" in an Ecto step.
+  defp in_sentence(title, skill) do
+    first = title |> String.split(" ", parts: 2) |> hd()
+
+    if name?(first, skill),
+      do: title,
+      else: String.downcase(String.first(title) || "") <> String.slice(title, 1..-1//1)
+  end
+
+  defp name?(word, skill) do
+    rest = String.slice(word, 1..-1//1)
+
+    rest != String.downcase(rest) or String.match?(word, ~r/[^\p{L}'-]/u) or
+      word in String.split(skill)
   end
 
   # A custom skill, a skill map's or one the learner added, is keyed "u-…"

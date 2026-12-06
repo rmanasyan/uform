@@ -232,6 +232,28 @@ defmodule Uform.PathsTest do
       assert Enum.count(v2.steps, & &1.coach) == 2
     end
 
+    test "session cards follow their step into new versions" do
+      {scope, v1} = planned_scope()
+      [step | _] = pending(v1)
+
+      cards = %{
+        "syllabus" => %{"topics" => [%{"title" => "Joins", "sessions" => 2}], "model" => "m"},
+        "cards" => %{"0.0" => %{"cards" => [%{"idea" => "i"}], "first" => 0, "topic" => "Joins"}},
+        "answers" => %{"0.0" => 1}
+      }
+
+      for {top, value} <- cards,
+          do: {:ok, _} = Paths.put_step_coach_in(scope, step.id, [top], value)
+
+      {:ok, _} = Profiles.add_goal_skill(scope, "docker", 3)
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert v2.version == 2
+      carried = step_like(v2, step)
+      refute carried.id == step.id
+      assert carried.coach == cards
+    end
+
     test "raising a goal level keeps the done step and adds the higher-level step" do
       scope = goal_scope()
       {:ok, v1} = Paths.generate(scope, @today)

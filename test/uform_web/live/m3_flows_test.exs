@@ -4,6 +4,8 @@ defmodule UformWeb.M3FlowsTest do
   import Phoenix.LiveViewTest
   import Uform.ProfilesFixtures
 
+  alias Uform.Accounts
+  alias Uform.Accounts.Scope
   alias Uform.Paths
 
   describe "fresh user" do
@@ -69,6 +71,10 @@ defmodule UformWeb.M3FlowsTest do
   test "demo guest lands on a living path", %{conn: conn} do
     conn = post(conn, ~p"/demo")
     assert redirected_to(conn) == ~p"/today"
+
+    # stored session cards: the topic lists and cards would chain past the test
+    {guest, _at} = conn |> get_session(:user_token) |> Accounts.get_user_by_session_token()
+    session_cards_fixture(Scope.for_user(guest))
 
     {:ok, today, _html} = conn |> recycle() |> live(~p"/today")
     # the lead step's transfer notes are asked for on mount; let them finish

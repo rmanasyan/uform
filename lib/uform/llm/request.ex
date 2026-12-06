@@ -10,6 +10,8 @@ defmodule Uform.LLM.Request do
   @kinds [
     :interpret_goal,
     :transfer_notes,
+    :step_syllabus,
+    :topic_cards,
     :explain_replan,
     :readiness_questions,
     :readiness_grade,
@@ -32,6 +34,8 @@ defmodule Uform.LLM.Request do
   @type kind ::
           :interpret_goal
           | :transfer_notes
+          | :step_syllabus
+          | :topic_cards
           | :explain_replan
           | :readiness_questions
           | :readiness_grade

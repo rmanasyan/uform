@@ -12,6 +12,7 @@ defmodule Uform.Coach do
   alias Uform.Accounts.Scope
 
   alias Uform.Coach.{
+    AlreadySaid,
     Fallback,
     GoalInterpretation,
     Readiness,
@@ -19,6 +20,8 @@ defmodule Uform.Coach do
     ReplanExplanation,
     Requests,
     Result,
+    StepSyllabus,
+    TopicCards,
     TransferNotes
   }
 
@@ -27,6 +30,7 @@ defmodule Uform.Coach do
   alias Uform.Paths
   alias Uform.Paths.LearningPath
   alias Uform.Paths.PathStep
+  alias Uform.Planning.Syllabus
   alias Uform.Profiles
   alias Uform.Profiles.Goal
   alias Uform.Skills.Catalog
@@ -36,6 +40,7 @@ defmodule Uform.Coach do
   @max_goal_chars 500
   @max_answer_chars 1000
   @max_topic_chars 120
+  @single_topic_sessions 3
 
   @doc """
   Trims the goal text and checks its length: under 3 characters is `:blank`,
@@ -126,7 +131,12 @@ defmodule Uform.Coach do
       graph = Profiles.graph(scope)
       levels = Paths.known_levels(scope)
       profile = Profiles.get_profile(scope)
-      context = %{goal_title: goal_title(profile), session_minutes: profile.session_minutes}
+
+      context = %{
+        goal_title: goal_title(profile),
+        session_minutes: profile.session_minutes,
+        already_said: AlreadySaid.lines(active_steps(scope), step)
+      }
 
       names = Map.new(graph.skills, fn {key, skill} -> {key, skill.name} end)
 
@@ -169,6 +179,336 @@ defmodule Uform.Coach do
   def transfer_notes_fallback(%Scope{} = scope, step_id, reason) do
     with {:ok, step} <- Paths.get_step(scope, step_id) do
       {:ok, notes_without_answer(step, Profiles.graph(scope), Paths.known_levels(scope), reason)}
+    end
+  end
+
+  @doc """
+  Writes the ordered topic list for one step of the active path. A step of 3
+  sessions or fewer makes no call: its one-topic list is stored (model `nil`)
+  and returned as `:cached`. Otherwise it asks; an answer is stored at
+  `coach["syllabus"]` and returned as `:ai`. A failure returns the stored list
+  as `:cached` with the reason, else the standard phases as `:fallback`, which
+  are never stored. Another user's step is `:not_found`.
+  """
+  @spec step_syllabus(Scope.t(), Ecto.UUID.t()) :: {:ok, Result.t()} | {:error, :not_found}
+  def step_syllabus(%Scope{} = scope, step_id) do
+    with {:ok, step} <- Paths.get_step(scope, step_id) do
+      profile = Profiles.get_profile(scope)
+      total = Syllabus.total_sessions(step.est_minutes, profile.session_minutes)
+
+      if total <= @single_topic_sessions do
+        {:ok, single_topic(scope, step)}
+      else
+        ask_syllabus(scope, step, profile, total)
+      end
+    end
+  end
+
+  defp ask_syllabus(scope, step, profile, total) do
+    graph = Profiles.graph(scope)
+    levels = Paths.known_levels(scope)
+
+    context = %{
+      goal_title: goal_title(profile),
+      total_sessions: total,
+      session_minutes: profile.session_minutes,
+      already_said: AlreadySaid.lines(active_steps(scope), step)
+    }
+
+    case ask(scope, Requests.step_syllabus(step, skill_names(graph.skills), levels, context)) do
+      {:ok, %Response{value: %StepSyllabus{} = syllabus, model: model}} ->
+        store_syllabus(scope, step.id, StepSyllabus.to_map(syllabus), model)
+        {:ok, %Result{status: :ai, value: syllabus, model: model}}
+
+      {:error, %Error{} = error} ->
+        {:ok, syllabus_without_answer(step, total, Error.shown_reason(error))}
+    end
+  end
+
+  defp single_topic(scope, step) do
+    syllabus = %StepSyllabus{
+      topics: [
+        struct!(StepSyllabus.Topic,
+          title: step.name,
+          goal: "Get hands-on with #{step.name}.",
+          sessions: 1,
+          carry: struct!(StepSyllabus.Topic.Carry, from: "none", note: "")
+        )
+      ]
+    }
+
+    store_syllabus(scope, step.id, StepSyllabus.to_map(syllabus), nil)
+    %Result{status: :cached, value: syllabus, model: nil}
+  end
+
+  @doc """
+  The stored topic list of a step as a `:cached` result (no reason), or `nil`
+  when it has none. Pure.
+  """
+  @spec cached_syllabus(PathStep.t()) :: Result.t() | nil
+  def cached_syllabus(%PathStep{coach: %{"syllabus" => %{"topics" => [_ | _]} = stored}}) do
+    %Result{status: :cached, value: StepSyllabus.load(stored), model: stored["model"]}
+  end
+
+  def cached_syllabus(%PathStep{}), do: nil
+
+  @doc """
+  What to show when the model gave no topic list for a step (also when its
+  task crashed): the stored list as `:cached`, else the standard phases as
+  `:fallback`, both with `reason`. Makes no call.
+  """
+  @spec step_syllabus_fallback(Scope.t(), Ecto.UUID.t(), Error.reason()) ::
+          {:ok, Result.t()} | {:error, :not_found}
+  def step_syllabus_fallback(%Scope{} = scope, step_id, reason) do
+    with {:ok, step} <- Paths.get_step(scope, step_id) do
+      profile = Profiles.get_profile(scope)
+      total = Syllabus.total_sessions(step.est_minutes, profile.session_minutes)
+      {:ok, syllabus_without_answer(step, total, reason)}
+    end
+  end
+
+  defp syllabus_without_answer(step, total, reason) do
+    case cached_syllabus(step) do
+      %Result{} = cached ->
+        %Result{cached | reason: reason}
+
+      nil ->
+        %Result{status: :fallback, value: Fallback.syllabus(step, total), reason: reason}
+    end
+  end
+
+  # A step replanned away mid-call can't hold the list; the answer still shows.
+  defp store_syllabus(scope, step_id, topics_map, model) do
+    value =
+      Map.merge(topics_map, %{"model" => model, "at" => DateTime.to_iso8601(DateTime.utc_now())})
+
+    case Paths.put_step_coach_in(scope, step_id, ["syllabus"], value) do
+      {:ok, _step} -> :stored
+      {:error, :not_found} -> :step_gone
+    end
+  end
+
+  @doc """
+  Writes one batch of session cards for a topic of a step. The topics are the
+  stored syllabus fitted to the step's session count; a `topic` or `batch` past
+  the end is clamped to the last one. With no stored syllabus nothing is asked:
+  the standard session is returned as `:fallback` (reason `:unavailable`).
+  An answer is shuffled, placed (`first` and `topic`, see
+  `Uform.Coach.TopicCards`), stored at `coach["cards"][key]` and returned as
+  `:ai`. A failure returns the stored batch as `:cached` with the reason, when
+  it was dealt for this topic, else the standard session as `:fallback`, which
+  is never stored. Every batch returned is placed as dealt now, or as it was
+  stored. Another user's step is `:not_found`.
+  """
+  @spec topic_cards(Scope.t(), Ecto.UUID.t(), non_neg_integer(), non_neg_integer()) ::
+          {:ok, Result.t()} | {:error, :not_found}
+  def topic_cards(%Scope{} = scope, step_id, topic, batch) do
+    with {:ok, step} <- Paths.get_step(scope, step_id) do
+      profile = Profiles.get_profile(scope)
+      plan = cards_plan(step, profile, topic, batch)
+
+      if plan.stored? do
+        ask_cards(scope, step, profile, plan)
+      else
+        {:ok, cards_without_answer(step, plan, :unavailable)}
+      end
+    end
+  end
+
+  defp ask_cards(scope, step, profile, plan) do
+    context = %{
+      titles: Enum.map(plan.topics, & &1.title),
+      topic: plan.topic,
+      goal: plan.current.goal,
+      carry: carry_note(plan.current.carry),
+      kinds: plan.kinds,
+      first_card: plan.first_card,
+      topic_sessions: plan.current.sessions,
+      session_minutes: profile.session_minutes,
+      earlier_tasks: earlier_tasks(step, plan)
+    }
+
+    case ask(scope, Requests.topic_cards(step, context)) do
+      {:ok, %Response{value: %TopicCards{} = cards, model: model}} ->
+        key = Syllabus.batch_key(plan.topic, plan.batch)
+
+        dealt =
+          cards
+          |> TopicCards.shuffle_choices(:erlang.phash2({step.id, key}))
+          |> placed(plan)
+
+        store_cards(scope, step.id, key, TopicCards.to_map(dealt), model)
+        {:ok, %Result{status: :ai, value: dealt, model: model}}
+
+      {:error, %Error{} = error} ->
+        {:ok, cards_without_answer(step, plan, Error.shown_reason(error))}
+    end
+  end
+
+  @doc """
+  The stored batch of cards for `topic` and `batch` as a `:cached` result (no
+  reason), or `nil` when it has none. Pure.
+  """
+  @spec cached_cards(PathStep.t(), non_neg_integer(), non_neg_integer()) :: Result.t() | nil
+  def cached_cards(%PathStep{coach: %{"cards" => %{} = cards}}, topic, batch) do
+    case cards[Syllabus.batch_key(topic, batch)] do
+      %{"cards" => [_ | _]} = stored ->
+        %Result{status: :cached, value: TopicCards.load(stored), model: stored["model"]}
+
+      _ ->
+        nil
+    end
+  end
+
+  def cached_cards(%PathStep{}, _topic, _batch), do: nil
+
+  @doc """
+  What to show when the model gave no cards for a batch (also when its task
+  crashed): the stored batch as `:cached`, else the standard session as
+  `:fallback`, both with `reason`. Makes no call.
+  """
+  @spec topic_cards_fallback(
+          Scope.t(),
+          Ecto.UUID.t(),
+          non_neg_integer(),
+          non_neg_integer(),
+          Error.reason()
+        ) :: {:ok, Result.t()} | {:error, :not_found}
+  def topic_cards_fallback(%Scope{} = scope, step_id, topic, batch, reason) do
+    with {:ok, step} <- Paths.get_step(scope, step_id) do
+      profile = Profiles.get_profile(scope)
+      {:ok, cards_without_answer(step, cards_plan(step, profile, topic, batch), reason)}
+    end
+  end
+
+  defp cards_without_answer(step, plan, reason) do
+    with true <- plan.stored?,
+         %Result{value: stored} = cached <- cached_cards(step, plan.topic, plan.batch),
+         true <- TopicCards.for_topic?(stored, plan.current.title) do
+      %Result{cached | reason: reason}
+    else
+      _none_or_another_topics ->
+        %Result{
+          status: :fallback,
+          value: step |> Fallback.cards(plan.current, plan.kinds) |> placed(plan),
+          reason: reason
+        }
+    end
+  end
+
+  # Where a batch dealt now for `plan` sits in its topic.
+  defp placed(%TopicCards{} = cards, plan),
+    do: %TopicCards{cards | first: plan.first_card, topic: plan.current.title}
+
+  @doc """
+  Records the learner's pick for card `card` of topic `topic` (`index` into the
+  stored choices). The first pick stands: a card already answered is
+  `:answered`, also when another tab's pick lands first (the write is
+  conditional, `Uform.Paths.put_new_step_coach_in/4`). A pick outside the
+  choices, or a card with nothing stored or no check, is `:bad_choice`.
+  """
+  @spec record_answer(Scope.t(), Ecto.UUID.t(), non_neg_integer(), non_neg_integer(), integer()) ::
+          {:ok, PathStep.t()} | {:error, :not_found | :answered | :bad_choice}
+  def record_answer(%Scope{} = scope, step_id, topic, card, index) do
+    key = "#{topic}.#{card}"
+
+    with {:ok, step} <- Paths.get_step(scope, step_id),
+         :ok <- unanswered(step, key),
+         :ok <- check_choice(stored_card(step, Profiles.get_profile(scope), topic, card), index) do
+      case Paths.put_new_step_coach_in(scope, step_id, ["answers", key], index) do
+        {:error, :exists} -> {:error, :answered}
+        written_or_gone -> written_or_gone
+      end
+    end
+  end
+
+  defp unanswered(step, key) do
+    if get_in(step.coach || %{}, ["answers", key]) == nil, do: :ok, else: {:error, :answered}
+  end
+
+  defp check_choice(%{check: %{choices: choices}}, index)
+       when is_integer(index) and is_list(choices) and index >= 0 and index < length(choices),
+       do: :ok
+
+  defp check_choice(_card, _index), do: {:error, :bad_choice}
+
+  # The stored card `card` of `topic`, as Today shows it: from the batch that
+  # holds it as the topic is cut now, when that batch was dealt for it.
+  defp stored_card(step, profile, topic, card) do
+    with %{topics: topics, stored?: true} <- step_topics(step, profile),
+         %{sessions: sessions, title: title} when card < sessions <- Enum.at(topics, topic),
+         %{batch: batch, in_batch: in_batch} = Syllabus.locate([sessions], card),
+         %Result{value: cards} <- cached_cards(step, topic, batch),
+         {:ok, found} <- TopicCards.card_at(cards, title, card, in_batch) do
+      found
+    else
+      _ -> nil
+    end
+  end
+
+  # The step's topics fitted to its session count: the stored syllabus, else
+  # the standard phases (`stored?: false`).
+  defp step_topics(step, profile) do
+    total = Syllabus.total_sessions(step.est_minutes, profile.session_minutes)
+
+    {syllabus, stored?} =
+      case cached_syllabus(step) do
+        %Result{value: syllabus} -> {syllabus, true}
+        nil -> {Fallback.syllabus(step, total), false}
+      end
+
+    %{topics: Syllabus.normalize(syllabus.topics, total), stored?: stored?}
+  end
+
+  # Where batch `batch` of topic `topic` sits, with both clamped to what exists.
+  defp cards_plan(step, profile, topic, batch) do
+    %{topics: topics, stored?: stored?} = step_topics(step, profile)
+    topic = min(topic, length(topics) - 1)
+    current = Enum.at(topics, topic)
+    sizes = Syllabus.batches(current.sessions)
+    batch = min(batch, length(sizes) - 1)
+
+    %{
+      topics: topics,
+      stored?: stored?,
+      topic: topic,
+      batch: batch,
+      current: current,
+      kinds: Syllabus.kinds(current.sessions, batch),
+      first_card: Syllabus.first_card(current.sessions, batch)
+    }
+  end
+
+  defp carry_note(%{from: "none"}), do: nil
+  defp carry_note(%{note: note}), do: note
+
+  # The tasks of this topic's stored batches before `plan`'s, the latest 8.
+  defp earlier_tasks(step, plan) do
+    tasks =
+      for b <- 0..(plan.batch - 1)//1,
+          %Result{value: %TopicCards{} = cards} <- [cached_cards(step, plan.topic, b)],
+          TopicCards.for_topic?(cards, plan.current.title),
+          card <- cards.cards,
+          do: card.task
+
+    Enum.take(tasks, -8)
+  end
+
+  # A step replanned away mid-call can't hold the cards; the answer still shows.
+  defp store_cards(scope, step_id, key, cards_map, model) do
+    value =
+      Map.merge(cards_map, %{"model" => model, "at" => DateTime.to_iso8601(DateTime.utc_now())})
+
+    case Paths.put_step_coach_in(scope, step_id, ["cards", key], value) do
+      {:ok, _step} -> :stored
+      {:error, :not_found} -> :step_gone
+    end
+  end
+
+  defp active_steps(scope) do
+    case Paths.active_path(scope) do
+      %LearningPath{steps: steps} -> steps
+      nil -> []
     end
   end
 

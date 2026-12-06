@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_topic_cards",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"cards\": [{\"idea\": \"A function component is a function from assigns to HEEx. When an assign changes, LiveView re-renders only the parts of the page that use it.\", \"task\": \"Write a function component that takes a name and a count and renders them. Mount it in a LiveView and change the count from a second assign.\", \"doc_url\": \"https://hexdocs.pm/phoenix_live_view/assigns-eex.html\", \"check\": {\"question\": \"What makes LiveView re-render part of a page?\", \"choices\": [\"The browser reloads the page\", \"A change to an assign the template uses\", \"A new route is added\", \"The component's module is recompiled\"], \"answer\": 1, \"why\": \"Templates track which assigns they read, so only a change to one of those assigns sends a diff.\"}}, {\"idea\": \"Assigns are the only state a render sees. You set them on the socket in mount and update them in callbacks, and the template reads them with @name.\", \"task\": \"Add a second assign to your LiveView, set it in mount and show it in the template. Then read an assign you never set and look at the error.\", \"doc_url\": \"\", \"check\": {\"question\": \"Where does a LiveView template read its data from?\", \"choices\": [\"Global variables\", \"The process dictionary\", \"Assigns on the socket\"], \"answer\": 2, \"why\": \"Everything a template shows has to be an assign, which is how LiveView knows what changed.\"}}, {\"idea\": \"Components can take slots and attributes, so one component serves many pages. Declared attributes with defaults and types catch mistakes at compile time.\", \"task\": \"Give your component a declared attribute with a default and an inner slot. Render it twice with different content.\", \"doc_url\": \"\", \"check\": {\"question\": \"What does declaring an attribute on a function component give you?\", \"choices\": [\"A database column\", \"Compile-time warnings for wrong or missing values\", \"A faster websocket\", \"A new process per call\"], \"answer\": 1, \"why\": \"Declared attributes are checked when the template is compiled, so mistakes show up before the page runs.\"}}, {\"idea\": \"Put it together: a small page built from components, each with its own assigns, is easier to change than one big template.\", \"task\": \"Build a small page from two components, one for a header and one for a list of three items. Change an assign and watch the update.\", \"doc_url\": \"\", \"check\": {\"question\": \"Why split a page into function components?\", \"choices\": [\"Each piece can be reused and changed on its own\", \"It is required for LiveView to start\", \"It stops the page from updating\"], \"answer\": 0, \"why\": \"Small components with clear inputs are reused and changed without touching the rest of the page.\"}}]}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 700
+  }
+}

@@ -41,6 +41,23 @@ defmodule UformWeb.TodayLive do
   the id it was asked for, so one that arrives after Mark done never shows on
   the next step; it is cached on its own step for later.
 
+  Each session of the current step has its own card in `#session-card`,
+  between the step's actions and the coach's notes: a topic, an idea, a
+  task and a quick check, with Log at its foot, since logging completes the
+  session the card describes. `UformWeb.SessionCards` decides what it shows
+  and what to fetch. `@syllabi` holds the topic lists asked for here by
+  step id and `@cards` the batches of cards by `{step_id, "topic.batch"}`,
+  each a `Uform.Coach.Result` or `:loading`; `@answers` holds the picks made
+  here by `{step_id, topic, card}`. What's stored on a step is read from the
+  step. Each load, and each call that lands, starts what is still missing
+  for the current session, the one after it and the next step's, each at
+  most once while a call runs, so Log and Mark done move straight to a
+  ready card. A pick counts for the current card of the current step only
+  (`Uform.Coach.record_answer/5`), and focus moves to what it revealed. The
+  coach's notes sit under the card as reference, only when they hold
+  something the card doesn't; when the card's badge already says the AI is
+  off, theirs doesn't say it again.
+
   "Check me" opens the readiness check in `#readiness-sheet`. `@readiness` is
   `nil` or a `UformWeb.ReadinessCheck`, which holds the check's phase and
   every transition; this module only runs its calls and moves focus. It holds
@@ -58,9 +75,9 @@ defmodule UformWeb.TodayLive do
   alias Uform.Coach.{Readiness, ReadinessGrade, Result}
   alias Uform.Paths
   alias Uform.Paths.{PathStep, Progress}
-  alias Uform.Planning.Schedule
+  alias Uform.Planning.{Schedule, Syllabus}
   alias Uform.Profiles
-  alias UformWeb.{CoachCalls, CoachText, PlanText, PlanUpdates, ReadinessCheck}
+  alias UformWeb.{CoachCalls, CoachText, PlanText, PlanUpdates, ReadinessCheck, SessionCards}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -72,6 +89,9 @@ defmodule UformWeb.TodayLive do
         notice: nil,
         missed_yesterday?: false,
         notes: %{},
+        syllabi: %{},
+        cards: %{},
+        answers: %{},
         readiness: nil
       )
 
@@ -149,6 +169,22 @@ defmodule UformWeb.TodayLive do
   end
 
   def handle_event("refresh_notes", _params, socket), do: {:noreply, socket}
+
+  # A pick on the session card counts only for the card on screen now: one
+  # for another step, or for a card the page has moved past, changes nothing.
+  def handle_event("pick_choice", params, %{assigns: %{status: :ready}} = socket) do
+    %{progress: progress, session_minutes: minutes} = socket.assigns
+    %{syllabi: syllabi, cards: cards, answers: answers} = socket.assigns
+    view = session_card(progress, minutes, syllabi, cards, answers)
+    step_id = progress.next_step.id
+
+    case SessionCards.pick(view, step_id, params) do
+      {:ok, topic, card, index} -> {:noreply, record_pick(socket, step_id, topic, card, index)}
+      :ignore -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("pick_choice", _params, socket), do: {:noreply, socket}
 
   # Opens the readiness check for the current step. A check kept for that
   # step (closed with its sheet) reopens as it was, so pressing again makes
@@ -261,6 +297,30 @@ defmodule UformWeb.TodayLive do
     scope = socket.assigns.current_scope
     on_exit = fn -> Coach.transfer_notes_fallback(scope, id, :unavailable) end
     {:noreply, CoachCalls.settle(socket, :notes, id, async_result, on_exit)}
+  end
+
+  # A topic list or a batch of cards; a crashed task (a coach bug) shows the
+  # standard session. What lands can lead to more (a topic list to its
+  # cards); a step gone (replanned away) asks for nothing until the reload.
+  def handle_async({:syllabi, id}, async_result, socket) do
+    scope = socket.assigns.current_scope
+    on_exit = fn -> Coach.step_syllabus_fallback(scope, id, :unavailable) end
+
+    {:noreply,
+     socket
+     |> CoachCalls.settle(:syllabi, id, async_result, on_exit)
+     |> ensure_session_cards_after(:syllabi, id)}
+  end
+
+  def handle_async({:cards, {id, key} = call}, async_result, socket) do
+    scope = socket.assigns.current_scope
+    {topic, batch} = SessionCards.batch_of(key)
+    on_exit = fn -> Coach.topic_cards_fallback(scope, id, topic, batch, :unavailable) end
+
+    {:noreply,
+     socket
+     |> CoachCalls.settle(:cards, call, async_result, on_exit)
+     |> ensure_session_cards_after(:cards, call)}
   end
 
   def handle_async({:readiness, :questions}, {:ok, {id, {:ok, %Result{} = result}}}, socket),
@@ -398,6 +458,7 @@ defmodule UformWeb.TodayLive do
         |> drop_stale_readiness()
         |> drop_stale_notice()
         |> ensure_notes()
+        |> ensure_session_cards()
 
       {:error, missing} ->
         socket |> assign(status: missing, progress: nil, readiness: nil) |> drop_stale_notice()
@@ -443,6 +504,73 @@ defmodule UformWeb.TodayLive do
   defp start_notes(socket, id) do
     scope = socket.assigns.current_scope
     CoachCalls.ask(socket, :notes, id, fn -> Coach.transfer_notes(scope, id) end)
+  end
+
+  ## Session cards
+
+  # Starts each call the current session, the one after it and the next
+  # step's still need (`SessionCards.wanted/7`), none already running.
+  defp ensure_session_cards(
+         %{assigns: %{status: :ready, progress: %Progress{next_step: %PathStep{} = step}}} =
+           socket
+       ) do
+    %{progress: progress, next_up: next, session_minutes: minutes} = socket.assigns
+    %{syllabi: syllabi, cards: cards} = socket.assigns
+    remaining = progress.step_remaining
+    next_remaining = next && remaining[next.id]
+
+    step
+    |> SessionCards.wanted(remaining[step.id], next, next_remaining, minutes, syllabi, cards)
+    |> Enum.reduce(socket, &start_session_call(&2, &1))
+  end
+
+  defp ensure_session_cards(socket), do: socket
+
+  defp ensure_session_cards_after(socket, field, id) do
+    if is_map_key(Map.fetch!(socket.assigns, field), id),
+      do: ensure_session_cards(socket),
+      else: socket
+  end
+
+  defp start_session_call(socket, {:syllabus, id}) do
+    scope = socket.assigns.current_scope
+
+    if CoachCalls.asking?(socket, :syllabi, id),
+      do: socket,
+      else: CoachCalls.ask(socket, :syllabi, id, fn -> Coach.step_syllabus(scope, id) end)
+  end
+
+  defp start_session_call(socket, {:cards, id, topic, batch}) do
+    scope = socket.assigns.current_scope
+    call = {id, Syllabus.batch_key(topic, batch)}
+
+    if CoachCalls.asking?(socket, :cards, call),
+      do: socket,
+      else:
+        CoachCalls.ask(socket, :cards, call, fn -> Coach.topic_cards(scope, id, topic, batch) end)
+  end
+
+  # The first pick stands: when another tab's is stored already, this one
+  # shows until the next load reads that. The pick disables the button
+  # pressed, so focus moves to what it revealed.
+  defp record_pick(socket, step_id, topic, card, index) do
+    case Coach.record_answer(socket.assigns.current_scope, step_id, topic, card, index) do
+      {:ok, _step} -> picked(socket, step_id, topic, card, index)
+      {:error, :answered} -> picked(socket, step_id, topic, card, index)
+      {:error, _not_found_or_bad_choice} -> socket
+    end
+  end
+
+  defp picked(socket, step_id, topic, card, index) do
+    socket
+    |> update(:answers, &Map.put(&1, {step_id, topic, card}, index))
+    |> push_event("focus", %{to: "#session-card-result"})
+  end
+
+  # What the session card shows for the current step.
+  defp session_card(%Progress{next_step: step} = progress, minutes, syllabi, cards, answers) do
+    remaining = progress.step_remaining[step.id]
+    SessionCards.view(step, remaining, minutes, syllabi, cards, answers)
   end
 
   defp assign_progress(socket, progress) do
@@ -658,6 +786,20 @@ defmodule UformWeb.TodayLive do
   defp missed_line(n, false),
     do: "#{Format.count(n, "missed day")} this week; the plan moved to fit it."
 
+  # The session card's assigns; until the step has a topic list the card
+  # says it is planning them.
+  defp card_attrs(:loading, step),
+    do: %{state: :loading, loading_label: "Planning #{step.name}'s topics"}
+
+  defp card_attrs(%{} = view, _step), do: view
+
+  # Whether the session card's badge says the AI is off (a fallback, or a
+  # stored card shown because a call failed), so the notes under it leave
+  # out a badge that would say it again.
+  defp card_ai_off?(%{result: %Result{status: :fallback}}), do: true
+  defp card_ai_off?(%{result: %Result{status: :cached, reason: reason}}), do: reason != nil
+  defp card_ai_off?(_loading_or_coach), do: false
+
   # What `#notice-live` says: a notice's text, unless Undo carries it.
   defp announcement(%{undo: nil, text: text}), do: text
   defp announcement(_none_or_undo), do: nil
@@ -718,6 +860,7 @@ defmodule UformWeb.TodayLive do
                 origins={@origins}
                 today={@today}
                 notes={@notes[@progress.next_step.id]}
+                card={session_card(@progress, @session_minutes, @syllabi, @cards, @answers)}
                 notice={@notice}
                 missed_yesterday?={@missed_yesterday?}
               />
@@ -743,9 +886,11 @@ defmodule UformWeb.TodayLive do
   end
 
   # The one lead panel: when to study, the step to study (its hours left as
-  # the reading) with its actions, and a missed day. Each notice comes after
-  # the control that caused it (the step's actions, or "I missed yesterday"),
-  # so it never pushes that control away.
+  # the reading) with its actions, this session's card with Log at its foot,
+  # the coach's notes as reference, and a missed day. Each notice comes after
+  # the control that caused it (right after the session card, under Log;
+  # Mark done, Skip and Undo replace the card it follows; or under "I missed
+  # yesterday"), so it never pushes that control away.
   attr :progress, Progress, required: true
   attr :schedule, Schedule, default: nil
   attr :session_minutes, :integer, required: true
@@ -753,11 +898,16 @@ defmodule UformWeb.TodayLive do
   attr :origins, :map, required: true
   attr :today, Date, required: true
   attr :notes, :any, default: nil, doc: "the current step's `Result`, or `:loading`"
+  attr :card, :any, required: true, doc: "`SessionCards.view/6`'s map, or `:loading`"
   attr :notice, :map, default: nil
   attr :missed_yesterday?, :boolean, default: false
 
   defp session(assigns) do
-    assigns = assign(assigns, :step, assigns.progress.next_step)
+    assigns =
+      assign(assigns,
+        step: assigns.progress.next_step,
+        card_attrs: card_attrs(assigns.card, assigns.progress.next_step)
+      )
 
     ~H"""
     <.panel id="session" tone="today" class="overflow-hidden" aria-labelledby="session-when">
@@ -780,8 +930,9 @@ defmodule UformWeb.TodayLive do
         frame={false}
         class="border-t border-line px-4 py-5 sm:px-6"
       >
-        <%!-- on phones the actions sit in two columns (Mark done and Log, then
-             Check me and Skip); from sm up they share one row --%>
+        <%!-- on phones Mark done takes the row, then Check me and Skip share
+             the next; from sm up the three share one row. Log closes the
+             session card, the session it completes. --%>
         <:actions>
           <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             <.button
@@ -789,12 +940,9 @@ defmodule UformWeb.TodayLive do
               variant="primary"
               phx-click="done"
               phx-value-id={@step.id}
-              class="max-sm:w-full"
+              class="max-sm:col-span-2 max-sm:w-full"
             >
               Mark done
-            </.button>
-            <.button id="log-session" phx-click="log" phx-value-id={@step.id} class="max-sm:w-full">
-              Log {Format.duration(@session_minutes)}
             </.button>
             <.button id="check-me" phx-click="check_me" class="max-sm:w-full">
               Check me
@@ -811,6 +959,20 @@ defmodule UformWeb.TodayLive do
           </div>
         </:actions>
       </.path_step>
+      <.session_card
+        id="session-card"
+        step_id={@step.id}
+        class="border-t border-line px-4 py-4 sm:px-6"
+        {@card_attrs}
+      >
+        <:actions>
+          <.button id="log-session" phx-click="log" phx-value-id={@step.id} class="max-sm:w-full">
+            Log {Format.duration(@session_minutes)}
+          </.button>
+        </:actions>
+      </.session_card>
+      <%!-- straight after the card, so under Log at its foot; Mark done, Skip
+           and Undo replace the card, and their notice shows here too --%>
       <.notice_toast :if={@notice && @notice.at == :step} notice={@notice} inset class="sm:px-6" />
       <.coach_notes
         :if={@notes}
@@ -820,7 +982,9 @@ defmodule UformWeb.TodayLive do
         step_name={@step.name}
         minutes={@step.est_minutes}
         names={@names}
-        class="border-t border-line px-4 py-4 sm:px-6"
+        reference
+        ai_off_shown={card_ai_off?(@card)}
+        class="border-t border-ai-soft-ink/20 px-4 py-4 sm:px-6"
       />
       <%!-- The line comes first, in the DOM and on screen, and always holds a
            sentence, so pressing the button never moves it: on phones the
@@ -1222,7 +1386,7 @@ defmodule UformWeb.TodayLive do
   end
 
   # The loaded layout's shape while the socket connects: the session panel
-  # with its missed-day zone, then "Your path".
+  # with its session card and missed-day zone, then "Your path".
   defp session_skeleton(assigns) do
     ~H"""
     <div id="today-loading" role="status" aria-label="Loading today's session" aria-busy="true">
@@ -1253,6 +1417,17 @@ defmodule UformWeb.TodayLive do
                 </div>
               </div>
               <div class="skeleton hidden h-9 w-24 sm:block" />
+            </div>
+            <%!-- #session-card's loading shape on the coach's tint: the title
+                 with the badge at the row's end, the session line, then the
+                 card's own skeleton (lede, task, choices) and Log at the foot --%>
+            <div id="today-loading-card" class="border-t border-line bg-ai-soft px-4 py-4 sm:px-6">
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <div class="skeleton skeleton-on-tint h-5 w-56 max-w-full" />
+                <div class="skeleton skeleton-on-tint h-4 w-60 max-w-full basis-full sm:order-last" />
+                <div class="skeleton skeleton-on-tint h-5 w-24" />
+              </div>
+              <.session_card_skeleton id="today-loading-card-body" log />
             </div>
             <%!-- #missed's shape: the line (two lines' height on phones), then
              the button, on its own row on phones --%>

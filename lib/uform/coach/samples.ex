@@ -8,12 +8,12 @@ defmodule Uform.Coach.Samples do
   To record a new kind, add its sample to `all/1`.
   """
 
-  alias Uform.Coach.{Readiness, Requests}
+  alias Uform.Coach.{Readiness, Requests, StepSyllabus}
   alias Uform.Demo
   alias Uform.Demo.Personas
-  alias Uform.LLM.Request
+  alias Uform.LLM.{Fake, Request, Response}
   alias Uform.Paths.PathStep
-  alias Uform.Planning.Step
+  alias Uform.Planning.{Step, Syllabus}
   alias Uform.Skills.{Catalog, Graph}
 
   @goal_text "I'm a React developer moving to backend work in Elixir and Phoenix, building realtime APIs."
@@ -70,9 +70,18 @@ defmodule Uform.Coach.Samples do
     levels = alex.levels |> Enum.filter(fn {_key, level} -> level > 0 end) |> Map.new()
     context = %{goal_title: template.title, session_minutes: alex.availability.session_minutes}
 
+    syllabus_context = %{
+      goal_title: template.title,
+      total_sessions: Syllabus.total_sessions(step.minutes, alex.availability.session_minutes),
+      session_minutes: alex.availability.session_minutes,
+      already_said: []
+    }
+
     [
       Requests.interpret_goal(@goal_text, graph),
       Requests.transfer_notes(path_step(step), names, levels, context),
+      Requests.step_syllabus(path_step(step), names, levels, syllabus_context),
+      Requests.topic_cards(path_step(step), cards_context(syllabus_context)),
       Requests.explain_replan(@replan_diff, names, %{goal_title: template.title, version: 2}),
       Requests.readiness_questions(path_step(step), names, levels),
       Requests.readiness_grade(path_step(step), @readiness, @answers),
@@ -101,6 +110,37 @@ defmodule Uform.Coach.Samples do
       "usage" => Map.take(usage, ["input_tokens", "output_tokens"])
     }
   end
+
+  # Topic 0, batch 0 of the hand-written syllabus fixture, sized to the step.
+  # sobelow_skip ["Traversal.FileModule"]
+  # The path is a fixed fixture, never user input.
+  defp cards_context(%{total_sessions: total, session_minutes: minutes}) do
+    {:ok, response} =
+      :step_syllabus
+      |> Fake.fixture_path()
+      |> File.read!()
+      |> Jason.decode!()
+      |> Response.from_api()
+
+    {:ok, syllabus} = StepSyllabus.parse(response.json, ["reactjs"])
+    topics = Syllabus.normalize(syllabus.topics, total)
+    [first | _] = topics
+
+    %{
+      titles: Enum.map(topics, & &1.title),
+      topic: 0,
+      goal: first.goal,
+      carry: carry_note(first.carry),
+      kinds: Syllabus.kinds(first.sessions, 0),
+      first_card: 0,
+      topic_sessions: first.sessions,
+      session_minutes: minutes,
+      earlier_tasks: []
+    }
+  end
+
+  defp carry_note(%{from: "none"}), do: nil
+  defp carry_note(%{note: note}), do: note
 
   defp path_step(%Step{} = step) do
     step |> PathStep.changeset() |> Ecto.Changeset.apply_changes()

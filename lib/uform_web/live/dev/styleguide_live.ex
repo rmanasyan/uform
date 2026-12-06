@@ -7,7 +7,7 @@ defmodule UformWeb.Dev.StyleguideLive do
   """
   use UformWeb, :live_view
 
-  alias Uform.Coach.{Result, TransferNotes}
+  alias Uform.Coach.{Result, TopicCards, TransferNotes}
   alias UformWeb.GraphLayout
 
   # {role, [{token, class}]}, in the order docs/design.md lists them.
@@ -77,7 +77,9 @@ defmodule UformWeb.Dev.StyleguideLive do
        names: @names,
        sessions: @sessions,
        graph: sample_graph(),
-       map_graph: sample_map_graph()
+       map_graph: sample_map_graph(),
+       card_samples: card_samples(),
+       card_picks: %{}
      )}
   end
 
@@ -97,9 +99,26 @@ defmodule UformWeb.Dev.StyleguideLive do
   def handle_event("close_sheet", _params, socket),
     do: {:noreply, assign(socket, sheet_open?: false)}
 
-  # The samples' Ask again buttons ask nothing here.
+  # A fresh sample card answers when picked, as on Today; Reset clears it.
+  def handle_event("pick_choice", %{"step" => id, "index" => index}, socket) do
+    case Integer.parse(index) do
+      {n, ""} ->
+        {:noreply,
+         socket
+         |> update(:card_picks, &Map.put_new(&1, id, n))
+         |> push_event("focus", %{to: "##{id}-result"})}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("reset_cards", _params, socket),
+    do: {:noreply, assign(socket, card_picks: %{})}
+
+  # The samples' Ask again and Log buttons do nothing here.
   def handle_event(event, _params, socket)
-      when event in ~w(refresh_notes retry_readiness refresh_explanation),
+      when event in ~w(refresh_notes retry_readiness refresh_explanation log),
       do: {:noreply, socket}
 
   @impl true
@@ -510,6 +529,67 @@ defmodule UformWeb.Dev.StyleguideLive do
             />
           </div>
           <p class="mt-8 mb-4 max-w-prose text-sm text-ink-muted">
+            As reference beside Today's session card (<code>reference</code>): the badge, the
+            Reference toggle and Ask for new notes share one row, the suggestion stays in view, and
+            everything else waits behind Reference (drawn open here with <code>open</code>). Notes
+            that add nothing beside the card render nothing at all, not a chip and a button.
+          </p>
+          <div class="grid max-w-5xl gap-6 md:grid-cols-2">
+            <.coach_notes
+              id="sg-notes-reference"
+              result={sample_notes(:ai, nil)}
+              step_id="sg-notes-reference"
+              step_name="LiveView"
+              minutes={684}
+              names={@note_names}
+              reference
+              open
+              class="rounded-card p-4"
+            />
+            <figure
+              id="sg-notes-reference-empty"
+              class="rounded-card border border-dashed border-line-strong p-4"
+            >
+              <.coach_notes
+                id="sg-notes-reference-none"
+                result={sample_plain_notes()}
+                step_id="sg-notes-reference-none"
+                step_name="LiveView"
+                minutes={684}
+                names={@note_names}
+                reference
+              />
+              <figcaption class="text-sm text-ink-muted">
+                Nothing renders here: these notes keep the estimate and offer only a micro-task, which
+                the card's own task replaces.
+              </figcaption>
+            </figure>
+          </div>
+          <p class="mt-8 mb-4 max-w-prose text-sm text-ink-muted">
+            On Today, under the card: a hairline in the tint's own ink at 20% marks where the card
+            ends and the notes begin. The panel shows one AI-off chip: when the card's badge says the
+            AI is off, the notes leave theirs out (<code>ai_off_shown</code>).
+          </p>
+          <.panel id="sg-notes-under-card" class="max-w-3xl overflow-hidden">
+            <.session_card
+              id="sg-notes-card"
+              step_id="sg-notes-card"
+              class="px-4 py-4 sm:px-6"
+              {standard_session(@card_samples)}
+            />
+            <.coach_notes
+              id="sg-notes-under"
+              result={sample_notes(:fallback, :overloaded)}
+              step_id="sg-notes-under"
+              step_name="Elixir"
+              minutes={684}
+              names={@note_names}
+              reference
+              ai_off_shown
+              class="border-t border-ai-soft-ink/20 px-4 py-4 sm:px-6"
+            />
+          </.panel>
+          <p class="mt-8 mb-4 max-w-prose text-sm text-ink-muted">
             Every coach answer has the same Ask again (<code>ask_again/1</code>). It keeps the
             coach's tint on the plain sheet too, as at the head of the readiness self-check; only a
             standard summary, which the coach didn't write, takes the quiet tone.
@@ -534,6 +614,32 @@ defmodule UformWeb.Dev.StyleguideLive do
                 class="ml-auto"
               />
             </div>
+          </div>
+        </.guide_section>
+
+        <.guide_section id="sg-session-card" title="Session card">
+          <p class="mb-4 max-w-prose text-sm text-ink-muted">
+            One card per session on Today, under the step's actions, on the coach's tint: the
+            topic's title with its badge at the row's end, one sentence that places the session,
+            the idea as the lede, then the only two labelled blocks, Your task and a quick check
+            that answers at once (the topic's tally joins the result line after a pick). Today's
+            Log closes the card, so its notice follows it. Every state it can show; the fresh card
+            comes first at Today's width, so pick a choice on it to see it answer.
+          </p>
+          <%!-- always there, so a pick never moves the cards under the pointer --%>
+          <.button
+            id="sg-card-reset"
+            size="sm"
+            phx-click="reset_cards"
+            disabled={@card_picks == %{}}
+            class="mb-6"
+          >
+            Reset the fresh card
+          </.button>
+          <%!-- Today's column is max-w-3xl --%>
+          <.card_sample sample={hd(@card_samples)} picks={@card_picks} class="max-w-3xl" />
+          <div class="mt-8 grid gap-x-6 gap-y-8 lg:grid-cols-2">
+            <.card_sample :for={sample <- tl(@card_samples)} sample={sample} picks={@card_picks} />
           </div>
         </.guide_section>
 
@@ -790,6 +896,161 @@ defmodule UformWeb.Dev.StyleguideLive do
     ]
 
     GraphLayout.layout(nodes, edges)
+  end
+
+  # One state of the card, captioned, as a zone in a plain panel (on Today it
+  # is a zone of the session panel). A sample's own pick wins until a click
+  # on its fresh card records one. A sample with `log` shows Today's Log at
+  # its foot.
+  attr :sample, :map, required: true
+  attr :picks, :map, required: true
+  attr :class, :any, default: "min-w-0"
+
+  defp card_sample(assigns) do
+    assigns = assign(assigns, :id, "sg-card-#{assigns.sample.key}")
+
+    ~H"""
+    <figure class={@class}>
+      <figcaption class="mb-2 text-sm text-ink-muted">{@sample.label}</figcaption>
+      <.panel class="overflow-hidden">
+        <.session_card
+          id={@id}
+          step_id={@id}
+          picked={Map.get(@picks, @id, @sample.picked)}
+          class="px-4 py-4 sm:px-6"
+          {@sample.attrs}
+        >
+          <:actions :if={@sample[:log]}>
+            <.button id={"#{@id}-log"} phx-click="log" class="max-sm:w-full">Log 20 min</.button>
+          </:actions>
+        </.session_card>
+      </.panel>
+    </figure>
+    """
+  end
+
+  # Every state a session card can show, as Today would pass it: a fresh
+  # card, the same card answered right and wrong, the standard session (a
+  # failed call), and loading with and without the topic list.
+  defp card_samples do
+    topic = %{topic_title: "Pattern matching", topic_count: 12}
+
+    slot = %{
+      topic: 2,
+      card: 1,
+      batch: 0,
+      in_batch: 1,
+      kind: :practise,
+      topic_sessions: 7,
+      total: 84
+    }
+
+    answered = fn result, tally ->
+      Map.merge(topic, %{result: result, slot: slot, card: sample_card(), tally: tally})
+    end
+
+    [
+      %{
+        key: "fresh",
+        label: "A fresh card, with Today's Log at its foot",
+        picked: nil,
+        log: true,
+        attrs: answered.(%Result{status: :ai}, %{right: 1, answered: 2})
+      },
+      %{
+        key: "right",
+        label: "Answered right (a stored card)",
+        picked: 1,
+        attrs: answered.(%Result{status: :cached}, %{right: 2, answered: 2})
+      },
+      %{
+        key: "wrong",
+        label: "Answered wrong",
+        picked: 0,
+        attrs: answered.(%Result{status: :ai}, %{right: 1, answered: 2})
+      },
+      %{
+        key: "fallback",
+        label: "The standard session, after a failed call",
+        picked: nil,
+        attrs: %{
+          result: %Result{status: :fallback, reason: :overloaded},
+          # the standard phases of an 84-session step are [2, 30, 30, 20, 2]
+          slot: %{slot | topic: 1, card: 0, kind: :try, topic_sessions: 30},
+          topic_title: "Core ideas",
+          topic_count: 5,
+          card: %TopicCards.Card{
+            kind: :try,
+            idea:
+              "A few core ideas carry most of Elixir, and the rest of this step builds on them.",
+            task:
+              "Find the pages on core ideas in the official Elixir docs and read them with a " <>
+                "terminal open. Type the first example in yourself rather than pasting it, run " <>
+                "it, then change one thing and run it again.",
+            doc_url: "",
+            check: nil
+          }
+        }
+      },
+      %{
+        key: "loading-topics",
+        label: "Loading, before the topic list",
+        picked: nil,
+        attrs: %{state: :loading, loading_label: "Planning Elixir's topics"}
+      },
+      %{
+        key: "loading-cards",
+        label: "Loading the cards, the topic known",
+        picked: nil,
+        attrs: Map.merge(topic, %{state: :loading, slot: slot})
+      }
+    ]
+  end
+
+  defp sample_card do
+    %TopicCards.Card{
+      kind: :practise,
+      idea:
+        "A `case` tries each pattern in order and runs the first that matches. A pattern " <>
+          "can pull values out of a tuple or a map as it matches.",
+      task:
+        "Write a function that takes `{:ok, value}` or `{:error, reason}` and returns a " <>
+          "sentence for each. Call it in `iex` with both, then with `:oops`, and read the error.",
+      doc_url: "https://hexdocs.pm/elixir/pattern-matching.html",
+      check: %TopicCards.Card.Check{
+        question: "What happens when no clause of a `case` matches?",
+        choices: [
+          "It returns `nil`",
+          "It raises a `CaseClauseError`",
+          "It runs the last clause anyway",
+          "It returns the value unchanged"
+        ],
+        answer: 1,
+        why:
+          "A `case` has to match. With no matching clause it raises, so add a catch-all `_` " <>
+            "clause when other values can arrive."
+      }
+    }
+  end
+
+  # The standard session's card, as its sample passes it.
+  defp standard_session(samples),
+    do: Enum.find_value(samples, &(&1.key == "fallback" && &1.attrs))
+
+  # Notes that keep the estimate and offer only a micro-task: as reference
+  # beside a session card they add nothing, so they render nothing.
+  defp sample_plain_notes do
+    notes =
+      TransferNotes.load(%{
+        "carries_over" => [],
+        "differs" => [],
+        "pitfalls" => [],
+        "adjust" => %{"action" => "keep", "pct" => 0, "reason" => "Fine as it is."},
+        "micro_task" => "build a counter LiveView",
+        "doc_links" => []
+      })
+
+    %Result{status: :ai, value: notes}
   end
 
   # A skill map from outside the catalog, whose names run long: some wrap

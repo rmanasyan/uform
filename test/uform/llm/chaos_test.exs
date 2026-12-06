@@ -3,7 +3,7 @@ defmodule Uform.LLM.ChaosTest do
 
   import Mox
 
-  alias Uform.Coach.{GoalInterpretation, TransferNotes}
+  alias Uform.Coach.{GoalInterpretation, StepSyllabus, TransferNotes}
   alias Uform.LLM.{Chaos, Error, Fake, Mock, Request}
   alias Uform.Skills.{Catalog, Graph}
 
@@ -114,12 +114,30 @@ defmodule Uform.LLM.ChaosTest do
     assert {:error, _} = TransferNotes.parse(response.json, ["reactjs", "javascript"])
   end
 
+  test ":off_graph swaps step_syllabus carry keys" do
+    id = user_id()
+    Chaos.put_fault(id, :off_graph)
+    assert {:ok, response} = Chaos.complete(request(:step_syllabus, id))
+    carries = Enum.map(response.json["topics"], & &1["carry"])
+    assert Enum.any?(carries, &(&1["from"] == "cobol-on-mars"))
+    assert Enum.all?(carries, &(&1["from"] in ["cobol-on-mars", "none"]))
+    assert {:error, _} = StepSyllabus.parse(response.json, ["reactjs", "javascript"])
+  end
+
   test ":off_graph on other kinds behaves as malformed JSON" do
     id = user_id()
     Chaos.put_fault(id, :off_graph)
 
     assert {:error, %Error{reason: :invalid_output}} =
              Chaos.complete(request(:explain_replan, id))
+  end
+
+  test ":off_graph on topic_cards is malformed output" do
+    id = user_id()
+    Chaos.put_fault(id, :off_graph)
+
+    assert {:error, %Error{reason: :invalid_output}} =
+             Chaos.complete(request(:topic_cards, id))
   end
 
   test "one user's fault leaves another user's call reaching the inner adapter" do
