@@ -165,6 +165,18 @@ git log --oneline -- .worklog/README.md
 - **Commits:** `783ef0b`, `d273d54`, `23e165b`, `12d6707`, `ec5397b`, `b80d95b`, `e093c16`, `897e27f`, `1d6c522`, `f64a62d`, `6e28bbd`, `5bfe2bd`, `f92d1cf`, `21e5a59`, `59ca4f2`, `27a1b89`, `0bc6767`, `811ecf6`, `9da6bab`, `0ed8146`, `a572013`, `27d81bf`, `b66f641`, `68c44c3`, `480e0dd`, `393cb8d`, `f74a545`, `402ca15`, `4cbca3a`, `18002fc`, `6dc4d85`, `7799840`, `d75be19`, `5541297`, `993f210`, `4066827`
 - **Looking back:** filled in on day 5
 
+### D12. Revise D9's type and brand: a serif wordmark with a full stop, readings in the grotesk
+
+- **When:** day 3
+- **Area:** UI
+- **Context:** in review I found the readings ("28.7 h", set in the mono with a wide "h") clunky on every screen, the hero not saying what uform is, the bars low in contrast and the hours column misaligned, and I asked to revisit the logomark (a dot, a weight, a serif).
+- **Options considered:** readings in the mono with an italic serif "h", in serif figures, in grotesk figures on a sunk chip, or in grotesk figures with a small light "h"; wordmark in heavier Host Grotesk with an ink or amber dot, in Fraunces, Instrument Serif or Newsreader.
+- **Choice:** wordmark "uform." in Newsreader 500 (self-hosted, OFL), the "u" amber and an ink full stop hidden from screen readers; every reading in Host Grotesk 500 with tabular figures and a small light unit after a no-break space, the mono kept for code; also a line-grey bar track, bright-amber progress, one left edge in the hours column with bars from zero, a reworded hero and Profile's save as one row that changes state.
+- **Why:** a wordmark in its own face is what Hallmark asks of a product page, and readings in the body face keep the faces at two plus that one; it departs from the dealt Console theme's mono readings, recorded in `docs/design.md`.
+- **Agent's role:** I named the problems and the directions to try; the agent drew side-by-side mockups, and I picked the wordmark, the reading style and the hero. I asked for Hallmark to check the result; its check moved the bars back to a shared zero, kept a space before the unit and cut the hero lede to one sentence. I raised the Profile save row; the agent planned and built every change, with reviews.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.

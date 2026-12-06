@@ -23,7 +23,7 @@ defmodule UformWeb.ProfileGoalResaveTest do
 
     {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
 
-    refute has_element?(view, "#unsaved-changes")
+    assert has_element?(view, "#save-row-goal:not([data-unsaved])")
     assert has_element?(view, "#save-goal:not([disabled])")
 
     view |> form("#goal-form") |> render_submit()

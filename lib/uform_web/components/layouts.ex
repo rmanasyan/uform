@@ -206,26 +206,28 @@ defmodule UformWeb.Layouts do
   defp column(_width, _user), do: "max-w-3xl"
 
   @doc """
-  The uform wordmark: one word in the display face at 500, its "u" (you) in
-  the person's amber and "form" in ink (docs/design.md § Brand).
+  The uform wordmark: "uform." in the brand face (Newsreader) at 500, its
+  "u" (you) in the person's amber, "form" and the full stop in ink, so the
+  name reads as a sentence, "you form." (docs/design.md § Brand, D12).
 
   Colour is the only thing that sets the "u" apart: no tile, no gap, no
-  second weight. The word stays inline, with no whitespace between the two
-  spans, so a link around it is named "uform" (a flex row would read
-  "u form"). `class` is the size: it defaults to `text-xl` (the top bar)
-  and a caller's size replaces it, as in `<.wordmark class="text-3xl" />`.
+  second weight. The word stays inline, with no whitespace between the
+  spans, so a link around it is named "uform"; the stop is hidden from
+  screen readers, so it isn't read as "uform dot". `class` is the size: it
+  defaults to `text-2xl` (the top bar, the old 23px grotesk's x-height) and
+  a caller's size replaces it, as in `<.wordmark class="text-3xl" />`.
   """
-  attr :class, :any, default: "text-xl", doc: "the size utility; replaces text-xl"
+  attr :class, :any, default: "text-2xl", doc: "the size utility; replaces text-2xl"
 
   def wordmark(assigns) do
     ~H"""
     <span
       class={[
-        "font-display leading-none font-medium tracking-wordmark whitespace-nowrap text-ink select-none",
+        "font-brand leading-none font-medium tracking-wordmark whitespace-nowrap text-ink select-none",
         @class
       ]}
       phx-no-format
-    ><span class="text-primary">u</span>form</span>
+    ><span class="text-primary">u</span>form<span aria-hidden="true">.</span></span>
     """
   end
 

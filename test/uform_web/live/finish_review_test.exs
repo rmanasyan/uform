@@ -101,7 +101,7 @@ defmodule UformWeb.FinishReviewTest do
         show_label: false
       )
       |> LazyHTML.from_fragment()
-      |> LazyHTML.query(".bg-sunk")
+      |> LazyHTML.query("[data-track]")
       |> LazyHTML.attribute("style")
 
     assert style == "width: 50.0%"

@@ -520,7 +520,7 @@ defmodule UformWeb.PathLive do
                   phx-click="skip_step"
                   phx-value-id={step.id}
                   aria-label={"Skip, I know it: #{step.name}"}
-                  class="-mr-4 sm:-mr-3"
+                  class="-ml-4 sm:-ml-3"
                 >
                   Skip, I know it
                 </.button>

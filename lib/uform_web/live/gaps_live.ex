@@ -626,7 +626,7 @@ defmodule UformWeb.GapsLive do
     ~H"""
     <li
       id={"gap-#{@gap.key}"}
-      class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-6 sm:px-5"
+      class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_var(--hours-col)_auto] sm:gap-x-6 sm:px-5"
     >
       <div class="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <h4 class="text-lg text-ink">{@name}</h4>
@@ -647,12 +647,14 @@ defmodule UformWeb.GapsLive do
         />
       </div>
 
-      <%!-- the hours: under the name on phones, a right-hand column from sm --%>
+      <%!-- the hours: under the name on phones; from sm a column of one
+           width down the list, its reading, struck baseline and bar (from
+           zero) all starting on its left edge --%>
       <div
         :if={@step}
-        class="col-start-1 col-end-3 row-start-2 mt-2 min-w-0 sm:col-start-2 sm:col-end-3 sm:row-start-1 sm:row-end-3 sm:mt-0.5 sm:text-right"
+        class="col-start-1 col-end-3 row-start-2 mt-2 min-w-0 sm:col-start-2 sm:col-end-3 sm:row-start-1 sm:row-end-3 sm:mt-0.5"
       >
-        <p class="flex flex-wrap items-baseline gap-x-2 sm:flex-row-reverse">
+        <p class="flex flex-wrap items-baseline gap-x-2">
           <.reading minutes={@step.minutes} class="text-base text-ink" />
           <.struck :if={@step.base_minutes > @step.minutes} minutes={@step.base_minutes} />
         </p>
@@ -662,7 +664,7 @@ defmodule UformWeb.GapsLive do
           discount={@step.discount}
           scale_minutes={@scale}
           show_label={false}
-          class="mt-2 w-full sm:ml-auto sm:w-28"
+          class="mt-2 w-full"
         />
       </div>
 

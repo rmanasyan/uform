@@ -83,7 +83,7 @@ defmodule UformWeb.ProfileGoalAiTest do
     assert Paths.active_path(scope).version == 2
     refute has_element?(view, "#goal-proposal")
     assert has_element?(view, "#goal-elixir-backend-developer[checked]")
-    refute has_element?(view, "#unsaved-changes")
+    assert has_element?(view, "#save-row-goal:not([data-unsaved])")
   end
 
   test "describing the saved goal says so and keeps it picked", %{conn: conn, scope: scope} do
@@ -216,20 +216,20 @@ defmodule UformWeb.ProfileGoalAiTest do
     render_async(view)
     assert_receive {:llm_call, :interpret_goal, _first}
     assert has_element?(view, "#goal-proposal-option[checked]")
-    assert has_element?(view, "#unsaved-changes #save-goal")
+    assert has_element?(view, "#save-row-goal[data-unsaved] #save-goal")
 
     # while the second answer is on its way, nothing is picked but the saved goal
     describe_goal(view, "asdf qwerty")
     assert_receive {:llm_call, :interpret_goal, pid}
     assert has_element?(view, "#goal-elixir-backend-developer[checked]")
-    refute has_element?(view, "#unsaved-changes")
+    assert has_element?(view, "#save-row-goal:not([data-unsaved])")
 
     send(pid, :go)
     render_async(view)
 
     assert has_element?(view, "#goal-proposal [data-status=fallback]", "No match")
     assert has_element?(view, "#goal-elixir-backend-developer[checked]")
-    refute has_element?(view, "#unsaved-changes")
+    assert has_element?(view, "#save-row-goal:not([data-unsaved])")
     assert has_element?(view, "#save-goal[disabled]")
   end
 

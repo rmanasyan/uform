@@ -122,7 +122,7 @@ defmodule UformWeb.Dev.StyleguideLive do
         <.guide_section id="sg-type" title="Type">
           <div class="space-y-3">
             <p class="font-display text-3xl tracking-display text-ink">
-              Learn the stack you're moving to
+              Learn your next stack without starting over
             </p>
             <p class="font-display text-2xl tracking-display text-ink">Your path to Elixir</p>
             <p class="font-display text-xl tracking-display text-ink">Today's session</p>
@@ -136,11 +136,14 @@ defmodule UformWeb.Dev.StyleguideLive do
             </p>
             <p class="text-xs text-ink-faint">Hints and captions.</p>
             <p class="flex flex-wrap items-baseline gap-x-3 text-sm text-ink-muted">
-              <span>What the planner measured is in the mono:</span>
-              <span class="font-mono text-ink tabular-nums">6.4 h</span>
-              <span class="font-mono tabular-nums">−35%</span>
-              <span class="font-mono tabular-nums">Thu 20 May 2027</span>
-              <span class="font-mono tabular-nums">version 3</span>
+              <span>What the planner measured is a reading:</span>
+              <.reading minutes={384} class="text-ink" />
+              <.reading text="−35%" class="text-cool" />
+              <.reading text="Thu 20 May 2027" class="text-ink" />
+              <span>version <.reading text="3" class="text-ink" /></span>
+              <.reading minutes={1722} class="text-3xl tracking-display text-ink" />
+              <.struck minutes={1980} />
+              <span>code is in the mono: <code class="font-mono text-xs">mix precommit</code></span>
             </p>
             <p class="max-w-prose text-base text-ink">
               A link reads like <.link href="#sg-colour" id="sg-link" class="link">this one</.link>:
@@ -526,7 +529,9 @@ defmodule UformWeb.Dev.StyleguideLive do
               remaining_minutes={7542}
             />
             <div>
-              <p class="mb-2 font-mono text-sm text-ink-muted tabular-nums">2 of 11 steps done</p>
+              <p class="mb-2 text-sm text-ink-muted">
+                <.reading text="2 of 11" class="text-ink" /> steps done
+              </p>
               <.progress_bar id="sg-progress" value={2} max={11} label="Steps done" />
             </div>
           </div>
@@ -564,19 +569,19 @@ defmodule UformWeb.Dev.StyleguideLive do
             <.timeline id="sg-versions">
               <:item id="v3" state={:active}>
                 <p class="text-ink">
-                  Version <span class="font-mono tabular-nums">3</span>
+                  Version <span class="font-medium tabular-nums">3</span>
                   <.tag tone="cool" class="ml-1">active</.tag>
                 </p>
                 <p class="text-sm text-ink-muted">The version in force: a solid cool point</p>
               </:item>
               <:item id="v2" state={:superseded}>
-                <p class="text-ink">Version <span class="font-mono tabular-nums">2</span></p>
+                <p class="text-ink">Version <span class="font-medium tabular-nums">2</span></p>
                 <p class="text-sm text-ink-muted">
                   An earlier version: a small solid point (past, never hollow)
                 </p>
               </:item>
               <:item id="v1" state={:superseded}>
-                <p class="text-ink">Version <span class="font-mono tabular-nums">1</span></p>
+                <p class="text-ink">Version <span class="font-medium tabular-nums">1</span></p>
                 <p class="text-sm text-ink-muted">First plan</p>
               </:item>
             </.timeline>
@@ -632,17 +637,17 @@ defmodule UformWeb.Dev.StyleguideLive do
         <.guide_section id="sg-data" title="Table and data list">
           <div class="grid max-w-4xl gap-x-12 gap-y-8 md:grid-cols-2">
             <.table id="sg-table" rows={@sessions}>
-              <:col :let={s} label="Day"><span class="font-mono tabular-nums">{s.day}</span></:col>
+              <:col :let={s} label="Day"><span class="font-medium tabular-nums">{s.day}</span></:col>
               <:col :let={s} label="Step">{s.step}</:col>
               <:col :let={s} label="Studied">
-                <span class="font-mono tabular-nums">{s.minutes}</span>
+                <span class="font-medium tabular-nums">{s.minutes}</span>
               </:col>
             </.table>
             <.list>
               <:item title="Goal">Elixir backend developer</:item>
-              <:item title="Week"><span class="font-mono tabular-nums">5 h</span> on 5 days</:item>
+              <:item title="Week"><span class="font-medium tabular-nums">5 h</span> on 5 days</:item>
               <:item title="Deadline">
-                <span class="font-mono tabular-nums">Wed 30 Jun 2027</span>
+                <span class="font-medium tabular-nums">Wed 30 Jun 2027</span>
               </:item>
             </.list>
           </div>

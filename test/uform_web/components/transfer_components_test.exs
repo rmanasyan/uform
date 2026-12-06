@@ -48,7 +48,7 @@ defmodule UformWeb.TransferComponentsTest do
   test "struck/1 reads as the baseline it replaces" do
     doc = doc(&UformComponents.struck/1, minutes: 840)
 
-    assert doc |> LazyHTML.query(".line-through .sr-only") |> LazyHTML.text() == "14 h"
+    assert doc |> LazyHTML.query("[data-struck] .sr-only") |> LazyHTML.text() == "14 h"
     assert LazyHTML.text(doc) =~ "instead of"
   end
 end

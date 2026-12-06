@@ -1,6 +1,6 @@
 # uform design system
 
-The locked system, set by a full Hallmark redesign (M3.5, decision D9). Every screen and every later task reads this first. Change it on purpose: this file is the rule.
+The locked system, set by a full Hallmark redesign (M3.5, decision D9) and revised in D12 (a serif wordmark with a full stop, readings in the grotesk). Every screen and every later task reads this first. Change it on purpose: this file is the rule.
 
 - The tokens live in `assets/css/app.css` (`@theme`), and that file is the source of truth for every value. The app is light only: there is no dark theme and no theme switch.
 - The components live in `lib/uform_web/components/` (`core_components.ex`, `uform_components.ex`, `path_components.ex`, `layouts.ex`), and every state is shown at `/dev/styleguide` (dev only).
@@ -21,21 +21,25 @@ uform is an instrument kept by a careful person. The ground is neutral, so the t
   - **Amber is the person:**
     - the one primary action, the current step, today and the current selection;
     - the skill a saving came from;
-    - the "u" of the wordmark.
+    - the "u" of the wordmark;
+    - the time already studied, in a bar (bright amber, `sun`).
   - **Cool is the instrument:** what the planner measured or wrote, such as an estimate, a version, the time saved by transfer, and coach output.
   - **Ok and danger** are for status and diffs only: done, an added row, a removed row, a destructive action, an error.
   - Never a third signal, and never an amber reading or a cool deviation.
 - **Type:**
   - **Host Grotesk** for everything a person reads: 400 for running text, 500 for heads, labels, buttons and tabs. Never 600 or 700, and no italic.
-  - **Atkinson Hyperlegible Mono** (`font-mono`) for what the planner measured: hours, percentages, step numbers, versions, and dates inside data. Always `tabular-nums`. Never on a label, a head or a button.
-  - That's two weights and one mono.
+  - **Readings** (what the planner measured: hours, percentages, step numbers, versions, and dates inside data) are Host Grotesk 500 with `tabular-nums`, set by `reading/1`. A duration's unit is quieter than its figure (see Type below). Never invent a reading by hand: call `<.reading>`. The one exception is a step's number inside its marker chip (`step_card`, Profile's steps, the landing hero), which the chip sets itself at 500 with `tabular-nums`.
+  - **Newsreader** 500 (`font-brand`) is the wordmark's face and nothing else's (see Brand).
+  - **Atkinson Hyperlegible Mono** (`font-mono`) is for code only: a `<code>` span, a diff's +/− column.
+  - That's two weights in running use, plus the wordmark's face.
 - **Surfaces:**
   - A panel is `bg-surface` inside a 1px `border-line` at `rounded-card`.
   - Panels that sit together are one surface divided by 1px lines; never a card inside a card.
-  - The deepest step, `bg-sunk`, holds inputs, tracks, a changed row and code.
+  - The deepest step, `bg-sunk`, holds inputs, a changed row and code. A bar's track is `line` grey (see the signature).
   - No shadow under a panel, and no gradient, texture or glow. Only floating things (sheets, menus, toasts) take `shadow-float`.
 - **The signature: the transfer reading** (`estimate_bar/1` and the step rows).
-  - The struck baseline sits beside the real estimate in the mono. The skill that saved the time is named in amber ("from React.js"). The part of the bar that transfer saves is hatched in cool (`.hatch-saved`); what years of experience take off stays plain track, and the experience factor is stated once per list, never on every row.
+  - The struck baseline sits beside the real estimate, both readings. The skill that saved the time is named in amber ("from React.js"). The part of the bar that transfer saves is hatched in cool (`.hatch-saved`); what years of experience take off stays plain track, and the experience factor is stated once per list, never on every row.
+  - The bar's track is `line` grey, so it shows on `surface` and on the current row's `sun-soft`. Time already studied runs in `sun` from the start of the cool fill, with a 2px `surface` seam before the cool, so the person's time and the instrument's never read as one dark run. Bars that compare start at zero on one edge.
   - Use it wherever a duration is explained. Don't invent other decorative graphics.
 - **Motion:**
   - Motion answers an action: a value changes when its source does, over `duration-(--motion-base)` on `ease-out-soft`.
@@ -49,7 +53,7 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 
 | Role | Utilities | Use |
 |---|---|---|
-| Page and surfaces | `bg-canvas`, `bg-surface`, `bg-sunk` | the ground; panels and sheets; wells, inputs, tracks, a changed row |
+| Page and surfaces | `bg-canvas`, `bg-surface`, `bg-sunk` | the ground; panels and sheets; wells, inputs, a changed row |
 | Lines | `border-line`, `border-line-strong` | hairlines between and around panels; control edges (3:1) |
 | Text | `text-ink`, `text-ink-muted`, `text-ink-faint` | heads and running text; secondary text and ledes; hints, placeholders, struck baselines |
 | Primary (amber, the person) | `bg-primary text-primary-ink`, `hover:bg-primary-hover`, `bg-primary-soft text-primary-soft-ink`, `text-primary` | the one primary action, links, the focus ring, the wordmark's u |
@@ -70,17 +74,20 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 
 **Departures from Console's own values:**
 - Console's light colourway gives only the ground, ink, amber and cool. The other light tokens are derived on the same hues, and the light amber fill takes a near-white `primary-ink`, because dark ink on it is only 3.6:1.
+- Console sets readings in Atkinson Hyperlegible Mono. uform sets them in Host Grotesk 500 with tabular figures (D12, the user's call: the mono's "h" read clunky on every screen). The faces in running use stay at two plus the wordmark's (Hallmark gate 37, F13).
 
 **Type:**
-- `font-sans` and `font-display` are both Host Grotesk; `font-mono` is Atkinson Hyperlegible Mono. All three are self-hosted, latin subset, SIL OFL; the licences sit beside them in `priv/static/fonts/`.
-- `tracking-display` (−0.03em) is for heads; `tracking-wordmark` (−0.02em) is the wordmark's only.
-- `tracking-point` (−0.2em) closes the mono's decimal point, which the face sets in a full cell ("6 . 4"). A reading puts its last whole digit and the point in it, and sets the space before its unit in the body face, so "6.4 h" reads as one figure; the text stays "6.4 h". `reading/1` (`uform_components.ex`) does this for every reading, on the page and the app screens, and sets every other space in a reading (a date's) in the body face too; `UformWeb.Format` keeps the plain space, which the app's tests and copy rely on.
+- `font-sans` and `font-display` are both Host Grotesk; `font-brand` is Newsreader (the wordmark's only); `font-mono` is Atkinson Hyperlegible Mono (code only). All are self-hosted, latin subset, SIL OFL; the licences sit beside them in `priv/static/fonts/`.
+- `tracking-display` (−0.03em) is for heads and display readings; `tracking-wordmark` (−0.01em) is the wordmark's only.
+- **A reading** (`reading/1`, `uform_components.ex`) is Host Grotesk 500 with `tabular-nums`; its digits are equal width (650 units), so a column of readings lines up. A duration's unit (`.reading-unit` in `app.css`) is quieter: at 400, in `ink-faint`, after a no-break space set inside it, so "28.7 h" sits close and never breaks. Its size is `max(0.68em, min(1em, text-sm))`: in a sentence or a row (up to `text-sm`) it keeps the text's size, so "20 min" reads as words, and above that it shrinks, never under `text-sm`, to two thirds of a display figure. `unit_class` restyles it, and a size utility there replaces its size: the landing hero's 80px "6.4 h" halves its unit, which would otherwise read as a second word. A figure that arrives as parts (`Format.duration_parts/2`, `Format.signed_duration_parts/1`, or a phrase part `{{"−7.2", "h"}, :figure}`) takes `text` and `unit` and gets the same unit. Only durations' units ("h", "min") are set apart: "11 days" stays one run of text. Screen readers read one plain copy ("28.7 h", `UformWeb.Format`'s plain space, which the app's tests and copy rely on); the styled runs are `aria-hidden`. Every reading carries `data-reading`, the hook tests use.
+- **A struck baseline** (`struck/1`, `.reading-struck`, hook `data-struck`) is one 1px line in the reading's colour drawn through the middle of the figures; its unit keeps the figure's size, so the line crosses the "h" through its legs (a smaller "h" met it at the shoulder and read as "ħ"; a `line-through` sat at the unit's own height and read as an underline). Where backgrounds don't paint (forced colours, print) it falls back to a `line-through`.
+- Text that holds a duration outside a reading ("under 30 min" in a skipped step's reason) joins figure and unit with a no-break space, so the unit never wraps away.
 - The scale runs at a ratio of 1.2: `text-xs` 12, `sm` 14, `base` 16, `lg` 19, `xl` 23, `2xl` 28, `3xl` 33.
-- App screens stop at `3xl`. `text-4xl` (section, fluid to 56) and `text-5xl` (display, fluid to 84) are the landing page's only.
+- App screens stop at `3xl`. `text-4xl` (section, fluid to 56) and `text-5xl` (display, fluid to 80, where the hero head keeps "starting over." on one line) are the landing page's only.
 
 **Radius, one per nesting level:** `rounded-chip` 4 (new: tags and chips), `rounded-control` 6 (buttons, inputs), `rounded-card` 10 (panels), `rounded-sheet` 12 (floating sheets). No `rounded-full` on a status label.
 
-**Elevation:** `shadow-selected` is a second, inner pixel of `primary` on a chosen option's edge (pace, level, day). `shadow-float` is a hairline ring plus a soft drop in `shade`, for sheets, menus and toasts only. Nothing else casts a shadow.
+**Elevation:** `shadow-selected` is a second, inner pixel of `primary` on a chosen option's edge (pace, level, day). `shadow-float` is a hairline ring plus a soft drop in `shade`, for sheets, menus, toasts and Profile's save row while it has unsaved changes (it floats over the form once stuck). Nothing else casts a shadow.
 
 **Breakpoint:** `shell:` (60rem, `--breakpoint-shell`) is where the bottom tab bar gives way to the top bar's section tabs.
 
@@ -91,57 +98,55 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 The name is a sentence, "u form": you form. The wordmark says it with colour alone.
 
 **The fixed points:**
-- The wordmark is live text in `font-display`, one weight (500).
-- Only the first "u" is in `text-primary`; "form" is in `text-ink`.
+- The wordmark is "uform." in live text, in `font-brand` (Newsreader), one weight (500).
+- Only the first "u" is in `text-primary`; "form" and the full stop are in `text-ink`.
 - There is never a tile or box around the "u".
 
-**The wordmark** is `UformWeb.Layouts.wordmark/1`:
-- **Type:** Host Grotesk 500 at `text-xl` (23px) in the top bar, `leading-none`.
-- **Tracking:** −0.02em, the `tracking-wordmark` token (`--tracking-wordmark` in `app.css`). That's tighter than running text and one step looser than a head's `tracking-display` (−0.03em), which closes the f's crossbar onto the o at 23px.
-- **Colour:** the u is amber #a15c00 (`primary`) and "form" is ink #17130f (`ink`).
-- **Spacing:** the font's own. There is no manual kern at the u→f seam: at 150px, on a light ground and a dark one, the colour change doesn't open it, and the word still reads as one. The face's one kern in the word, f→o −22 units, stays on.
-- **No final mark:**
-  - A full stop turns the name into a slogan.
-  - An amber full stop would be a second amber mark beside the u, which splits the one signal.
+**The wordmark** is `UformWeb.Layouts.wordmark/1` (D12):
+- **Type:** Newsreader 500 at `text-2xl` (27.6px) in the top bar, `leading-none`. Newsreader's x-height is 0.426em against Host Grotesk's 0.496em, so 27.6px matches the old 23px grotesk wordmark's x-height. The face sits beside the app's grotesk as the brand's own voice (Hallmark `fonts.md` § The wordmark: the outlier's one role).
+- **The file:** `priv/static/fonts/newsreader-latin-500.woff2`, Google Fonts' Newsreader at wght 500, instanced at its 28 optical size (the top bar's) and subset to Latin-1 and the curly quotes, dashes and ellipsis (20 KB). The root layout preloads it, so the bar never flashes a fallback.
+- **Tracking:** −0.01em, the `tracking-wordmark` token (`--tracking-wordmark` in `app.css`), which holds the word together without the f's hook touching the o.
+- **Colour:** the u is amber #a15c00 (`primary`); "form" and the stop are ink #17130f (`ink`).
+- **Spacing:** the font's own. There is no manual kern at the u→f seam. The face's one kern in the word, f→o −48 units (of 2000), stays on.
+- **The full stop:** the name is a sentence, "u form": you form. The ink stop ends it. It is ink, never amber: an amber stop would be a second amber mark beside the u and split the one signal. It is `aria-hidden`, so it isn't read as "uform dot".
 - **Nothing else sets the u apart:** no tile, box, gap, second weight or `sr-only` copy.
-- **Accessible name:** the two spans sit inline with no whitespace between them, so a link around the wordmark is named "uform". A flex row, like the old wordmark, reads as "u form".
-- **Size:** `class` is the size. It defaults to `text-xl` (the top bar), and a caller's size replaces the default rather than competing with it (`<.wordmark class="text-3xl" />`).
+- **Accessible name:** the spans sit inline with no whitespace between them, and the stop is hidden, so a link around the wordmark is named "uform". A flex row would read as "u form".
+- **Size:** `class` is the size. It defaults to `text-2xl` (the top bar), and a caller's size replaces the default rather than competing with it (`<.wordmark class="text-3xl" />`).
 - **The home link** around it carries `px-1.5 py-1` with a matching negative margin, so the focus ring clears the glyphs without moving the word.
 
 **Usage:**
 - **Live or outlined:** use the live wordmark in the app. Use the outlined `priv/static/images/logo.svg` where the face can't load (the README, a social card, slides). Never set the name by hand in a template: call `<.wordmark />`.
-- **Spelling:** always lowercase: "uform", never "Uform" or "UForm". In running text the name is plain ink; the amber u belongs to the wordmark only.
+- **Spelling:** always lowercase: "uform", never "Uform" or "UForm". In running text the name is plain ink, with no stop; the amber u and the stop belong to the wordmark only.
 - **Clear space:** at least the u's x-height on every side.
 - **Minimum size:** `text-base` (16px).
 - **Grounds:** canvas, surface or the ink tile only. Never on a photo or a colour fill.
 - **Never:** recolour the u to cool, ok or danger; outline it; animate it.
 
-**The favicon** is the u alone, outlined, on an ink tile:
+**The favicon** is the u alone, outlined from Newsreader, on an ink tile:
 - **The files:** `priv/static/favicon.svg`, `favicon.ico` and `apple-touch-icon.png`.
 - **Colours:** the u is bright amber #f7b83d (`sun`), because `primary` is too dim on near-black. The tile is ink #17130f (`ink`), 32 units square, radius 6. The tile carries its own ground, so the icon reads on a light browser tab strip and a dark one.
-- **Size:** the u's x-height is 20 of 32, so it reads at 16px.
-- **Position:** centred across. Its x-height top sits at y 5.5, half a unit above the geometric centre, because a u's open top reads lighter than its bowl.
+- **Size:** the font's x-height (the x's flat top) is 20 of 32, so the serif u reads at 16px.
+- **Position:** its ink centred across. Its x-height top sits at y 5.5, half a unit above the geometric centre, because a u's open top reads lighter than its bowl.
 - **`favicon.ico`:** the SVG at 32px as PNG data, with transparent corners.
 - **`apple-touch-icon.png`:** 180px, full bleed. iOS rounds the corners itself, and it would turn a transparent corner black.
 - **`theme-color`:** one meta, the canvas #faf8f4. The app is light only.
 
 **The outline recipe.** Rerun it when the face, the weight, the tracking or a colour changes:
-1. **Instance the face:** fontTools 4.60 with brotli reads the woff2 directly. Run `instantiateVariableFont(TTFont("priv/static/fonts/host-grotesk-latin-wght.woff2"), {"wght": 500})`, so the outlines match the live text.
-2. **Lay out u, f, o, r, m:**
+1. **Instance the face:** fontTools 4.60 with brotli reads the woff2 directly. Start from Google Fonts' Newsreader latin woff2 at wght 500 (`css2?family=Newsreader:opsz,wght@6..72,500`), which keeps the opsz axis, and run `instantiateVariableFont(font, {"opsz": 72})` for the logo (it is shown large) and `{"opsz": 28}` for the favicon's u (the live wordmark's instance, sturdier small).
+2. **Lay out u, f, o, r, m and the stop:**
    - Advance each glyph by its `hmtx` width.
-   - Subtract 20 units of tracking after each glyph (−0.02em at 1000 units per em).
-   - Add the GPOS `kern` pair values (only f→o, −22).
-   - Chrome measures the same: 2706 units untracked.
+   - Subtract 20 units of tracking after each glyph (−0.01em at 2000 units per em).
+   - Add the GPOS `kern` pair values (only f→o, −48).
 3. **Draw `logo.svg`:**
-   - Draw each glyph with `SVGPathPen` through a `TransformPen` of `(1, 0, 0, -1, x − x0, −y0)`, which flips y and shifts the word to its ink box.
-   - Crop the `viewBox` to the ink (2531.85 × 732) and give it a nominal size of the word set at 64px.
-   - Make two paths: `.u` filled #a15c00 and `.form` filled #17130f.
+   - Draw each glyph with `SVGPathPen` through a `TransformPen` of `(1, 0, 0, -1, x − x0, y1)`, which flips y and shifts the word to its ink box.
+   - Crop the `viewBox` to the ink (6004 × 1516) and give it a nominal size of the word set at 64px.
+   - Make two paths: `.u` filled #a15c00 and `.form` (with the stop) filled #17130f.
    - For dark viewers outside the app (a README in a dark GitHub), a `prefers-color-scheme: dark` style swaps them to #f7b83d and #eceff2, so the ink "form" doesn't vanish. The app itself is light only.
    - Add `role="img"` and a `<title>uform</title>`.
-4. **Draw `favicon.svg`:** scale the u by 20/496 (its x-height), centre its ink across, and put its x-height top at y 5.5. Behind it goes a `rect` of 32 × 32 with `rx` 6.
+4. **Draw `favicon.svg`:** scale the u by 20 over the x's top (887 at opsz 28), centre its ink across, and put the x-height at y 5.5. Behind it goes a `rect` of 32 × 32 with `rx` 6.
 5. **Check:** `grep -E "<text|font"` finds nothing in either SVG.
-6. **Rasterise** with headless Chrome (puppeteer-core, `deviceScaleFactor: 1`):
-   - `favicon.ico`: the SVG on a transparent 32 × 32 page, captured with `omitBackground`.
+6. **Rasterise** with headless Chrome at a device scale of 1 (puppeteer-core, or Chrome's own `--headless=new --screenshot --force-device-scale-factor=1`):
+   - `favicon.ico`: the SVG on a transparent 32 × 32 page (`omitBackground`, or `--default-background-color=00000000`).
    - `apple-touch-icon.png`: the SVG on a 180 × 180 page with an ink background.
 
 ## Components
@@ -185,16 +190,16 @@ From `uform_components.ex` and `path_components.ex`:
 |---|---|
 | `panel` | A block of content. `tone="today"` marks the one thing to do now (amber); `tone="sunk"` for secondary content. |
 | `tag` | Small status labels: `neutral`, `primary`, `sun`, `warn`, `danger`, `ai`, and (new) `ok` (done, fits) and `cool` (a reading). |
-| `reading` | Any measured value in running text or a column: a duration (`minutes`, as `Format.duration` writes it, or `fixed` for one decimal on every hour) or other `text` (a date, "3 of 9"), in the mono with the point closed and body-face spaces. Screen readers read one plain copy (`sr-only`) and skip the styled runs (`aria-hidden`); a sentence that gives itself one plain copy passes `sr={false}` to the readings inside it. |
+| `reading` | Any measured value in running text or a column: a duration (`minutes`, as `Format.duration` writes it, or `fixed` for one decimal on every hour), a duration in parts (`text` and `unit`) or other `text` (a date, "3 of 9"), in Host Grotesk 500 with tabular figures; a duration's unit quieter after a no-break space (see Type). `data-reading` marks it for tests. Screen readers read one plain copy (`sr-only`) and skip the styled runs (`aria-hidden`); a sentence that gives itself one plain copy passes `sr={false}` to the readings inside it. |
 | `experience_note` | What years of experience do to every estimate ("−10% for experience"), said once for a list. |
 | `stat` | A figure and its label as one term of a `<dl>`: the label first, the figure under it (a `reading` in the slot), an optional `detail` line and an `extra` slot (a progress bar). Progress sets three in one ruled strip, never as cards. |
 | `field` | A fieldset around a custom control (level picker, day picker). |
 | `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). The picker and `day_picker` take the error state like an input: a used field with errors marks the group (or each day) `aria-invalid`, edges every option in danger and points `aria-describedby` at the message under them. `size="compact"` is the dense row's picker: the word alone on a 32 px chip (44 px on phones), each as wide as its word plus an equal share. `day_picker` lays the week out in seven equal columns. |
 | `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "Added" (to the kit graph), `:user` "Custom". Gaps leaves `:added` out: beside the verbs Add and Remove it reads as "you added this", and a learner can't act on it. |
-| `estimate_bar` | Any explained duration: the signature (see Direction). In a column of rows (Path, Gaps), `scale_minutes`, the list's longest `bar_track/3` (`bar_scale/1`), makes each bar its step's share of the longest, track and hatch inside it, so the column reads as where the hours go. |
-| `struck`, `transfer_phrase`, `why_skipped` | The signature's parts, for a row that lays them out itself (Gaps, the landing page): the struck baseline as a reading ("instead of 14 h"; `fixed` and a size class for the landing hero); the transfer, its saving in cool inside the amber phrase ("−13% from Docker"); a skipped step's reason from `PlanText.skipped_reason_parts/2`, a transfer kept in those colours. `step_card` uses the same. |
-| `step_card`, `path_step` | A path step as a row of the record: from `sm` its hours sit in a right-hand column (the reading, what it's left of, the struck baseline, a small bar), so a list reads as a ledger. `:current` (bright-amber marker; as a row, the caller tints it `bg-sun-soft`), `:pending`, `:done` (ok check; reading kept, no bar, note or reasons), `:skipped` (no level change, reading or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason_parts/2`, and keeps its transfer note), with an `actions` slot; `scale_minutes` passes a list's bar scale to a row's bar. `frame={false}` draws it as a row inside a surface that already frames it; `lead` is a screen's one lead step (Today), its hours at display size; `fold` keeps a long list a ledger: the note and reasons behind a "Why this step" disclosure (a button with `aria-expanded`, named with its step for screen readers) and the actions under the hours column. |
-| `progress_bar`, `budget_meter` | Steps done; the finish date against the deadline (fits / over by N days). Over, the deadline is labelled under its tick and the right end with the finish date. The meter's tags stay lower case ("over by 8 days", "fits, …", "no deadline"): tests pin them. |
+| `estimate_bar` | Any explained duration: the signature (see Direction). A `line` track (`data-track`), the time studied in `sun` with a seam before the cool estimate, the transfer's saving hatched. In a column of rows (Path, Gaps), `scale_minutes`, the list's longest `bar_track/3` (`bar_scale/1`), makes each bar its step's share of the longest, track and hatch inside it, every bar starting at zero on the column's left edge, so the column reads as where the hours go. |
+| `struck`, `transfer_phrase`, `why_skipped` | The signature's parts, for a row that lays them out itself (Gaps, the landing page): the struck baseline as a reading, one line through its figures (`.reading-struck`; "instead of 14 h"; `fixed` and a size class for the landing hero); the transfer, its saving in cool inside the amber phrase ("−13% from Docker"); a skipped step's reason from `PlanText.skipped_reason_parts/2`, a transfer kept in those colours. `step_card` uses the same. |
+| `step_card`, `path_step` | A path step as a row of the record: from `sm` its hours sit in a right-hand column of one width (8rem) down the list, everything in it starting on its left edge: the reading and its struck baseline, what it's left of, a small bar from zero, and the row's actions right under the bar (so they never drop with a transfer line or reasons beside them); a list reads as a ledger. The width is `--hours-col` (`app.css`), which Gaps' rows share. On phones the hours run under the name and the actions sit right under the bar there too, before the transfer line and the disclosures; in the markup the actions come before the disclosures, so Tab follows the eye. `:current` (bright-amber marker; as a row, the caller tints it `bg-sun-soft`), `:pending`, `:done` (ok check; reading kept, no bar, note or reasons), `:skipped` (no level change, reading or bar; it says why, from `skip_reason`, which `path_step` fills from `PlanText.skipped_reason_parts/2`, and keeps its transfer note), with an `actions` slot; `scale_minutes` passes a list's bar scale to a row's bar. `frame={false}` draws it as a row inside a surface that already frames it; `lead` is a screen's one lead step (Today), its hours at display size; `fold` keeps a long list a ledger: the note and reasons behind a "Why this step" disclosure (a button with `aria-expanded`, named with its step for screen readers) and the actions under the hours column. |
+| `progress_bar`, `budget_meter` | Steps done; the finish date against the deadline (fits / over by N days). Over, the overrun past the deadline is `sun` beside the cool (a dark brown read as the same dark run), the deadline is labelled under its tick and the right end with the finish date. The meter's tags stay lower case ("over by 8 days", "fits, …", "no deadline"): tests pin them. |
 | `segmented` | The pace switcher (Sprint / Steady / Gentle with finish dates); on phones the options stack as rows so a full date fits. |
 | `timeline` | Versions or steps in order: a trail on one 1px spine. Steps take chip nodes (`:done`, `:current`, `:pending`, `:skipped`); versions take points on an unbroken spine (`:active`, the version in force, a solid cool square; `:superseded`, a smaller solid `line-strong` square: filled means past, and never hollow, which reads as an unchecked box), so a version trail reads as a log, not a checklist. One kind per timeline. |
 | `diff_list` | A replan diff (the stored path `diff` map), set like a code diff: the change in hours and finish date as one line of readings ("−13.6 h of study, finish 16 days sooner"; no chips); with no step changes it says "Same steps in the same order", adding "their estimates changed" when the hours moved anyway, then each group's rows as one block as wide as its longest row: added on `ok-soft` with a "+", removed on `danger-soft` with a "−", moved on `sunk` under "Moved in the order" (the stored diff keeps a moved step's level, not its old place). |
@@ -219,6 +224,7 @@ From `uform_components.ex` and `path_components.ex`:
   - Auth and settings: the head is left-aligned. Log in and Sign up hold their forms to `max-w-sm` on the canvas under it; Settings is a section per form (a head, a lede that says what saving does, the form in a panel) in the held `max-w-xl` column. One primary at most: the email link on Log in, Sign up, a guest's Add email; a member's Settings has none, since no one form leads.
   - The account menu is a disclosure (a button with `aria-expanded`, no `aria-haspopup`); Escape closes it and returns focus to the button. A guest's log out ends the demo for good, so it asks first in the `log-out-sheet`.
   - The demo's chaos chip (`UFORM_CHAOS=1`) sits before the account menu and always names the active fault in full beside the tabs: there, the account button folds to its avatar and chevron (its name stays for screen readers), so it still ends on the column's edge. The chip's dropdown fades and slides like the account menu.
+  - Profile's edit steps end on one save row, the same element in every state: at rest it says why there is nothing to save beside a quiet, disabled Save (live when saving plans the path); with unsaved changes it says so in a status region, Save turns primary, and the row sticks to the bottom (above the tab bar on phones) as a floating bar, its padding in negative margins so Save never moves. It is `save-row-<step>`, with `data-unsaved` while there are changes.
   - Tables and rows come before cards.
   - Controls are 32 to 40px with a 44px hit target.
   - The accent marks only the primary action, the current selection and state.

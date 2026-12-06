@@ -121,7 +121,7 @@ defmodule UformWeb.GapsProfileReviewTest do
       |> form("#skills-form", %{"profile" => %{"skills" => %{"0" => %{"level" => "3"}}}})
       |> render_change()
 
-      assert has_element?(view, "#unsaved-changes #save-skills:not([disabled])")
+      assert has_element?(view, "#save-row-skills[data-unsaved] #save-skills:not([disabled])")
       view |> form("#skills-form") |> render_submit()
 
       assert_push_event(view, "focus", %{to: "#skills-title", if_lost: true, keep_scroll: true})
