@@ -8,6 +8,7 @@ defmodule UformWeb.Dev.StyleguideLive do
   use UformWeb, :live_view
 
   alias Uform.Coach.{Result, TransferNotes}
+  alias UformWeb.GraphLayout
 
   # {role, [{token, class}]}, in the order docs/design.md lists them.
   @tokens [
@@ -70,7 +71,8 @@ defmodule UformWeb.Dev.StyleguideLive do
        sheet_open?: false,
        diff: @sample_diff,
        names: @names,
-       sessions: @sessions
+       sessions: @sessions,
+       graph: sample_graph()
      )}
   end
 
@@ -597,6 +599,21 @@ defmodule UformWeb.Dev.StyleguideLive do
           </div>
         </.guide_section>
 
+        <.guide_section id="sg-graph" title="Skill graph">
+          <p class="mb-3 max-w-prose text-sm text-ink-muted">
+            Gaps' graph view: every tone, a removed prerequisite and a name too long for its box
+            (the full name is in its title). On a phone it scrolls sideways in its panel.
+          </p>
+          <.panel class="max-w-4xl">
+            <.skill_graph
+              id="sg-skill-graph"
+              layout={@graph}
+              label="A sample goal's skills"
+              class="rounded-card p-4 sm:p-5"
+            />
+          </.panel>
+        </.guide_section>
+
         <.guide_section id="sg-surfaces" title="Panels">
           <div class="grid gap-4 md:grid-cols-3">
             <.panel class="p-5">
@@ -711,6 +728,35 @@ defmodule UformWeb.Dev.StyleguideLive do
       <div class="flex flex-wrap items-center gap-3">{render_slot(@inner_block)}</div>
     </div>
     """
+  end
+
+  # Six skills in three columns, every tone: the goal's own (amber edge),
+  # one to learn first, one known, one the planner skipped and one removed,
+  # which still sits left of what needs it.
+  defp sample_graph do
+    nodes = [
+      %{key: "elixir", label: "Elixir", detail: "known", tone: :known},
+      %{key: "html", label: "HTML", detail: "skipped", tone: :known},
+      %{key: "sql", label: "SQL", detail: "left out", tone: :excluded},
+      %{key: "phoenix", label: "Phoenix", detail: Format.duration(720), tone: :gap},
+      %{key: "ecto", label: "Ecto", detail: Format.duration(384), tone: :goal},
+      %{
+        key: "liveview",
+        label: "Phoenix LiveView with function components",
+        detail: Format.duration(570),
+        tone: :goal
+      }
+    ]
+
+    edges = [
+      {"elixir", "phoenix"},
+      {"html", "phoenix"},
+      {"elixir", "ecto"},
+      {"sql", "ecto"},
+      {"phoenix", "liveview"}
+    ]
+
+    GraphLayout.layout(nodes, edges)
   end
 
   # A saved answer's shape, for the coach-notes states.

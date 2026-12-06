@@ -21,6 +21,12 @@ defmodule UformWeb.GapsLive do
   is patched), or, after the last row, to the skill's Add back. A skill added
   back, or added from the sheet, takes focus to its row's remove button;
   closing the sheet without adding returns focus to "Add a skill".
+
+  A toggle under the header patches `?view=graph` (any other value is the
+  list), which draws the same skills as a graph (`UformWeb.SkillGraph`,
+  laid out by `UformWeb.GraphLayout`), recomputed with every outcome. The
+  graph has no remove buttons, so a skill added there takes focus back to
+  "Add a skill".
   """
   use UformWeb, :live_view
 
@@ -28,7 +34,7 @@ defmodule UformWeb.GapsLive do
   alias Uform.Planning.Requirement
   alias Uform.Profiles
   alias Uform.Profiles.CustomSkill
-  alias UformWeb.{PlanText, PlanUpdates, UformComponents}
+  alias UformWeb.{GraphLayout, PlanText, PlanUpdates, SkillGraph, UformComponents}
 
   @default_level 2
 
@@ -40,10 +46,19 @@ defmodule UformWeb.GapsLive do
         status: :loading,
         confirm: nil,
         adding?: false,
-        goal_keys: MapSet.new()
+        goal_keys: MapSet.new(),
+        view: :list,
+        graph_layout: nil
       )
 
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
+  end
+
+  # `view` is untrusted: "graph" draws the graph, anything else the list.
+  @impl true
+  def handle_params(params, _uri, socket) do
+    view = if params["view"] == "graph", do: :graph, else: :list
+    {:noreply, socket |> assign(view: view) |> assign_graph()}
   end
 
   ## Events
@@ -60,6 +75,9 @@ defmodule UformWeb.GapsLive do
   end
 
   def handle_event("cancel_remove", _params, socket), do: {:noreply, assign(socket, confirm: nil)}
+
+  def handle_event("set_view", params, socket),
+    do: {:noreply, push_patch(socket, to: view_path(params["option"]))}
 
   def handle_event("exclude", %{"key" => key}, socket) when is_binary(key) do
     case find_gap(socket.assigns, key) do
@@ -179,7 +197,8 @@ defmodule UformWeb.GapsLive do
     confirm = socket.assigns.confirm
     levels = Map.new(profile.skills, &{&1.skill_key, &1.level})
 
-    assign(socket,
+    socket
+    |> assign(
       status: :ready,
       goal_title: profile.active_goal.title,
       for_goal: for_goal,
@@ -194,7 +213,19 @@ defmodule UformWeb.GapsLive do
       # another tab may have removed the skill being confirmed
       confirm: if(confirm && Enum.any?(gaps, &(&1.key == confirm.key)), do: confirm)
     )
+    |> assign_graph()
   end
+
+  # The graph is laid out only while it shows, from the outcome's lists.
+  defp assign_graph(%{assigns: %{view: :graph, status: :ready} = assigns} = socket) do
+    {nodes, edges} = SkillGraph.from_gaps(assigns)
+    assign(socket, graph_layout: GraphLayout.layout(nodes, edges))
+  end
+
+  defp assign_graph(socket), do: assign(socket, graph_layout: nil)
+
+  defp view_path("graph"), do: ~p"/gaps?view=graph"
+  defp view_path(_view), do: ~p"/gaps"
 
   defp gaps(%{status: :ready} = assigns), do: assigns.for_goal ++ assigns.needed_first
   defp gaps(_assigns), do: []
@@ -328,14 +359,15 @@ defmodule UformWeb.GapsLive do
 
   # The sheet closes once the skill is added, and focus goes to the new
   # row's remove button (or back to "Add a skill" when what you know already
-  # covers it); on an error the sheet stays open.
+  # covers it, or in the graph, which has no rows); on an error the sheet
+  # stays open.
   defp close_add({:ok, socket}, goal_keys_before) do
     added =
       socket.assigns.goal_keys
       |> MapSet.difference(goal_keys_before)
       |> Enum.find(&find_gap(socket.assigns, &1))
 
-    to = if added, do: "#remove-#{added}", else: "#add-skill"
+    to = if added && socket.assigns.view == :list, do: "#remove-#{added}", else: "#add-skill"
     {:noreply, socket |> assign(adding?: false) |> push_event("focus", %{to: to})}
   end
 
@@ -444,9 +476,22 @@ defmodule UformWeb.GapsLive do
         </:subtitle>
       </.header>
 
+      <.segmented
+        :if={@status in [:loading, :ready]}
+        id="gaps-view"
+        label="Show your skills as"
+        event="set_view"
+        selected={@view}
+        class="mb-8 auto-cols-fr grid-flow-col sm:max-w-xs [&>button]:justify-center"
+      >
+        <:option value={:list}>List</:option>
+        <:option value={:graph}>Graph</:option>
+      </.segmented>
+
       <%= case @status do %>
         <% :loading -> %>
-          <.gaps_skeleton />
+          <.gaps_skeleton :if={@view == :list} />
+          <.graph_skeleton :if={@view == :graph} />
         <% :no_profile -> %>
           <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
@@ -462,6 +507,8 @@ defmodule UformWeb.GapsLive do
               </.button>
             </:actions>
           </.empty_state>
+        <% :ready when @view == :graph -> %>
+          <.graph_view layout={@graph_layout} />
         <% :ready -> %>
           <div class="space-y-10">
             <.to_learn
@@ -527,14 +574,7 @@ defmodule UformWeb.GapsLive do
     <section id="to-learn" aria-labelledby="to-learn-title">
       <div class="flex items-center justify-between gap-4">
         <h2 id="to-learn-title" class="text-lg text-ink">To learn</h2>
-        <.button
-          id="add-skill"
-          variant="primary"
-          phx-click={JS.focus() |> JS.push("open_add")}
-          class="shrink-0"
-        >
-          <.icon name="hero-plus-mini" class="size-4" /> Add a skill
-        </.button>
+        <.add_skill_button />
       </div>
       <p :if={@count > 0} id="to-learn-total" class="mt-1 text-sm text-ink-muted text-pretty">
         <.reading text={to_string(@count)} class="text-ink" /> {Format.noun(@count, "skill")},
@@ -569,6 +609,49 @@ defmodule UformWeb.GapsLive do
           names={@names}
           origins={@origins}
           class={@for_goal != [] && "border-t border-line"}
+        />
+      </.panel>
+    </section>
+    """
+  end
+
+  # The screen's one primary action, heading the list's ledger and the
+  # graph alike, since a new skill lands in both.
+  defp add_skill_button(assigns) do
+    ~H"""
+    <.button
+      id="add-skill"
+      variant="primary"
+      phx-click={JS.focus() |> JS.push("open_add")}
+      class="shrink-0"
+    >
+      <.icon name="hero-plus-mini" class="size-4" /> Add a skill
+    </.button>
+    """
+  end
+
+  # The same skills as a graph, each to the right of what it builds on. The
+  # graph keeps its size and scrolls sideways in its panel once it outgrows
+  # it (on a phone, or from four columns on).
+  attr :layout, GraphLayout, required: true
+
+  defp graph_view(assigns) do
+    ~H"""
+    <section id="graph-view" aria-labelledby="graph-view-title">
+      <div class="flex items-center justify-between gap-4">
+        <h2 id="graph-view-title" class="text-lg text-ink">How your skills connect</h2>
+        <.add_skill_button />
+      </div>
+      <p class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
+        Each skill sits to the right of the skills it builds on, and your goal's own
+        skills have an amber edge. To remove one, use the list.
+      </p>
+      <.panel class="mt-3">
+        <.skill_graph
+          id="skill-graph"
+          layout={@layout}
+          label="How your skills connect"
+          class="rounded-card p-4 sm:p-5"
         />
       </.panel>
     </section>
@@ -982,6 +1065,23 @@ defmodule UformWeb.GapsLive do
             remove
           />
         </div>
+      </div>
+    </div>
+    """
+  end
+
+  # The graph view's shape while the socket connects: the head with its
+  # action, the lede, then the panel the graph fills.
+  defp graph_skeleton(assigns) do
+    ~H"""
+    <div id="gaps-loading" role="status" aria-label="Loading your gaps" aria-busy="true">
+      <div class="flex items-center justify-between gap-4">
+        <div class="skeleton h-5 w-48" />
+        <div class="skeleton h-10 w-32 shrink-0 max-sm:h-11" />
+      </div>
+      <div class="skeleton mt-1.5 h-3.5 w-96 max-w-full" />
+      <div class="mt-3 rounded-card border border-line bg-surface p-4 sm:p-5">
+        <div class="skeleton h-64 w-full" />
       </div>
     </div>
     """

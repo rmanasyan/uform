@@ -1,0 +1,93 @@
+defmodule UformWeb.SkillGraphTest do
+  use ExUnit.Case, async: true
+
+  alias Uform.Planning.{Requirement, Step}
+  alias UformWeb.{GraphLayout, SkillGraph}
+
+  doctest UformWeb.SkillGraph
+
+  defp req(key, reasons, current \\ 0),
+    do: %Requirement{key: key, current: current, target: 2, importance: :core, reasons: reasons}
+
+  defp step(key, minutes, reasons \\ []) do
+    %Step{
+      key: key,
+      name: key,
+      from: 0,
+      to: 2,
+      minutes: minutes,
+      base_minutes: minutes,
+      importance: :core,
+      reasons: reasons
+    }
+  end
+
+  # Gaps' assigns for a small goal: Phoenix and Ecto for the goal, Elixir
+  # needed first, HTML known, functional programming skipped, and SQL (a
+  # prerequisite of Ecto) and Docker removed.
+  defp assigns do
+    fp = step("functional-programming", 20, [{:prerequisite_of, "elixir"}])
+
+    %{
+      for_goal: [req("phoenix", [:goal]), req("ecto", [:goal])],
+      needed_first: [req("elixir", [{:prerequisite_of, "ecto"}, {:prerequisite_of, "phoenix"}])],
+      met: [req("html", [{:prerequisite_of, "phoenix"}], 3)],
+      skipped: [fp],
+      removed: [%{key: "sql", needed_by: ["ecto"]}, %{key: "docker", needed_by: nil}],
+      steps: %{
+        "phoenix" => step("phoenix", 384),
+        "ecto" => step("ecto", 45),
+        "elixir" => step("elixir", 600),
+        "functional-programming" => fp
+      },
+      names: %{
+        "phoenix" => "Phoenix",
+        "ecto" => "Ecto",
+        "elixir" => "Elixir",
+        "html" => "HTML",
+        "functional-programming" => "Functional programming",
+        "sql" => "SQL"
+      }
+    }
+  end
+
+  test "gives each skill its tone, name and detail" do
+    {nodes, _edges} = SkillGraph.from_gaps(assigns())
+
+    assert Enum.sort_by(nodes, & &1.key) == [
+             %{key: "docker", label: "docker", detail: "left out", tone: :excluded},
+             %{key: "ecto", label: "Ecto", detail: "45 min", tone: :goal},
+             %{key: "elixir", label: "Elixir", detail: "10 h", tone: :gap},
+             %{
+               key: "functional-programming",
+               label: "Functional programming",
+               detail: "skipped",
+               tone: :known
+             },
+             %{key: "html", label: "HTML", detail: "known", tone: :known},
+             %{key: "phoenix", label: "Phoenix", detail: "6.4 h", tone: :goal},
+             %{key: "sql", label: "SQL", detail: "left out", tone: :excluded}
+           ]
+  end
+
+  test "draws an edge from each prerequisite to what builds on it" do
+    {_nodes, edges} = SkillGraph.from_gaps(assigns())
+
+    assert Enum.sort(edges) == [
+             {"elixir", "ecto"},
+             {"elixir", "phoenix"},
+             {"functional-programming", "elixir"},
+             {"html", "phoenix"},
+             {"sql", "ecto"}
+           ]
+  end
+
+  test "a removed prerequisite still sits left of the skill that needs it" do
+    {nodes, edges} = SkillGraph.from_gaps(assigns())
+    placed = nodes |> GraphLayout.layout(edges) |> Map.fetch!(:nodes) |> Map.new(&{&1.key, &1})
+
+    assert placed["sql"].tone == :excluded
+    assert placed["sql"].layer < placed["ecto"].layer
+    assert placed["docker"].layer == 0
+  end
+end

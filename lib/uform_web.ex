@@ -88,6 +88,7 @@ defmodule UformWeb do
       # Core UI components and uform's own domain components
       import UformWeb.CoreComponents
       import UformWeb.UformComponents
+      import UformWeb.GraphComponents
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS
