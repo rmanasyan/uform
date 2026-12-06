@@ -9,7 +9,8 @@ defmodule UformWeb.GapsGraphTest do
   import Phoenix.LiveViewTest
   import Uform.ProfilesFixtures
 
-  alias Uform.Paths
+  alias Uform.{Paths, Profiles}
+  alias Uform.Skills.Pack
 
   setup :register_and_log_in_user
 
@@ -168,5 +169,42 @@ defmodule UformWeb.GapsGraphTest do
     assert has_element?(view, "#skill-graph-edge-elixir-u-distributed-systems-with-elixir")
     # no remove button to land on in the graph, so focus returns to the action
     assert_push_event(view, "focus", %{to: "#add-skill"})
+  end
+
+  test "a skill map's names wrap on two lines, as /domain draws them; a catalog goal's keep one",
+       %{conn: conn, scope: scope} do
+    {:ok, view, _html} = live(conn, ~p"/gaps?view=graph")
+
+    assert has_element?(
+             view,
+             "#skill-graph-node-functional-programming text",
+             "Functional Programm…"
+           )
+
+    assert has_element?(view, "#skill-graph-text rect[height='48']")
+
+    pack = %Pack{
+      title: "Scuba diving",
+      skills: [
+        %Pack.Skill{id: "row-1", name: "Buoyancy control", level: 2, hours: 6, origin: :ai},
+        %Pack.Skill{
+          id: "row-2",
+          name: "Marine life and reef etiquette",
+          level: 2,
+          hours: 4,
+          requires: ["row-1"],
+          origin: :ai
+        }
+      ]
+    }
+
+    {:ok, _goal} = Profiles.adopt_pack(scope, pack)
+    {:ok, view, _html} = live(conn, ~p"/gaps?view=graph")
+
+    node = "#skill-graph-node-u-marine-life-and-reef-etiquette"
+    assert has_element?(view, "#{node} text", "Marine life and reef")
+    assert has_element?(view, "#{node} text", "etiquette")
+    refute has_element?(view, "#{node} text", "…")
+    assert has_element?(view, "#skill-graph-text rect[height='64']")
   end
 end

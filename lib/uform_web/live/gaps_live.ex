@@ -25,9 +25,10 @@ defmodule UformWeb.GapsLive do
   A compact toggle among the header's actions patches `?view=graph` (any
   other value is the list), which draws the same skills as a graph
   (`UformWeb.SkillGraph`, laid out by `UformWeb.GraphLayout`), recomputed
-  with every outcome. Its panel takes the column's width; a graph wider
-  than that scrolls inside it, and a caption says so. The graph has no
-  remove buttons, so a skill added there takes focus back to "Add a skill".
+  with every outcome; a skill map's names take two lines, as on /domain.
+  Its panel takes the column's width; a graph wider than that scrolls
+  inside it, and a caption says so. The graph has no remove buttons, so a
+  skill added there takes focus back to "Add a skill".
   """
   use UformWeb, :live_view
 
@@ -204,6 +205,7 @@ defmodule UformWeb.GapsLive do
     |> assign(
       status: :ready,
       goal_title: profile.active_goal.title,
+      goal_source: profile.active_goal.source,
       for_goal: for_goal,
       needed_first: needed_first,
       steps: steps,
@@ -228,10 +230,13 @@ defmodule UformWeb.GapsLive do
     end)
   end
 
-  # The graph is laid out only while it shows, from the outcome's lists.
+  # The graph is laid out only while it shows, from the outcome's lists. A
+  # skill map's names (from outside the catalog, often the AI's) wrap on two
+  # lines, as /domain drew them before the map was adopted.
   defp assign_graph(%{assigns: %{view: :graph, status: :ready} = assigns} = socket) do
     {nodes, edges} = SkillGraph.from_gaps(assigns)
-    assign(socket, graph_layout: GraphLayout.layout(nodes, edges))
+    lines = if assigns.goal_source == :pack, do: 2, else: 1
+    assign(socket, graph_layout: GraphLayout.layout(nodes, edges, label_lines: lines))
   end
 
   defp assign_graph(socket), do: assign(socket, graph_layout: nil)
