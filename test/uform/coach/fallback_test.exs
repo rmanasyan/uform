@@ -113,4 +113,27 @@ defmodule Uform.Coach.FallbackTest do
       assert notes.micro_task =~ "Spend 20 minutes on the official Target"
     end
   end
+
+  describe "syllabus/2" do
+    setup do
+      %{step: %PathStep{skill_key: "target", name: "Target"}}
+    end
+
+    test "standard phases fit a small total", %{step: step} do
+      syllabus = Fallback.syllabus(step, 2)
+
+      assert Enum.map(syllabus.topics, & &1.title) == ["Get set up", "Core ideas"]
+    end
+
+    test "five phases with weights, at most, and no carry", %{step: step} do
+      syllabus = Fallback.syllabus(step, 12)
+
+      assert Enum.map(syllabus.topics, & &1.sessions) == [1, 3, 3, 2, 1]
+
+      assert hd(syllabus.topics).goal ==
+               "Install what you need and run your first Target example."
+
+      assert Enum.all?(syllabus.topics, &(&1.carry.from == "none" and &1.carry.note == ""))
+    end
+  end
 end

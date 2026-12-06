@@ -6,7 +6,7 @@ defmodule Uform.Coach.Fallback do
   text and the goal template whose title shares the most words with it.
   """
 
-  alias Uform.Coach.{GoalInterpretation, Text, TransferNotes}
+  alias Uform.Coach.{GoalInterpretation, StepSyllabus, Text, TransferNotes}
   alias Uform.Paths.PathStep
   alias Uform.Skills.{GoalTemplate, Graph}
 
@@ -82,6 +82,36 @@ defmodule Uform.Coach.Fallback do
       "Build or change something small with #{step.name} using only the official docs.",
       "Say where #{step.name} differs from #{source}."
     ]
+  end
+
+  @phases [
+    {"Get set up", "Install what you need and run your first %s example.", 1},
+    {"Core ideas", "Learn the main ideas of %s and how they fit together.", 3},
+    {"Practise", "Practise the everyday moves in %s until they feel familiar.", 3},
+    {"Build something small", "Build a small thing with %s from start to finish.", 2},
+    {"Review", "Look back at what you built in %s and fill the gaps.", 1}
+  ]
+
+  @doc """
+  The standard topic list for a step when the model gave none: the first
+  `min(5, total)` of five phases (set up, core ideas, practise, build, review)
+  weighted 1, 3, 3, 2, 1, with no carry-overs.
+  """
+  @spec syllabus(PathStep.t(), pos_integer()) :: StepSyllabus.t()
+  def syllabus(%PathStep{} = step, total) when is_integer(total) and total > 0 do
+    topics =
+      @phases
+      |> Enum.take(min(5, total))
+      |> Enum.map(fn {title, goal, weight} ->
+        struct!(StepSyllabus.Topic,
+          title: title,
+          goal: String.replace(goal, "%s", step.name),
+          sessions: weight,
+          carry: struct!(StepSyllabus.Topic.Carry, from: "none", note: "")
+        )
+      end)
+
+    %StepSyllabus{topics: topics}
   end
 
   defp matched_skills(lower, graph) do

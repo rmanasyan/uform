@@ -44,7 +44,9 @@ defmodule Uform.Coach.Prompts do
   """
   @spec transfer_notes(map(), %{String.t() => String.t()}, %{String.t() => 1..4}, map()) ::
           %{system: String.t(), prompt: String.t()}
-  def transfer_notes(step, names, levels, %{goal_title: goal, session_minutes: minutes}) do
+  def transfer_notes(step, names, levels, %{goal_title: goal, session_minutes: minutes} = context) do
+    said = Map.get(context, :already_said, [])
+
     system = """
     You are a learning coach writing notes for one step of a learner's path.
     Say what carries over from the skills the learner already knows, what works differently, \
@@ -53,6 +55,7 @@ defmodule Uform.Coach.Prompts do
     adjust is advice only: "shorten" with a pct from 5 to 30 when what they know covers part of \
     the step, "skip" when they likely know it all, otherwise "keep" with pct 0. Give a short reason.
     micro_task is one concrete task that takes about 20 minutes, whatever the session length.
+    Don't repeat anything in <already_said> or the planner's transfer note; fewer carries_over is fine.
     Keep every item under 250 characters, the micro_task too, and finish each sentence.
     Use backticks only around code, commands and file names; no other Markdown.
     doc_links are official docs only, from these hosts: #{Enum.join(DocLinks.hosts(), ", ")}. \
@@ -74,6 +77,10 @@ defmodule Uform.Coach.Prompts do
     </known_skills>
 
     <goal>#{strip_angles(goal)}</goal>
+
+    <already_said>
+    #{said_lines(said)}
+    </already_said>
     Session length: #{minutes} minutes
     """
 
