@@ -417,7 +417,7 @@ defmodule UformWeb.TodayLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} active={:today}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} chaos={@chaos} active={:today}>
       <.header>
         <%!-- the local date arrives with the socket, so the UTC date never flashes --%>
         {if @status == :loading, do: "Today", else: Format.long_date(@today)}
@@ -476,7 +476,6 @@ defmodule UformWeb.TodayLive do
             next_up={@next_up}
           />
       <% end %>
-      <.chaos_panel :if={@chaos} chaos={@chaos} />
     </Layouts.app>
     """
   end

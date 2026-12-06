@@ -65,7 +65,7 @@ defmodule UformWeb.ProgressLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} active={:progress}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} chaos={@chaos} active={:progress}>
       <.header>Progress</.header>
 
       <%= case @status do %>
@@ -86,7 +86,6 @@ defmodule UformWeb.ProgressLive do
             <.versions versions={@versions} progress={@progress} names={@names} today={@today} />
           </div>
       <% end %>
-      <.chaos_panel :if={@chaos} chaos={@chaos} />
     </Layouts.app>
     """
   end

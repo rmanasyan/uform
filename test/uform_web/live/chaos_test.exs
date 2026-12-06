@@ -43,7 +43,7 @@ defmodule UformWeb.ChaosTest do
     end
 
     test "the panel shows on every screen", %{conn: conn} do
-      for path <- [~p"/today", ~p"/path", ~p"/progress", ~p"/profile"] do
+      for path <- [~p"/today", ~p"/path", ~p"/gaps", ~p"/progress", ~p"/profile"] do
         {:ok, view, _html} = live(conn, path)
         assert has_element?(view, "#chaos-panel")
       end
@@ -73,7 +73,21 @@ defmodule UformWeb.ChaosTest do
       assert has_element?(view, "#chaos-state", "off")
     end
 
-    test "the dock names the active fault", %{conn: conn} do
+    test "the chip sits in the top bar and is closed by default", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+      assert has_element?(view, "header #chaos-panel #chaos-toggle[aria-expanded=false]")
+      assert has_element?(view, "header #chaos-panel #chaos-options.hidden")
+      refute has_element?(view, "main #chaos-panel")
+    end
+
+    test "every fault has a short label for the chip" do
+      for fault <- Chaos.faults() do
+        html = render_component(&UformWeb.UformComponents.chaos_panel/1, chaos: %{fault: fault})
+        assert html =~ "Chaos: "
+      end
+    end
+
+    test "the chip names the active fault", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/today")
       choose(view, "rate_limited")
       assert has_element?(view, "#chaos-state", "429")

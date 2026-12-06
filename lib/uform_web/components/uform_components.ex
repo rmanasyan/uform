@@ -2218,15 +2218,17 @@ defmodule UformWeb.UformComponents do
     rate_limited: "429",
     overloaded: "529",
     malformed_json: "malformed JSON",
-    off_graph: "off catalog",
+    off_graph: "unknown skill",
     refusal: "refusal"
   }
 
   @doc """
-  The demo's chaos dock: a small fixed control at the bottom of the screen
-  (above the tab bar on phones) that always names the active fault, with the
-  options behind a disclosure. `chaos` is `%{fault: atom}`; the
-  `UformWeb.ChaosHook` handles `set_chaos`. Render it with `:if={@chaos}`.
+  The demo's chaos control: a compact chip in the top bar that always names
+  the active fault ("Chaos: 429"), with the options in a dropdown below the
+  bar, like the account menu. Escape and a click outside close it and
+  focus returns to the chip. `chaos` is `%{fault: atom}`; the
+  `UformWeb.ChaosHook` handles `set_chaos`. `Layouts.app` renders it when
+  its `chaos` attr is set.
   """
   attr :chaos, :map, required: true
 
@@ -2237,31 +2239,40 @@ defmodule UformWeb.UformComponents do
       |> assign(:short, Map.fetch!(@chaos_short, assigns.chaos.fault))
 
     ~H"""
-    <aside
+    <div
       id="chaos-panel"
-      aria-label="Chaos"
-      class={[
-        "fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-4 z-30 w-72 max-w-[calc(100vw-2rem)]",
-        "rounded-card border border-line bg-surface p-3 shadow-float shell:right-6 shell:bottom-4 shell:left-auto"
-      ]}
+      class="relative"
+      phx-click-away={hide_chaos()}
+      phx-window-keydown={escape_chaos()}
+      phx-key="escape"
     >
-      <div class="flex items-center justify-between gap-2">
-        <.disclosure
-          id="chaos-toggle"
-          aria-controls="chaos-options"
-          phx-click={
-            JS.toggle(to: "#chaos-options")
-            |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#chaos-toggle")
-          }
-        >
-          <span id="chaos-state" class="font-medium text-ink">Chaos: {@short}</span>
-        </.disclosure>
-        <.tag tone="warn">Demo only</.tag>
-      </div>
-      <div id="chaos-options" class="hidden">
-        <.form for={%{}} id="chaos-form" phx-change="set_chaos" class="mt-2">
+      <button
+        id="chaos-toggle"
+        type="button"
+        phx-click={toggle_chaos()}
+        aria-expanded="false"
+        aria-controls="chaos-options"
+        class={[
+          "press group flex h-9 items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 max-sm:h-11",
+          "text-sm font-medium text-ink transition-[background-color,transform] duration-(--motion-fast) ease-out-soft",
+          "hover:bg-sunk aria-expanded:bg-sunk"
+        ]}
+      >
+        <span id="chaos-state" class="truncate whitespace-nowrap">Chaos: {@short}</span>
+        <.tag tone="neutral" class="max-sm:hidden">Demo only</.tag>
+        <.icon
+          name="hero-chevron-down-mini"
+          class="size-4 shrink-0 text-ink-muted transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-180"
+        />
+      </button>
+      <div
+        id="chaos-options"
+        class="absolute right-0 z-50 mt-2 hidden w-72 max-w-[calc(100vw-2rem)] rounded-card bg-surface p-3 shadow-float"
+      >
+        <.form for={%{}} id="chaos-form" phx-change="set_chaos">
           <fieldset>
             <legend class="text-sm text-ink-muted">
+              <.tag tone="neutral" class="mr-1">Demo only</.tag>
               Make AI calls fail on purpose. Anything the AI writes falls back and the app keeps working.
             </legend>
             <div class="mt-2 grid gap-1">
@@ -2269,10 +2280,10 @@ defmodule UformWeb.UformComponents do
                 :for={{fault, label} <- @options}
                 for={"chaos-#{fault}"}
                 class={[
-                  "flex min-h-11 cursor-pointer items-center gap-3 rounded-field px-3 py-2",
+                  "flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-3 py-2",
                   "transition-[background-color] duration-(--motion-fast) ease-out-soft",
                   "not-has-checked:hover:bg-sunk",
-                  "has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-[inset_0_0_0_1px_var(--color-primary)]"
+                  "has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-selected"
                 ]}
               >
                 <input
@@ -2289,7 +2300,32 @@ defmodule UformWeb.UformComponents do
           </fieldset>
         </.form>
       </div>
-    </aside>
+    </div>
     """
+  end
+
+  defp toggle_chaos do
+    JS.toggle(
+      to: "#chaos-options",
+      time: 120,
+      in:
+        {"transition-[opacity,transform] ease-out-soft duration-(--motion-fast)",
+         "opacity-0 -translate-y-1", "opacity-100 translate-y-0"},
+      out:
+        {"transition-opacity ease-in-soft duration-(--motion-fast)", "opacity-100", "opacity-0"}
+    )
+    |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#chaos-toggle")
+  end
+
+  defp hide_chaos(js \\ %JS{}) do
+    js
+    |> JS.hide(to: "#chaos-options")
+    |> JS.set_attribute({"aria-expanded", "false"}, to: "#chaos-toggle")
+  end
+
+  # Escape closes an open dropdown and returns focus to the chip; closed, the
+  # selector matches nothing and focus stays put.
+  defp escape_chaos do
+    JS.focus(to: "#chaos-toggle[aria-expanded=true]") |> hide_chaos()
   end
 end

@@ -64,6 +64,10 @@ defmodule UformWeb.Layouts do
   attr :active, :atom, default: nil, doc: "the current section"
   attr :width, :string, default: "default", values: ~w(narrow default wide)
 
+  attr :chaos, :map,
+    default: nil,
+    doc: "the demo's chaos state (`%{fault: atom}`); a chip in the bar when set"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -116,6 +120,7 @@ defmodule UformWeb.Layouts do
           </ul>
         </nav>
         <div class="ml-auto flex items-center gap-2">
+          <.chaos_panel :if={@chaos} chaos={@chaos} />
           <.account_menu :if={@user} user={@user} guest?={@guest?} active={@active} />
           <div :if={!@user} class="flex items-center gap-1 sm:gap-2">
             <.button

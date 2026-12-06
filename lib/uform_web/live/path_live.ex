@@ -326,7 +326,7 @@ defmodule UformWeb.PathLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} active={:path}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} chaos={@chaos} active={:path}>
       <.header>
         {if @status == :ready, do: @goal_title, else: "Your path"}
         <:subtitle :if={@status == :ready}>
@@ -363,7 +363,6 @@ defmodule UformWeb.PathLive do
             <.skipped :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
           </div>
       <% end %>
-      <.chaos_panel :if={@chaos} chaos={@chaos} />
     </Layouts.app>
     """
   end

@@ -569,8 +569,13 @@ defmodule UformWeb.Dev.StyleguideLive do
           </div>
         </.guide_section>
 
-        <.guide_section id="sg-chaos" title="Chaos panel">
-          <.chaos_panel chaos={%{fault: :overloaded}} />
+        <.guide_section id="sg-chaos" title="Chaos chip">
+          <p class="mb-3 text-sm text-ink-muted">
+            In the top bar when UFORM_CHAOS=1; the options open in a dropdown.
+          </p>
+          <div class="flex min-h-96 justify-end">
+            <.chaos_panel chaos={%{fault: :overloaded}} />
+          </div>
         </.guide_section>
 
         <.guide_section id="sg-feedback" title="Toasts, flash, empty and loading">

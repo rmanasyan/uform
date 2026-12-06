@@ -432,7 +432,7 @@ defmodule UformWeb.GapsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} active={:gaps}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} chaos={@chaos} active={:gaps}>
       <.header>
         Your gaps
         <:subtitle :if={@status == :ready}>

@@ -615,7 +615,7 @@ defmodule UformWeb.ProfileLive do
     assigns = assign(assigns, unsaved?: unsaved?(assigns), replannable?: replannable?(assigns))
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} active={:profile}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} chaos={@chaos} active={:profile}>
       <.header>
         Your profile
         <:subtitle :if={@loaded?}>
@@ -666,7 +666,6 @@ defmodule UformWeb.ProfileLive do
         <% @step == :availability -> %>
           <.availability_step mode={@mode} form={@form} unsaved?={@unsaved?} />
       <% end %>
-      <.chaos_panel :if={@chaos} chaos={@chaos} />
     </Layouts.app>
     """
   end
