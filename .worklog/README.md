@@ -14,7 +14,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 |---|---|
 | Stack you built in | Elixir 1.20 / OTP 29, Phoenix 1.8 (LiveView), PostgreSQL |
 | Interface (API, CLI, UI, other) | Web UI (Phoenix LiveView) |
-| Coding agent(s) and model(s) | Claude Code (desktop app) with Claude Opus 5.5, plus the public superpowers skills plugin |
+| Coding agent(s) and model(s) | Claude Code (desktop app) with Claude Opus 5.5; subagents on Opus, Sonnet 5.5 or Haiku 5.5 by task; plus the public superpowers skills plugin |
 | LLM used in the agent feature | Claude Opus 5.5 (`claude-opus-5-5`) through the Messages API |
 | Extensions built, if any | Skill graph (server-drawn SVG on Gaps); calendar (.ics) and Markdown export; any-domain skill maps (AI draft, review, make it my goal); deploy at uform.mnsn.pro with rate limits |
 
@@ -30,7 +30,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** LiveView gives a rich real-time UI without a JS app, and OTP supervision, timeouts and `start_async` are the idiomatic answer to failing LLM calls. Trade-off: dynamic typing, in a paradigm I still read slowly.
 - **Agent's role:** the agent compared both stacks against the scoring rules and recommended Elixir. I made the call. It then installed the toolchain and ran `mix phx.new`.
 - **Commits:** `83477e2`, `04c77ec`
-- **Looking back:** filled in on day 5
+- **Looking back:** I'd pick Elixir again: `start_async`, timeouts and supervision carried D11's deadlines and fallbacks with little extra machinery, and LiveView kept every screen in one language. With more time I'd learn enough to review the pure core myself, not only through agent reviewers.
 
 ### D2. Drive the build from a PRD, with enforced decision trailers
 
@@ -41,8 +41,8 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** the PRD and milestone plans live in `docs/`, and the work is done by subagents with review gates; Claude Code hooks, subagents and commands, plus Tidewave MCP; git hooks reject unknown or misplaced `Decision:` trailers; day 3: session logs exported as the conversation only (images, signatures and internal records dropped, secrets and identity redacted at run time), with a leak check in pre-commit and CI.
 - **Why:** the plans carry the design across fresh agent contexts, and the hooks make the work-log rules hard to forget. Trade-off: about an hour of setup before any product code.
 - **Agent's role:** the agent ran a brainstorming session, asked the clarifying questions and wrote the PRD. I made the product calls: the signature features, scope, auth, no daisyUI, and Dokploy. It wrote the hooks test-first.
-- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`, `bdd4974`
-- **Looking back:** filled in on day 5
+- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`, `bdd4974`, `c2131ef`
+- **Looking back:** Worth the hour: the plan and ledger files carried rulings across fresh agent contexts, and the hook kept each decision's commits listable. I'd isolate parallel worktrees from day one; they shared one dev AI budget and set off each other's live reloads.
 
 ### D3. Test the pure core first, and gate every push on the same checks
 
@@ -54,7 +54,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** invariants catch ordering bugs that examples miss, and mocks keep tests fast and free. Trade-off: browser checks stay manual (qa-verifier at the gates).
 - **Agent's role:** the agent proposed the strategy and wired the tooling. When Sobelow flagged the missing CSP, it added a nonce-based CSP plug, test-first, instead of silencing the check.
 - **Commits:** `1d81cbd`, `773b1b9`
-- **Looking back:** filled in on day 5
+- **Looking back:** I'd keep the properties and mocks: over 1,400 tests and no live calls. Browser checks still caught what LiveViewTest missed, like a Gate D blocker where the pace buttons sent an empty value, so with more time I'd script the demo path end to end.
 
 ### D4. Keep the curriculum as versioned data files compiled into a pure graph
 
@@ -66,7 +66,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** curriculum changes are reviewable diffs, the algorithms do no IO, and bad references fail at compile time. Trade-off: a new kit-level skill needs a deploy.
 - **Agent's role:** the agent proposed the layout and drafted the curriculum data. I review the printed plan for Alex at Gate B.
 - **Commits:** `45f6b3a`, `adccf64`, `223a318`, `fb4b827`, `68febc2`, `9a364bc`, `51d45f5`, `adb4311`
-- **Looking back:** filled in on day 5
+- **Looking back:** The layout held: the catalog files were last touched on day 2, and day 3's skill maps went in as custom skills in the database, so the deploy-per-skill cost never came up. I'd check the agent-drafted prerequisites against more than one persona.
 
 ### D5. Estimate time from level bands, transfer and real weekly availability
 
@@ -78,7 +78,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** every number can be explained on screen and tested, and the LLM may only explain or nudge within ±30%. Trade-off: the estimates are coarse.
 - **Agent's role:** the agent proposed the model and the constants. I chose the signature features (skip what you know, fits your real life) that it serves. While building, the controlling agent ruled that prerequisites expand only from gaps (a skill you already have covers its own prerequisites) and tuned the demo data (functional programming complexity 0.5 plus a React→FP affinity) so the plan visibly skips what Alex knows.
 - **Commits:** `212dfcb`, `603656d`, `8bac591`, `01366e1`, `d087389`, `d787069`, `3da0abf`, `fe455f0`, `91b98a5`, `190ba4a`, `d6e02bd`, `423ee60`, `1d3add1`, `cb02d56`
-- **Looking back:** filled in on day 5
+- **Looking back:** Deterministic bands were the right base: every number can be explained on screen. But the constants were tuned on one persona, down to a React→FP affinity so Alex visibly skips, and never checked against real study time; next I'd calibrate them from logged sessions.
 
 ### D6. Order steps with our own priority topological sort in a pure core
 
@@ -90,7 +90,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** about 50 lines, no dependency, a deterministic order, and properties that check prerequisites-first on random graphs. Trade-off: we own the edge cases.
 - **Agent's role:** the agent chose the algorithm and wrote the property tests first. I accepted it as part of the PRD. Day 3: the agent traced a Gaps/Path split from the M3.5 reviews to transfer taken from starting levels, and chose this over making Gaps read the stored estimates.
 - **Commits:** `7b85b60`, `c2845e9`, `01366e1`, `d087389`, `d787069`, `3da0abf`, `488a32f`, `190ba4a`, `d6e02bd`, `423ee60`, `65dacc3`, `d2ff573`, `a1390a2`
-- **Looking back:** filled in on day 5
+- **Looking back:** Kahn's ordering held; the estimates attached to it didn't. Gate D found Gaps and Path disagreeing on Ecto (−15% against −8%), and the root cause, transfer from starting levels, took a second fix on day 3. I'd write the estimate-stability property first.
 
 ### D7. Use phx.gen.auth accounts with a one-click guest demo
 
@@ -101,8 +101,8 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** Phoenix 1.8 phx.gen.auth (magic link, scopes, pbkdf2), with a nullable email for guests. "Try the demo" creates a guest seeded with persona Alex, which expires after 7 days. Production mail goes through iCloud SMTP. Day 3: the seed drops Docker after version 1, before any progress, so Progress shows version 2 with the landing page's diff; Alex's skills get varied years; day 3: `mix uform.demo.reset` reseeds the dev learner for the video, keeping the coach answers already written for the same steps.
 - **Why:** the generator is the idiomatic Phoenix answer, and its Scope pattern isolates every query by user. Guests remove signup friction. Trade-off: an email provider in production, plus a purge job.
 - **Agent's role:** the agent first proposed guest-only accounts. I asked whether my iCloud SMTP would work with phx.gen.auth, which turned it into real accounts plus a guest demo. Day 3: the agent seeded the replan before progress so its diff matches the landing page; I approved varied skill years.
-- **Commits:** `6915d5d`, `393c75e`, `6eb8e87`, `6f0f9e3`, `ed622ef`, `fe3138d`, `c75efe7`, `9f65097`, `11a53d7`
-- **Looking back:** filled in on day 5
+- **Commits:** `6915d5d`, `393c75e`, `6eb8e87`, `6f0f9e3`, `ed622ef`, `fe3138d`, `c75efe7`, `9f65097`, `11a53d7`, `6bbf8b7`, `d288287`
+- **Looking back:** Real accounts were the better call, and came from my SMTP question, not the first proposal; magic links arrive in production. Still, guests are told to add an email to keep their path, never that it's deleted after seven days.
 
 ### D8. Persist versioned paths and derive the schedule on read
 
@@ -114,7 +114,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** a replan is a pure function plus one Multi, "I missed yesterday" is just a recompute from today, and no stale planned rows exist. Trade-off: the schedule is recomputed on every view, which is cheap at this size.
 - **Agent's role:** the agent derived the tables from the pure core's structs and chose derived schedules. The PRD's original table list was revised after the M1 review.
 - **Commits:** `63db438`, `30de38d`, `f7ec98d`, `6eb8e87`, `b7fdb02`, `980162d`, `d66f4d9`, `6a6803b`, `428d25a`, `fe592ca`, `2cdbf13`, `d75be19`, `947c5be`, `4b7e377`, `fdb3ff7`, `4903079`, `ec3fba6`, `5c55116`, `2ee8849`, `3e84db2`, `6c383fb`, `46e81ef`, `a5db4c0`, `5bf6047`
-- **Looking back:** filled in on day 5
+- **Looking back:** Deriving the schedule paid off: a missed day is a recompute, and both exports reuse it. Gaps remain: no stored time zone (today is the browser's date), and done steps carry only from the previous version, so leaving a skill map doesn't restore older ones.
 
 ### D9. Build the UI in LiveView with our own design system
 
@@ -126,7 +126,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** one language end to end, the design is ours to change, and every component state is visible in one place. Trade-off: we build and test every component ourselves.
 - **Agent's role:** I set the rule (no daisyUI). The first pass was the agent's direction with the frontend-design skill (mist, spruce and sunrise; Geologica display face; an estimate bar that hatches the time transfer saves) with its components and screens, which I judged generated. I chose the Hallmark skill and asked for light only and a one-face wordmark with only the "u" coloured; the agent ran the Hallmark redesign (theme, tokens, wordmark, components, every screen), with design and code reviews at each step, and checked contrast. For page width the agent mocked three options and then each screen's split on the live app; I picked the wide column with side columns.
 - **Commits:** `aa593e0`, `9126bc1`, `d6a63ea`, `dbee4cd`, `ef8ff1e`, `a6e27c9`, `e759101`, `23d6f62`, `eb48553`, `81a8cc3`, `ef1c04b`, `1ca6ad6`, `a70c4e7`, `f37319d`, `8a05f33`, `42c8edc`, `e2493c6`, `b3c5ae9`, `65e6e74`, `1de17e4`, `9230460`, `600fd1a`, `c5a315f`, `629a8e5`, `f02ccaf`, `add2477`, `1446d70`, `1a8312d`, `d1ca416`, `934cd1f`, `c69b546`, `169e133`, `32cd67e`, `8f56a0f`, `48fcd17`, `7bae820`, `371cf35`, `63ea789`, `b6e95d8`, `f171f70`, `679a939`, `af6e564`, `da6db93`, `25e2039`, `5023aba`, `38df280`, `e97925a`, `c75efe7`, `f07c456`, `62f07fd`, `993f210`, `02277f5`, `d4ae343`, `7ef920e`, `17c8155`, `53b9eb9`, `4627c2f`, `81cd1ba`, `bf75619`, `cc3c3fa`, `a15ab4e`, `d660b43`, `4fe4057`, `fb566b8`, `b922658`, `dd06758`, `c30bbd4`, `b7b249c`, `17ed4fb`, `9b790e1`, `2ae508f`
-- **Looking back:** filled in on day 5
+- **Looking back:** Owning the design system was right; building every screen before choosing a direction wasn't. I judged the first pass generated only once every screen existed, so the Hallmark redo touched about 6,300 lines overnight; D12, picked from mockups first, about 800.
 
 ### D10. Call Claude over raw HTTP behind a behaviour, with structured outputs
 
@@ -138,7 +138,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** the enum makes an off-catalog skill impossible to express, changesets cover what the schema dialect can't, and Mox, `Req.Test` and fixtures keep tests free. Trade-off: we own the HTTP and the error mapping, and thinking tokens count against tight limits.
 - **Agent's role:** I chose the stack and the model; the agent chose raw HTTP via Req (there's no official Elixir SDK), planned the behaviour, schemas and limits from the API reference, and turned the server-side refusal fallback on by default as that reference recommends, telling me so.
 - **Commits:** `783ef0b`, `d273d54`, `23e165b`, `12d6707`, `ec5397b`, `b80d95b`, `e093c16`, `897e27f`, `1d6c522`, `f64a62d`, `6e28bbd`, `78cb44c`, `b014917`, `89ac9b1`, `0ed8146`, `a572013`, `27d81bf`, `b66f641`, `68c44c3`, `480e0dd`, `393cb8d`, `402ca15`, `d77dfd8`, `f9964a8`, `517d86f`, `0ccbffc`, `99ef785`, `3652816`, `04b0dcd`, `9860fd7`, `e7e93dd`, `76b35e6`, `a4d980c`, `6f42196`, `30a9ca0`, `1c0444b`, `92796f5`, `b2e84b7`, `7aac8b6`, `17445b5`, `2d32edc`, `f2fc9f7`, `9b39d12`, `7f84e70`, `e534e82`, `b46a4e0`, `57af6f0`, `861974d`, `54faebb`, `03b6eae`, `43a643d`
-- **Looking back:** filled in on day 5
+- **Looking back:** Structured outputs over raw HTTP held as call kinds were added, with one Elixir trap: maps sent schema keys sorted, so the model wrote what to look for before the question, and 1 call in 5 came back blank. I'd order fields from the start.
 
 ### D11. Degrade every LLM call to a visible, deterministic fallback
 
@@ -150,7 +150,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** each failure has one owner and a tested stand-in, and the chaos panel shows it live. Trade-off: fallback text is plainer, and injected faults stay per user and never open the shared circuit.
 - **Agent's role:** the PRD set the strategy. The agent mapped each status and `error.type` to a reason, added `:unavailable`, `:bad_request` and `:off_catalog` (an answer naming a skill outside the catalog) to the PRD's list, and chose per-user chaos faults.
 - **Commits:** `783ef0b`, `d273d54`, `23e165b`, `12d6707`, `ec5397b`, `b80d95b`, `e093c16`, `897e27f`, `1d6c522`, `f64a62d`, `6e28bbd`, `5bfe2bd`, `f92d1cf`, `21e5a59`, `59ca4f2`, `27a1b89`, `0bc6767`, `811ecf6`, `9da6bab`, `0ed8146`, `a572013`, `27d81bf`, `b66f641`, `68c44c3`, `480e0dd`, `393cb8d`, `f74a545`, `402ca15`, `4cbca3a`, `18002fc`, `6dc4d85`, `7799840`, `d75be19`, `5541297`, `993f210`, `4066827`, `381e860`, `94d0d8d`, `2c0e620`, `b21155e`, `4601b44`, `76b35e6`, `6f42196`, `7aac8b6`, `f2fc9f7`, `57af6f0`, `861974d`, `54faebb`, `a7360c3`, `03b6eae`
-- **Looking back:** filled in on day 5
+- **Looking back:** Same strategy; the chaos panel shows each fallback live, and production QA passed the timeout one. Late findings: the chaos timeout first held its task forever, and cold transfer notes took 15–25 s against the 20 s bound, so I'd set per-kind deadlines.
 
 ### D12. Revise D9's type and brand: a serif wordmark with a full stop, readings in the grotesk
 
@@ -162,7 +162,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** a wordmark in its own face is what Hallmark asks of a product page, and readings in the body face keep the faces at two plus that one; it departs from the dealt Console theme's mono readings, recorded in `docs/design.md`.
 - **Agent's role:** I named the problems and the directions to try; the agent drew side-by-side mockups, and I picked the wordmark, the reading style and the hero. I asked for Hallmark to check the result; its check moved the bars back to a shared zero, kept a space before the unit and cut the hero lede to one sentence. I raised the Profile save row; the agent planned and built every change, with reviews.
 - **Commits:** `cb5adef`, `319459d`, `dd3fd95`, `53f9f53`, `378c111`, `10327a6`, `c4f24b3`, `3c9682a`, `f461727`, `574bdab`, `08798d3`, `0c25972`
-- **Looking back:** filled in on day 5
+- **Looking back:** Choosing from side-by-side mockups worked, and with readings behind one formatter and shared components, the change touched 14 files in under an hour. One cost I didn't foresee: a later review measured faded units at 3.42:1, below AA, and they came out of the fade.
 
 ### D13. Deploy as a Docker release on my VPS with Dokploy, guarded by rate limits
 
@@ -172,9 +172,9 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Options considered:** Fly.io; Gigalixir; Dokploy on my VPS.
 - **Choice:** a `mix phx.gen.release --docker` image that Dokploy builds from `main` and serves at `uform.mnsn.pro`, whose `bin/server` runs the migrations before it starts; production config that refuses to boot without `PHX_HOST`, the SMTP login or `MAIL_FROM`; mail through iCloud SMTP (`smtp.mail.me.com:587`, STARTTLS with peer verification and SNI) via `gen_smtp`, from a configured sender; limits of 10 demo guests per IP an hour (behind the right-most `X-Forwarded-For` hop) and 30 AI calls per learner per 10 minutes, which fall back as "throttled" without opening the shared circuit.
 - **Why:** the VPS is already mine, so the app and its Postgres sit on one box at no extra cost, and every push to `main` redeploys itself; failing at boot beats a deploy that quietly mails from a placeholder address. Trade-off: I run the box, and with no Docker locally the image is first built on Dokploy.
-- **Agent's role:** I chose Dokploy on my VPS and the domain; the agent planned the release, the SMTP config and the abuse guards, smoke-tested the release locally, and provisioned Dokploy through its API with my go-ahead at each step; I pasted the secrets, and rotated the API key and the deploy-webhook token after reviewers' tool output exposed them in the session logs.
+- **Agent's role:** I chose Dokploy on my VPS and the domain; the agent planned the release, the SMTP config and the abuse guards, smoke-tested the release locally, and provisioned Dokploy through its API with my go-ahead at each step; I pasted the secrets. The agent's own provisioning read-back printed the deploy-webhook token, and a reviewer's code evaluation printed the API key, into the session logs; I rotated both.
 - **Commits:** `fdc2468`, `4601b44`, `1e2f2ae`, `a7360c3`, `5bf6047`
-- **Looking back:** filled in on day 5
+- **Looking back:** Dokploy worked: every push to main deploys, and the first deploy refused to boot without its secrets. But agent tooling leaked two: a provisioning read-back printed the webhook token, a reviewer's Tidewave eval the API key. I'd keep keys out of agents' reach.
 
 ### D14. Let the AI draft a skill map for any field, checked by code and reviewed by the learner
 
@@ -186,8 +186,12 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** code catches what the model gets wrong in shape, the learner catches what it gets wrong in substance, and one pipeline means no second planner. Trade-off: nothing transfers from the learner's stack into a new field yet, so a pack's estimates start from zero.
 - **Agent's role:** I picked "make it my goal" over preview-only, and chose to drop another goal's done steps when switching to or from a map; the agent designed the schema, the validation and the hours→complexity mapping, and its reviewers drove the page's fixes (confirm before redrafting, no experience discount, two-line graph labels).
 - **Commits:** `4857a6c`, `30a9ca0`, `1c0444b`, `40c9748`, `130986a`, `749fe8f`, `a7b9694`, `f7b19ef`, `2ee8849`, `a09f052`, `6f6699e`, `2f0384d`, `0cb3a01`, `3e84db2`, `6c383fb`, `2ae508f`, `a5db4c0`, `5bf6047`, `43a643d`
-- **Looking back:** filled in on day 5
+- **Looking back:** Code checking shape and the learner checking substance worked; a live draft took about 7 s through the same planner. The gap is transfer: nothing from a learner's stack carries into a new field. Next I'd let the model propose affinities, validated like the rest.
 
 ## Anything else
 
-Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.
+- **Coarse estimates:** level bands with a transfer discount capped at 60%, tuned on one persona and never calibrated against logged study time.
+- **Skill maps start from zero:** nothing transfers from a learner's stack into a drafted field, and the three newest call kinds are tested only against hand-written fixtures.
+- **Dates:** no stored time zone; "today" is the browser's date, calendar events use floating time, and the shared daily AI budget resets at midnight UTC.
+- **Five-day shortcuts:** light theme only; browser checks are manual (qa-verifier at gates); rate limits are in-memory counters on one node; guests lose their path after seven days unless they add an email.
+- **Next:** transfer into skill maps, spaced review that brings finished steps back for a readiness re-check, calendar sync instead of a one-off .ics, and bands calibrated from logged sessions.
