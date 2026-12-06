@@ -399,7 +399,7 @@ defmodule UformWeb.TodaySessionCardsTest do
     assert has_element?(
              view,
              "#session-card-badge",
-             "Too many AI requests. Try again in a few minutes"
+             "Too many AI requests for now"
            )
   end
 

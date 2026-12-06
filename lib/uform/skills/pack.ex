@@ -369,9 +369,9 @@ defmodule Uform.Skills.Pack do
       iex> Uform.Skills.Pack.custom_key?("elixir")
       false
   """
-  @spec custom_key?(String.t()) :: boolean()
+  @spec custom_key?(String.t() | nil) :: boolean()
   def custom_key?("u-" <> _), do: true
-  def custom_key?(key) when is_binary(key), do: false
+  def custom_key?(_key), do: false
 
   @doc """
   A valid pack as a graph for the planner: each row a custom skill (no
