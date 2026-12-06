@@ -56,6 +56,18 @@ defmodule UformWeb.BrandTest do
 
       refute "sr-only" in all_classes
     end
+
+    test "the wordmark ends on an ink full stop that screen readers skip" do
+      assigns = %{}
+      doc = rendered_to_string(~H"<Layouts.wordmark />") |> LazyHTML.from_fragment()
+
+      assert doc |> LazyHTML.text() |> String.trim() == "uform."
+      assert "font-brand" in classes(Enum.at(doc, 0))
+
+      [stop] = LazyHTML.query(doc, ~s(span[aria-hidden="true"])) |> Enum.to_list()
+      assert LazyHTML.text(stop) == "."
+      refute "text-primary" in classes(stop)
+    end
   end
 
   describe "the top bar's home link" do
@@ -71,6 +83,11 @@ defmodule UformWeb.BrandTest do
              |> LazyHTML.text()
              |> String.replace(~r/\s/u, "")
              |> String.starts_with?("uform")
+
+      # What a screen reader names it: the text without the hidden stop.
+      hidden = link |> LazyHTML.query(~s([aria-hidden="true"])) |> LazyHTML.text()
+      named = link |> LazyHTML.text() |> String.replace(~r/\s/u, "")
+      assert String.replace_suffix(named, hidden, "") == "uform"
     end
   end
 

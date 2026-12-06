@@ -1,5 +1,5 @@
 /* Hallmark · shape: Bento Grid (/) · genre: modern-minimal · theme: Console (deal 1/3, seed planner-turns-developer-skills-81ee·14f06055·2026-12-05·r0) · redesign: full · draw: 04fa22 · job: try
- * hero: Settled (/) · nav: slab, the shared top bar · footer: statement · imagery: the product · signature: the transfer reading, a step's hours in the measured face with its baseline struck · console: paper (light only)
+ * hero: Settled (/) · nav: slab, the shared top bar · footer: statement · imagery: the product · signature: the transfer reading, a step's hours in tabular grotesk figures beside its struck baseline · console: paper (light only)
  * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · modes: light · contrast: pass · fold: pass (/, hero stage at 1280x800) · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V3 · weakest: V, / is three sections (the hero, a four-panel bento, a statement close) because the page holds three claims and the path and nothing is invented to fill it; every panel is the planner's own reading of the demo plan, so the page could belong to no other product */
 /* Hallmark · scope: this one stylesheet serves the page / and eight app screens (/today /path /gaps /profile /progress /users/settings /users/log-in /users/register; log in and sign up are app screens, ruling R11); the stamp keeps the page form, so / is judged in page scope and every sloplint run over the eight app screens, the kept sweep included, passes --scope app (docs/design.md, Linting with Hallmark) */
@@ -12,6 +12,8 @@
 /* Hallmark · reworded the week lede "Miss one and the plan moves." to "Miss <the next study day> and you finish <n days> later.", the day and the shift from the planner (Demo.landing/1) · finish review: the line now says what the week draws, the next study day struck as missed */
 /* Hallmark · reworded the hero head "Skip what carries over." to "Learn your next stack without starting over." and the lede to "uform skips what carries over and plans the rest in 20-minute sessions." · user review (D12): the head didn't say what uform is; the lede stays one sentence of 12 words (58) */
 /* Hallmark · reworded the close "Learn the stack you're moving to, 20 minutes at a time." to "Your next stack, 20 minutes at a time." · it echoed the new hero head */
+/* Hallmark · departed from Console: readings (hours, dates, counts) move from Atkinson Hyperlegible Mono to Host Grotesk 500 with tabular figures and a quieter unit after a no-break space (craft.md), the mono kept for code · user review (D12): the mono's "h" read clunky on every screen; the faces stay at two plus the wordmark's outlier (37, F13) */
+/* Hallmark · the wordmark is now "uform." in Newsreader 500, the u amber and an ink full stop hidden from screen readers · user review (D12): the outlier's one role (fonts.md § The wordmark); the favicon's u and logo.svg are outlined from it */
 /* Hallmark · dismissed 77 · / holds three sections (the hero, the four-panel bento, the statement close) because the page has three claims and the path to show; the Picks set four panels and nothing invented to fill a count, and each panel is the planner's own reading of the demo plan */
 
 /* uform design tokens and base styles (Tailwind v4, no component library).
@@ -41,6 +43,17 @@
   font-family: "Host Grotesk";
   src: url("/fonts/host-grotesk-latin-wght.woff2") format("woff2");
   font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Newsreader 500, the brand face: the wordmark's only (D12). Instanced at
+   its 28 optical size (the top bar's) and subset to Latin-1, so it stays
+   small enough to preload. */
+@font-face {
+  font-family: "Newsreader";
+  src: url("/fonts/newsreader-latin-500.woff2") format("woff2");
+  font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
@@ -105,12 +118,15 @@
   /* Type: one family for reading, heads and readings; the mono for code. */
   --font-sans: "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
+  /* The wordmark's face, and nothing else's (docs/design.md § Brand). */
+  --font-brand: "Newsreader", ui-serif, Georgia, serif;
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   --tracking-display: -0.03em;
-  /* The wordmark: one step looser than a head, so the f's crossbar stays clear
-     of the o at 23px (docs/design.md § Brand). */
-  --tracking-wordmark: -0.02em;
+  /* The wordmark: Newsreader closed a touch, so the word holds together at
+     the top bar's 28px without the f's hook touching the o (docs/design.md
+     § Brand). */
+  --tracking-wordmark: -0.01em;
 
   /* The shell collapses to the bottom tab bar under 60rem (docs/design.md,
      Page rules): shell:... is the top bar's breakpoint. */
