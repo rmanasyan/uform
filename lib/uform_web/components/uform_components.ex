@@ -1642,11 +1642,18 @@ defmodule UformWeb.UformComponents do
   caused it, so it never pushes them away: no edge or radius of its own,
   only a line above (the caller sets the padding to the panel's). Its
   `kind` is on `data-kind`, for tests and styles that ask what it says.
+
+  It is a live region (`status`, or `alert` for an error), which a screen
+  reader may not announce when it is inserted already filled. `live={false}`
+  drops the role, for a caller that announces the text itself (a status
+  region on the page from the start, or a control focus moves to that
+  points at the text), so it is read once.
   """
   attr :id, :string, default: nil
   attr :kind, :atom, default: :info, values: [:info, :success, :warn, :error]
   attr :title, :string, default: nil
   attr :inset, :boolean, default: false
+  attr :live, :boolean, default: true, doc: "false: no live-region role"
   attr :class, :any, default: nil
   slot :inner_block, required: true
 
@@ -1654,7 +1661,7 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <div
       id={@id}
-      role={if @kind == :error, do: "alert", else: "status"}
+      role={@live && if(@kind == :error, do: "alert", else: "status")}
       data-kind={@kind}
       class={[
         "flex items-start gap-3 px-4 py-3 text-sm motion-safe:animate-rise",
@@ -1707,7 +1714,9 @@ defmodule UformWeb.UformComponents do
   `aside` `:hours` (a reading over a small bar; under the text on phones
   unless `hours_from_sm`), `:date` (one short line) or `nil`, then the
   remove button's place when `remove`. Render it inside the surface that
-  frames the rows (`divide-y`): it returns the rows only.
+  frames the rows (`divide-y`): it returns the rows only. Each row is
+  `data-skeleton="row"` and each placeholder names the part it stands for
+  (`data-part` `marker`, `line`, `hours`, `date` or `remove`).
   """
   attr :count, :integer, default: 4
   attr :marker, :boolean, default: true, doc: "the step marker's square"
@@ -1719,17 +1728,25 @@ defmodule UformWeb.UformComponents do
 
   def skeleton_rows(assigns) do
     ~H"""
-    <div :for={_ <- 1..@count//1} class={["flex gap-3 px-4 sm:gap-6 sm:px-5", @class]}>
-      <div :if={@marker} class="skeleton size-7 shrink-0" />
+    <div
+      :for={_ <- 1..@count//1}
+      data-skeleton="row"
+      class={["flex gap-3 px-4 sm:gap-6 sm:px-5", @class]}
+    >
+      <div :if={@marker} data-part="marker" class="skeleton size-7 shrink-0" />
       <div class="min-w-0 flex-1">
-        <div :for={line <- @lines} class={["skeleton max-w-full", line]} />
+        <div :for={line <- @lines} data-part="line" class={["skeleton max-w-full", line]} />
       </div>
-      <div :if={@aside == :hours} class={["w-16 sm:w-28", @hours_from_sm && "hidden sm:block"]}>
+      <div
+        :if={@aside == :hours}
+        data-part="hours"
+        class={["w-16 sm:w-28", @hours_from_sm && "hidden sm:block"]}
+      >
         <div class="skeleton ml-auto h-4 w-14" />
         <div class="skeleton mt-3 h-2 w-full" />
       </div>
-      <div :if={@aside == :date} class="skeleton h-3.5 w-20" />
-      <div :if={@remove} class="skeleton size-6 shrink-0" />
+      <div :if={@aside == :date} data-part="date" class="skeleton h-3.5 w-20" />
+      <div :if={@remove} data-part="remove" class="skeleton size-6 shrink-0" />
     </div>
     """
   end

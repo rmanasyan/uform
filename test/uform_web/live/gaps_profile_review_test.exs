@@ -128,10 +128,18 @@ defmodule UformWeb.GapsProfileReviewTest do
     end
 
     test "the skeleton takes the shape of the step it opens on", %{conn: conn} do
-      html = conn |> get(~p"/profile?step=goal") |> html_response(200)
-      doc = LazyHTML.from_document(html)
+      shapes = ~w(skills goal availability)
 
-      assert doc |> LazyHTML.query("#profile-loading[data-step=goal]") |> Enum.count() == 1
+      for step <- shapes do
+        html = conn |> get(~p"/profile?step=#{step}") |> html_response(200)
+        doc = LazyHTML.from_document(html)
+
+        # each shape's root names itself, so a wrong branch can't pass
+        for shape <- shapes do
+          count = doc |> LazyHTML.query("#profile-loading [data-shape=#{shape}]") |> Enum.count()
+          assert count == if(shape == step, do: 1, else: 0), "?step=#{step} drew #{shape}"
+        end
+      end
     end
   end
 end

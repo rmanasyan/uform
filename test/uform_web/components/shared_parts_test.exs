@@ -16,27 +16,43 @@ defmodule UformWeb.SharedPartsTest do
   defp doc(component, assigns),
     do: component |> render_component(assigns) |> LazyHTML.from_fragment()
 
-  test "text_link/1 is the amber link with a phone-sized target" do
-    a =
+  test "text_link/1 is a link that goes where it says, live or plain" do
+    inner = [%{inner_block: fn _, _ -> "See the whole path" end}]
+
+    plain =
       doc(&CoreComponents.text_link/1,
         href: "/path",
         id: "see",
-        class: "text-sm",
-        inner_block: [%{inner_block: fn _, _ -> "See the whole path" end}]
+        "aria-describedby": "why",
+        inner_block: inner
       )
-      |> LazyHTML.query("a#see[href='/path']")
 
-    classes = a |> LazyHTML.attribute("class") |> hd() |> String.split()
-    assert ~w(link max-sm:min-h-11 text-sm) -- classes == []
-    assert LazyHTML.text(a) =~ "See the whole path"
+    a = LazyHTML.query(plain, "a#see[href='/path'][aria-describedby=why]")
+    assert Enum.count(a) == 1
+    assert a |> LazyHTML.text() |> String.trim() == "See the whole path"
+    assert plain |> LazyHTML.query("[data-phx-link]") |> Enum.empty?()
+
+    live = doc(&CoreComponents.text_link/1, navigate: "/path", id: "go", inner_block: inner)
+
+    assert live |> LazyHTML.query("a#go[href='/path'][data-phx-link=redirect]") |> Enum.count() ==
+             1
   end
 
   test "skeleton_rows/1 draws the rows it is asked for, in the loaded rows' shape" do
     rows = doc(&UformComponents.skeleton_rows/1, count: 3, aside: :date, marker: false)
+    parts = fn rows, part -> rows |> LazyHTML.query("[data-part=#{part}]") |> Enum.count() end
 
-    assert rows |> LazyHTML.query("div.flex") |> Enum.count() == 3
-    assert rows |> LazyHTML.query(".size-7") |> Enum.empty?()
-    assert rows |> LazyHTML.query(".w-20") |> Enum.count() == 3
+    assert rows |> LazyHTML.query("[data-skeleton=row]") |> Enum.count() == 3
+    assert parts.(rows, "marker") == 0
+    assert parts.(rows, "line") == 6
+    assert parts.(rows, "date") == 3
+    assert parts.(rows, "hours") == 0
+
+    full = doc(&UformComponents.skeleton_rows/1, count: 2, remove: true)
+    assert parts.(full, "marker") == 2
+    assert parts.(full, "hours") == 2
+    assert parts.(full, "remove") == 2
+
     assert doc(&UformComponents.skeleton_rows/1, count: 0) |> Enum.empty?()
   end
 

@@ -16,11 +16,18 @@ defmodule UformWeb.TodayLive do
   moves. Mark done, Skip and Undo replace the step the buttons belong to,
   so the server moves focus to what comes next (the `"focus"` event, which
   `app.js` handles once the page is patched): Undo after Mark done or Skip,
-  Mark done after Undo, and Undo is described by the notice's text, so a
-  screen reader hears what happened with it. Once yesterday is recorded as
-  missed (`Uform.Paths.missed_on?/2`, read with the rest, so a reload keeps
-  it), "I missed yesterday" reads as disabled; a press records nothing new
-  (`Uform.Paths.log_missed/2` is idempotent) and only says so again.
+  Mark done after Undo.
+
+  Each outcome is announced once. The visible notice is not a live region:
+  a notice with Undo is read through Undo's `aria-describedby` when focus
+  lands there, and any other notice's text goes into `#notice-live`, a
+  status region on the page from the first render, so its first fill is
+  announced too.
+
+  Once yesterday is recorded as missed (`Uform.Paths.missed_on?/2`, read
+  with the rest, so a reload keeps it), the line above "I missed yesterday"
+  says so. The button still acts: a press records nothing new
+  (`Uform.Paths.log_missed/2` is idempotent) and says where the plan stands.
   """
   use UformWeb, :live_view
 
@@ -318,16 +325,24 @@ defmodule UformWeb.TodayLive do
     end
   end
 
-  # The missed-day zone's line: this week's missed days once there are any,
-  # else what the button does, or that yesterday is already marked (a
-  # Monday's yesterday belongs to last week).
+  # The missed-day zone's line, true on any day: that yesterday is marked,
+  # with this week's count (a Monday's yesterday belongs to last week), else
+  # this week's missed days and that the plan moved, else what the button
+  # does.
   defp missed_line(0, true), do: "Yesterday is marked as missed."
+
+  defp missed_line(n, true),
+    do: "Yesterday is marked as missed (#{Format.count(n, "missed day")} this week)."
 
   defp missed_line(0, false),
     do: "Missed yesterday? Say so, and the plan starts again from today."
 
-  defp missed_line(n, _yesterday?),
-    do: "#{Format.count(n, "missed day")} this week. The plan was rescheduled from today."
+  defp missed_line(n, false),
+    do: "#{Format.count(n, "missed day")} this week; the plan moved to fit it."
+
+  # What `#notice-live` says: a notice's text, unless Undo carries it.
+  defp announcement(%{undo: nil, text: text}), do: text
+  defp announcement(_none_or_undo), do: nil
 
   ## Rendering
 
@@ -346,6 +361,10 @@ defmodule UformWeb.TodayLive do
           <span class="skeleton inline-block h-4 w-56 max-w-full align-middle" aria-hidden="true" />
         </:subtitle>
       </.header>
+
+      <%!-- the one live region for outcomes, on the page before it is
+           filled; a notice with Undo is read with Undo instead --%>
+      <p id="notice-live" role="status" class="sr-only">{announcement(@notice)}</p>
 
       <%= case @status do %>
         <% :loading -> %>
@@ -459,11 +478,12 @@ defmodule UformWeb.TodayLive do
       <%!-- The line comes first, in the DOM and on screen, and always holds a
            sentence, so pressing the button never moves it: on phones the
            line keeps two lines' height on its own row, from sm the button
-           sits at the row's end. Once yesterday is marked the button reads
-           as disabled but keeps focus (aria-disabled, not disabled). --%>
+           sits at the row's end. The button always acts, so it never looks
+           disabled; the line says when yesterday is already marked.
+           `session_skeleton/1` draws this zone's shape. --%>
       <div
         id="missed"
-        class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-1.5 sm:px-6"
+        class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-2 max-sm:gap-y-1 max-sm:pb-4 sm:px-6"
       >
         <p
           id={if @progress.missed_this_week > 0, do: "missed-week", else: "missed-note"}
@@ -471,17 +491,7 @@ defmodule UformWeb.TodayLive do
         >
           {missed_line(@progress.missed_this_week, @missed_yesterday?)}
         </p>
-        <.button
-          id="missed-yesterday"
-          variant="ghost"
-          size="sm"
-          phx-click="missed"
-          aria-disabled={@missed_yesterday? && "true"}
-          class={[
-            "-ml-4 sm:-mr-3 sm:ml-auto",
-            "aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:hover:bg-transparent!"
-          ]}
-        >
+        <.button id="missed-yesterday" size="sm" phx-click="missed" class="sm:ml-auto">
           I missed yesterday
         </.button>
       </div>
@@ -497,14 +507,15 @@ defmodule UformWeb.TodayLive do
 
   # What the last action did, with an Undo after Mark done or Skip (described
   # by the text, since focus moves to it). `inset` draws it as the session
-  # panel's zone under the actions.
+  # panel's zone under the actions. Not a live region: Undo or `#notice-live`
+  # reads it, once.
   attr :notice, :map, required: true
   attr :inset, :boolean, default: false
   attr :class, :any, default: nil
 
   defp notice_toast(assigns) do
     ~H"""
-    <.toast id="notice" kind={@notice.kind} inset={@inset} class={@class}>
+    <.toast id="notice" kind={@notice.kind} inset={@inset} live={false} class={@class}>
       <span id="notice-text">{@notice.text}</span>
       <%!-- focus moves here after Mark done or Skip, so the outcome is read with it --%>
       <div :if={@notice.undo} class="mt-2">
@@ -583,9 +594,12 @@ defmodule UformWeb.TodayLive do
     ~H"""
     <div id="today-loading" role="status" aria-label="Loading today's session" aria-busy="true">
       <div class="rounded-card border border-line bg-surface">
+        <%!-- each placeholder centred in its text's line box --%>
         <div class="px-4 py-4 sm:px-6 sm:pt-5">
-          <div class="skeleton h-5 w-52 max-w-full" />
-          <div class="skeleton mt-2.5 h-3.5 w-72 max-w-full" />
+          <div class="flex h-7 items-center"><div class="skeleton h-5 w-52 max-w-full" /></div>
+          <div class="mt-0.5 flex h-5 items-center">
+            <div class="skeleton h-3.5 w-72 max-w-full" />
+          </div>
         </div>
         <div class="flex gap-3 border-t border-line px-4 py-5 sm:gap-6 sm:px-6">
           <div class="skeleton size-7 shrink-0" />
@@ -596,16 +610,25 @@ defmodule UformWeb.TodayLive do
             <div class="skeleton mt-5 h-2 w-full" />
             <div class="skeleton mt-3 h-3.5 w-48 max-w-full" />
             <div class="skeleton mt-3 h-3.5 w-full" />
-            <div class="mt-6 flex gap-2">
+            <%!-- the actions: on phones Skip takes a row of its own --%>
+            <div class="mt-5 flex flex-wrap gap-2">
               <div class="skeleton h-10 w-28 max-sm:h-11 max-sm:flex-1" />
               <div class="skeleton h-10 w-28 max-sm:h-11 max-sm:flex-1" />
+              <div class="skeleton h-11 w-full sm:hidden" />
             </div>
           </div>
           <div class="skeleton hidden h-9 w-24 sm:block" />
         </div>
-        <div class="flex items-center justify-between gap-4 border-t border-line px-4 py-3.5 sm:px-6">
-          <div class="skeleton h-3.5 w-64 max-w-full" />
-          <div class="skeleton hidden h-3.5 w-28 sm:block" />
+        <%!-- #missed's shape: the line (two lines' height on phones), then
+             the button, on its own row on phones --%>
+        <div
+          id="today-loading-missed"
+          class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-2 max-sm:gap-y-1 max-sm:pb-4 sm:px-6"
+        >
+          <div class="flex h-8 items-center max-sm:h-13 max-sm:basis-full">
+            <div class="skeleton h-3.5 w-64 max-w-full" />
+          </div>
+          <div class="skeleton h-8 w-36 max-sm:h-11 sm:ml-auto" />
         </div>
       </div>
       <div class="mt-10 flex items-center justify-between gap-4">

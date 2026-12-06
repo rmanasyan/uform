@@ -1039,7 +1039,9 @@ defmodule UformWeb.ProfileLive do
   attr :step, :atom, required: true
 
   # The step's shape while the socket connects, so nothing jumps when it
-  # arrives: the skills surface, the goal rows, or the week's panel.
+  # arrives: the skills surface, the goal rows, or the week's panel. Each
+  # shape's root names itself (`data-shape`), so a test can tell which one
+  # drew.
   defp profile_skeleton(assigns) do
     ~H"""
     <div
@@ -1053,7 +1055,7 @@ defmodule UformWeb.ProfileLive do
       <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
       <%= case @step do %>
         <% :skills -> %>
-          <div class="mt-3 rounded-card border border-line bg-surface">
+          <div data-shape="skills" class="mt-3 rounded-card border border-line bg-surface">
             <div class="px-4 py-4 sm:px-5">
               <div class="skeleton h-3.5 w-20" />
               <div class="skeleton mt-2.5 h-10 w-full max-sm:h-11" />
@@ -1068,7 +1070,10 @@ defmodule UformWeb.ProfileLive do
           </div>
         <% :goal -> %>
           <div class="skeleton mt-8 h-4 w-16" />
-          <div class="mt-2 divide-y divide-line rounded-card border border-line bg-surface">
+          <div
+            data-shape="goal"
+            class="mt-2 divide-y divide-line rounded-card border border-line bg-surface"
+          >
             <div :for={_ <- 1..6} class="flex items-center gap-3 px-4 py-3.5 sm:px-5">
               <div class="skeleton size-4 shrink-0 rounded-full" />
               <div class="skeleton h-4 w-56 max-w-full" />
@@ -1076,7 +1081,10 @@ defmodule UformWeb.ProfileLive do
             </div>
           </div>
         <% :availability -> %>
-          <div class="mt-3 rounded-card border border-line bg-surface px-4 py-4 sm:px-5">
+          <div
+            data-shape="availability"
+            class="mt-3 rounded-card border border-line bg-surface px-4 py-4 sm:px-5"
+          >
             <div class="grid gap-4 sm:grid-cols-2">
               <div :for={_ <- 1..2}>
                 <div class="skeleton h-3.5 w-24" />

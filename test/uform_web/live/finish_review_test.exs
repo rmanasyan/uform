@@ -32,6 +32,43 @@ defmodule UformWeb.FinishReviewTest do
       assert text(doc, "#bento-week") =~ "#{Format.weekday(Date.day_of_week(missed.on))}, missed"
     end
 
+    test "the week's finish dates are the planner's, with and without the miss", %{conn: conn} do
+      today = Date.utc_today()
+      {:ok, %{week: week}} = Demo.landing(today)
+      {:ok, outcome} = Demo.plan(today)
+      {:ok, steady} = outcome.paces.steady
+
+      # the plan's own finish, and the miss's: a later date the planner gave
+      assert week.finish_on == steady.finish_on
+      assert Date.diff(week.missed.finish_on, week.finish_on) == week.missed.shift_days
+      assert Date.compare(week.missed.finish_on, week.finish_on) == :gt
+
+      doc = doc(conn, ~p"/")
+      plain = doc |> LazyHTML.query("#bento-finish .sr-only") |> Enum.map(&LazyHTML.text/1)
+
+      assert plain == [
+               Format.date(week.finish_on, today),
+               Format.date(week.missed.finish_on, week.finish_on)
+             ]
+
+      assert text(doc, "#bento-finish") =~
+               "with #{Calendar.strftime(week.missed.on, "%A")} missed"
+    end
+
+    test "the missed day stays a study day, its sessions drawn empty", %{conn: conn} do
+      {:ok, %{week: week}} = Demo.landing(Date.utc_today())
+      doc = doc(conn, ~p"/")
+      tiles = LazyHTML.query(doc, "#bento-week ol > li")
+      missed = Enum.at(tiles, Date.day_of_week(week.missed.on) - 1)
+
+      assert missed |> LazyHTML.text() |> String.contains?(", missed")
+      # as many session marks as a studied day, all of them missed
+      assert missed |> LazyHTML.query("[data-session=missed]") |> Enum.count() == week.sessions
+      assert missed |> LazyHTML.query("[data-session=studied]") |> Enum.empty?()
+      # and only that day's
+      assert doc |> LazyHTML.query("[data-session=missed]") |> Enum.count() == week.sessions
+    end
+
     test "the bento head covers all four panels, and the goal panel uses its own nouns", %{
       conn: conn
     } do
@@ -94,7 +131,10 @@ defmodule UformWeb.FinishReviewTest do
     test "each Why this step names its step", %{conn: conn, path: path} do
       {:ok, view, _html} = live(conn, ~p"/path")
 
-      for step <- path.steps, has_element?(view, "#step-#{step.id}-why-toggle") do
+      toggles = Enum.filter(path.steps, &has_element?(view, "#step-#{&1.id}-why-toggle"))
+      assert toggles != []
+
+      for step <- toggles do
         assert has_element?(view, "#step-#{step.id}-why-toggle", "Why this step: #{step.name}")
       end
     end
@@ -102,7 +142,8 @@ defmodule UformWeb.FinishReviewTest do
     test "Gaps' covered group has no hint that repeats its head", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/gaps")
 
-      refute render(view) =~ "What you know carries over."
+      assert has_element?(view, "#covered #covered-title")
+      refute has_element?(view, "#covered", "What you know carries over.")
     end
   end
 end

@@ -216,8 +216,9 @@
       >
         <h3 class="text-2xl text-ink">Fits your week</h3>
         <%!-- What the week draws: the sessions of each study day side by
-             side, the next study day struck as missed, and the finish date
-             the planner gives when it is. --%>
+             side, the next study day struck as missed (still a study day,
+             its sessions empty track), and the finish date the planner
+             gives with and without it. --%>
         <p :if={@page.week.missed} id="bento-missed" class="mt-2 text-ink-muted text-pretty">
           <.missed_line missed={@page.week.missed} />
         </p>
@@ -226,14 +227,13 @@
             :for={{day, missed?} <- week_days(@page.week)}
             class={[
               "flex min-h-24 flex-col rounded-control p-2",
-              (day in @page.week.study_days and not missed?) && "bg-sun-soft text-sun-soft-ink",
-              (day not in @page.week.study_days or missed?) && "bg-sunk text-ink-faint"
+              if(day in @page.week.study_days,
+                do: "bg-sun-soft text-sun-soft-ink",
+                else: "bg-sunk text-ink-faint"
+              )
             ]}
           >
-            <span
-              class={["text-xs font-medium", missed? && "line-through decoration-ink-faint"]}
-              aria-hidden="true"
-            >
+            <span class={["text-xs font-medium", missed? && "line-through"]} aria-hidden="true">
               {String.first(Format.weekday(day))}
             </span>
             <%!-- one plain copy for screen readers: "Tue: 3 sessions" --%>
@@ -243,11 +243,14 @@
               :if={day in @page.week.study_days}
               class="mt-auto flex gap-px overflow-hidden rounded-chip"
             >
+              <%!-- a missed day's sessions: planned, not studied, so empty
+                   track inside the amber edge --%>
               <span
                 :for={_ <- 1..@page.week.sessions//1}
+                data-session={if(missed?, do: "missed", else: "studied")}
                 class={[
                   "h-1.5 min-w-0 flex-1",
-                  if(missed?, do: "bg-line-strong/40", else: "bg-primary")
+                  if(missed?, do: "ring-1 ring-primary ring-inset", else: "bg-primary")
                 ]}
                 aria-hidden="true"
               />
@@ -267,9 +270,8 @@
               a day
             </span>
           </p>
-          <p>
-            Finish
-            <.reading text={Format.date(@page.week.finish_on, @page.today)} class="text-ink" />
+          <p id="bento-finish" class="text-pretty">
+            <.finish_line week={@page.week} today={@page.today} />
           </p>
         </div>
       </article>

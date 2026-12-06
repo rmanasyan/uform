@@ -35,7 +35,9 @@ defmodule UformWeb.PageHTML do
     end
   end
 
-  attr :missed, :map, required: true, doc: "`%{on: date, shift_days: n}` from Demo.landing/1"
+  attr :missed, :map,
+    required: true,
+    doc: "`%{on: date, finish_on: date, shift_days: n}` from Demo.landing/1"
 
   # "Miss Monday and you finish 1 day later.": the planner's own shift, its
   # count a reading.
@@ -53,6 +55,31 @@ defmodule UformWeb.PageHTML do
       <% {:text, _same} -> %>
         Miss a day and the plan moves.
     <% end %>
+    """
+  end
+
+  attr :week, :map, required: true, doc: "the `week` of Demo.landing/1"
+  attr :today, Date, required: true
+
+  # The week's finish as the planner gives it, and with the struck day
+  # missed: "Finish Thu 8 Jul 2027, or Fri 9 Jul with Monday missed". The
+  # second date drops the year when it is the first's.
+  defp finish_line(%{week: week} = assigns) do
+    assigns =
+      assign(assigns,
+        finish: Format.date(week.finish_on, assigns.today),
+        missed:
+          case week.missed do
+            %{finish_on: on_missed, on: day} when on_missed != week.finish_on ->
+              %{finish: Format.date(on_missed, week.finish_on), day: Calendar.strftime(day, "%A")}
+
+            _same_or_none ->
+              nil
+          end
+      )
+
+    ~H"""
+    <span phx-no-format>Finish <.reading text={@finish} class="text-ink" /><span :if={@missed}>, or <.reading text={@missed.finish} class="text-ink" /> with {@missed.day} missed</span></span>
     """
   end
 

@@ -103,8 +103,9 @@ defmodule Uform.Demo do
       from with Alex's levels (`{key, level}`, highest first);
     * `week`: the study days, the sessions a day and their length, the
       minutes a day and the finish date at Alex's pace, and `missed`: the
-      next study day (`on`) and how many days later Alex finishes when it
-      is missed (`shift_days`), as the planner reschedules a missed day;
+      next study day (`on`), the finish date when it is missed
+      (`finish_on`) and how many days later that is (`shift_days`), as the
+      planner reschedules a missed day;
     * `change`: the keys dropped and what dropping them changes, as the map
       a path stores (`Uform.Paths.diff_to_map/1`).
   """
@@ -189,7 +190,7 @@ defmodule Uform.Demo do
     {:ok, %Schedule{finish_on: finish_on}} =
       Scheduler.schedule(steps, availability, Date.add(first.date, 1))
 
-    %{on: first.date, shift_days: Date.diff(finish_on, schedule.finish_on)}
+    %{on: first.date, finish_on: finish_on, shift_days: Date.diff(finish_on, schedule.finish_on)}
   end
 
   defp missed(_plan, _availability, _schedule), do: nil
