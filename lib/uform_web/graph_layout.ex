@@ -45,6 +45,17 @@ defmodule UformWeb.GraphLayout do
         }
 
   @doc """
+  The size of a node box in pixels, as `{width, height}`.
+
+  ## Examples
+
+      iex> UformWeb.GraphLayout.node_size()
+      {176, 48}
+  """
+  @spec node_size() :: {pos_integer(), pos_integer()}
+  def node_size, do: {@node_w, @node_h}
+
+  @doc """
   Places the nodes in columns and draws the edges between them. Edges to
   unknown keys, self-loops and duplicates are dropped.
 

@@ -5,8 +5,11 @@ defmodule UformWeb.GraphLayoutTest do
   alias Uform.Generators
   alias UformWeb.GraphLayout
 
-  @node_w 176
-  @node_h 48
+  doctest UformWeb.GraphLayout
+
+  {node_w, node_h} = UformWeb.GraphLayout.node_size()
+  @node_w node_w
+  @node_h node_h
 
   defp gnode(key, label \\ nil),
     do: %{key: key, label: label || key, detail: nil, tone: :gap}
@@ -51,6 +54,26 @@ defmodule UformWeb.GraphLayoutTest do
     assert String.length(placed.label) == 22
     assert String.ends_with?(placed.label, "…")
     assert placed.title == long
+  end
+
+  test "a wide layer of long labels stays inside the box without overlap" do
+    long = &"A very long skill name number #{&1}"
+    wide = for i <- 1..40, do: gnode("w#{i}", long.(i))
+    next = for i <- 1..5, do: gnode("n#{i}", long.(100 + i))
+    edges = for i <- 1..5, do: {"w#{i}", "n#{i}"}
+    layout = GraphLayout.layout(wide ++ next, edges)
+
+    assert length(layout.nodes) == 45
+
+    for a <- layout.nodes, b <- layout.nodes, a.key < b.key, do: refute(overlap?(a, b))
+
+    for p <- layout.nodes do
+      assert p.x + @node_w <= layout.width
+      assert p.y + @node_h <= layout.height
+      assert String.length(p.label) <= 22
+      assert String.ends_with?(p.label, "…")
+      assert p.title == Enum.find(wide ++ next, &(&1.key == p.key)).label
+    end
   end
 
   test "an empty graph still has a positive size" do
