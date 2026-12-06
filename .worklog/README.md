@@ -41,7 +41,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** the PRD and milestone plans live in `docs/`, and the work is done by subagents with review gates; Claude Code hooks, subagents and commands, plus Tidewave MCP; git hooks reject unknown or misplaced `Decision:` trailers; day 3: session logs exported as the conversation only (images, signatures and internal records dropped, secrets and identity redacted at run time), with a leak check in pre-commit and CI.
 - **Why:** the plans carry the design across fresh agent contexts, and the hooks make the work-log rules hard to forget. Trade-off: about an hour of setup before any product code.
 - **Agent's role:** the agent ran a brainstorming session, asked the clarifying questions and wrote the PRD. I made the product calls: the signature features, scope, auth, no daisyUI, and Dokploy. It wrote the hooks test-first.
-- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`, `bdd4974`, `c2131ef`
+- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`, `bdd4974`, `c2131ef`, `683aef6`, `dfb2793`, `eb1192a`, `918f615`, `3bfdc1a`, `695a50f`
 - **Looking back:** Worth the hour: the plan and ledger files carried rulings across fresh agent contexts, and the hook kept each decision's commits listable. I'd isolate parallel worktrees from day one; they shared one dev AI budget and set off each other's live reloads.
 
 ### D3. Test the pure core first, and gate every push on the same checks
@@ -101,7 +101,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** Phoenix 1.8 phx.gen.auth (magic link, scopes, pbkdf2), with a nullable email for guests. "Try the demo" creates a guest seeded with persona Alex, which expires after 7 days. Production mail goes through iCloud SMTP. Day 3: the seed drops Docker after version 1, before any progress, so Progress shows version 2 with the landing page's diff; Alex's skills get varied years; day 3: `mix uform.demo.reset` reseeds the dev learner for the video, keeping the coach answers already written for the same steps.
 - **Why:** the generator is the idiomatic Phoenix answer, and its Scope pattern isolates every query by user. Guests remove signup friction. Trade-off: an email provider in production, plus a purge job.
 - **Agent's role:** the agent first proposed guest-only accounts. I asked whether my iCloud SMTP would work with phx.gen.auth, which turned it into real accounts plus a guest demo. Day 3: the agent seeded the replan before progress so its diff matches the landing page; I approved varied skill years.
-- **Commits:** `6915d5d`, `393c75e`, `6eb8e87`, `6f0f9e3`, `ed622ef`, `fe3138d`, `c75efe7`, `9f65097`, `11a53d7`, `6bbf8b7`, `d288287`
+- **Commits:** `6915d5d`, `393c75e`, `6eb8e87`, `6f0f9e3`, `ed622ef`, `fe3138d`, `c75efe7`, `9f65097`, `11a53d7`, `6bbf8b7`, `d288287`, `695a50f`
 - **Looking back:** Real accounts were the better call, and came from my SMTP question, not the first proposal; magic links arrive in production. Still, guests are told to add an email to keep their path, never that it's deleted after seven days.
 
 ### D8. Persist versioned paths and derive the schedule on read
