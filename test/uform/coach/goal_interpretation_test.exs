@@ -34,15 +34,32 @@ defmodule Uform.Coach.GoalInterpretationTest do
   defp objects(list) when is_list(list), do: Enum.flat_map(list, &objects/1)
   defp objects(_), do: []
 
+  # The schema as it goes over the wire: properties are ordered objects there.
+  defp wire(schema), do: schema |> Jason.encode!() |> Jason.decode!()
+
   test "every object in the schema is closed and requires all its properties" do
     schema = GoalInterpretation.json_schema(@graph)
-    objects = objects(schema)
+    objects = schema |> wire() |> objects()
     assert length(objects) == 2
 
     for object <- objects do
       assert object["additionalProperties"] == false
       assert Enum.sort(object["required"]) == object["properties"] |> Map.keys() |> Enum.sort()
     end
+  end
+
+  # The model fills properties in the order it gets them: it names the goal
+  # before its skills, and each skill before rating its level and importance.
+  test "the schema asks for the title before the skills, and each skill's key first" do
+    json = Jason.encode!(GoalInterpretation.json_schema(@graph))
+    at = fn name -> json |> :binary.match(~s("#{name}":)) |> elem(0) end
+
+    assert at.("kind") < at.("title")
+    assert at.("title") < at.("skills")
+    assert at.("skills") < at.("unknown_terms")
+    assert at.("key") < at.("target_level")
+    assert at.("target_level") < at.("importance")
+    assert at.("importance") < at.("why")
   end
 
   test "the key enum is the graph's keys, sorted" do
@@ -134,6 +151,59 @@ defmodule Uform.Coach.GoalInterpretationTest do
 
     assert [%Target{key: "elixir", level: 2, importance: :core, origin: :keywords}] =
              GoalInterpretation.to_targets(gi, :keywords)
+  end
+
+  describe "matches_template?/2" do
+    setup do
+      {:ok, template} = Catalog.goal_template(Catalog.dev(), "devops-engineer")
+
+      skills =
+        Enum.map(template.targets, fn t ->
+          skill(t.key, %{"target_level" => t.level, "importance" => Atom.to_string(t.importance)})
+        end)
+
+      {:ok, gi} =
+        GoalInterpretation.parse(json(%{"title" => template.title, "skills" => skills}), @graph)
+
+      %{template: template, gi: gi}
+    end
+
+    test "is true for the template's title (any case) and its skills, levels and importance", %{
+      template: template,
+      gi: gi
+    } do
+      assert GoalInterpretation.matches_template?(gi, template)
+      assert GoalInterpretation.matches_template?(%{gi | title: " devops engineer "}, template)
+
+      assert GoalInterpretation.matches_template?(
+               %{gi | skills: Enum.reverse(gi.skills)},
+               template
+             )
+    end
+
+    test "is false for another title, level or importance, or a skill more or less", %{
+      template: template,
+      gi: gi
+    } do
+      [first | rest] = gi.skills
+      extra = %{first | key: "elixir"}
+
+      refute GoalInterpretation.matches_template?(%{gi | title: "Platform Engineer"}, template)
+
+      refute GoalInterpretation.matches_template?(
+               %{gi | skills: [%{first | target_level: 4} | rest]},
+               template
+             )
+
+      # importance orders the plan and decides what a tight budget drops
+      refute GoalInterpretation.matches_template?(
+               %{gi | skills: [%{first | importance: :recommended} | rest]},
+               template
+             )
+
+      refute GoalInterpretation.matches_template?(%{gi | skills: rest}, template)
+      refute GoalInterpretation.matches_template?(%{gi | skills: [extra | gi.skills]}, template)
+    end
   end
 
   describe "a blank title with the goal text" do

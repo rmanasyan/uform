@@ -11,7 +11,9 @@ defmodule UformWeb.CoachCalls do
   hands its result to `settle/5`.
 
   The caller decides when to ask: `asking?/3` lets it start nothing while a
-  call for that id is running.
+  call for that id is running. Asking again over a shown result is held
+  (`hold/2`), so Ask again stays busy for a moment even when the call fails
+  at once.
   """
 
   import Phoenix.Component, only: [update: 3]
@@ -28,14 +30,41 @@ defmodule UformWeb.CoachCalls do
 
   @doc """
   Starts the call `fun` for `id`, keyed `{field, id}`. What `id` shows stays
-  under the call (`asking/1`).
+  under the call (`asking/1`); asking again over it is held (`hold/2`).
   """
   @spec ask(Socket.t(), atom(), term(), (-> outcome())) :: Socket.t()
   def ask(%Socket{} = socket, field, id, fun) when is_atom(field) and is_function(fun, 0) do
+    state = asking(socket.assigns |> Map.fetch!(field) |> Map.get(id))
+    call = if match?({:loading, %Result{}}, state), do: hold(fun), else: fun
+
     socket
-    |> update(field, &Map.put(&1, id, asking(&1[id])))
-    |> start_async({field, id}, fun, supervisor: Uform.TaskSupervisor)
+    |> update(field, &Map.put(&1, id, state))
+    |> start_async({field, id}, call, supervisor: Uform.TaskSupervisor)
   end
+
+  @doc """
+  `fun`, held so that it takes at least `ms`: by default `:ask_again_hold_ms`
+  (about half a second). A retry that fails at once (a fault, a refused
+  request) would otherwise show Ask again busy for a few milliseconds and the
+  same fallback again, as if the press did nothing. A call that raises (a
+  coach bug, whose fallback the caller shows) is held too. Run it in the
+  task, never in the LiveView.
+  """
+  @spec hold((-> result), non_neg_integer()) :: (-> result) when result: term()
+  def hold(fun, ms \\ hold_ms()) when is_function(fun, 0) and is_integer(ms) and ms >= 0 do
+    fn ->
+      started = System.monotonic_time(:millisecond)
+
+      try do
+        fun.()
+      after
+        left = ms - (System.monotonic_time(:millisecond) - started)
+        if left > 0, do: Process.sleep(left)
+      end
+    end
+  end
+
+  defp hold_ms, do: Application.get_env(:uform, :ask_again_hold_ms, 500)
 
   @doc "True while a call for `id` is running."
   @spec asking?(Socket.t(), atom(), term()) :: boolean()

@@ -332,11 +332,12 @@ defmodule UformWeb.ProgressLive do
 
   defp explanation(version, _explanations), do: Coach.cached_explanation(version)
 
-  # The coach's account of a replan. An AI or saved answer sits on the AI
-  # tint; the standard summary (the diff in words) is plain muted text beside
-  # its badge. While the first call runs a skeleton the size of an answer
-  # shows; asking again keeps the previous text. Only the active version
-  # (`:active?`) can ask again.
+  # The coach's account of a replan: a row with the badge and Ask again, then
+  # the text at a reading measure. An AI or saved answer sits on the AI tint;
+  # the standard summary (the diff in words) is plain muted text. While the
+  # first call runs a skeleton the size of an answer shows; asking again
+  # keeps the previous text. Only the active version (`:active?`) can ask
+  # again.
   attr :id, :string, required: true
   attr :version_id, :string, required: true
   attr :version, :integer, required: true
@@ -369,28 +370,22 @@ defmodule UformWeb.ProgressLive do
         !@standard? && "rounded-card bg-ai-soft px-3 py-2.5 text-ai-soft-ink"
       ]}
     >
-      <%!-- as tall with or without "Ask again", so the row never moves --%>
-      <div class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 max-sm:min-h-11">
-        <%= case @shown do %>
-          <% nil -> %>
-            <.ai_badge id={"#{@id}-badge"} status={:loading} />
-          <% %Result{status: :fallback, reason: reason} = result -> %>
-            <.ai_badge
-              id={"#{@id}-badge"}
-              status={if(@busy?, do: :loading, else: :fallback)}
-              reason={reason && CoachText.reason(reason)}
-              label={if(@busy?, do: nil, else: "Standard summary")}
-            />
-            <p id={"#{@id}-text"} class="min-w-0 text-pretty text-ink-muted">
-              <.sentences list={result.value} />
-            </p>
-          <% %Result{status: status, reason: reason} -> %>
-            <.ai_badge
-              id={"#{@id}-badge"}
-              status={if(@busy?, do: :loading, else: status)}
-              reason={reason && CoachText.reason(reason)}
-            />
-        <% end %>
+      <%!-- the badge and "Ask again" only, as tall with or without it, so
+           the row never moves. On phones "Ask again" wraps under the badge,
+           pulled back by its padding (-ml-4) with the gap grown as much
+           (gap-x-7), as the coach notes do. --%>
+      <div
+        id={"#{@id}-head"}
+        class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7"
+      >
+        <%!-- asking again keeps the badge of what is shown, so the row never moves --%>
+        <.ai_badge
+          id={"#{@id}-badge"}
+          status={if(@shown, do: @shown.status, else: :loading)}
+          reason={@shown && @shown.reason && CoachText.reason(@shown.reason)}
+          label={if(@standard?, do: "Standard summary")}
+          asking={@busy? and @shown != nil}
+        />
         <.ask_again
           :if={@retry?}
           id={"#{@id}-refresh"}
@@ -399,7 +394,7 @@ defmodule UformWeb.ProgressLive do
           busy?={@busy?}
           tone={if(@standard?, do: :plain, else: :ai)}
           aria-label={gettext("Ask again: version %{n}", n: @version)}
-          class="ml-auto"
+          class="max-sm:-ml-4"
         />
       </div>
       <%!-- the answer's shape: about three lines, five on a phone --%>
@@ -411,9 +406,9 @@ defmodule UformWeb.ProgressLive do
         <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
       </div>
       <p
-        :if={@shown && !@standard?}
+        :if={@shown}
         id={"#{@id}-text"}
-        class="mt-2 max-w-[54ch] text-pretty"
+        class={["mt-2 max-w-[54ch] text-pretty", @standard? && "text-ink-muted"]}
       >
         <.sentences list={@shown.value} />
       </p>

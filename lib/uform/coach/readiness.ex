@@ -12,7 +12,7 @@ defmodule Uform.Coach.Readiness do
   use Ecto.Schema
   import Ecto.Changeset
 
-  alias Uform.Coach.Text
+  alias Uform.Coach.{Schema, Text}
 
   @count 3
   @max_text 300
@@ -33,31 +33,16 @@ defmodule Uform.Coach.Readiness do
 
   @doc """
   The JSON schema the model's answer must fit. Each question's properties go
-  out in order, `prompt` before `look_for`: the model fills them in that
-  order, and asked for `look_for` first it sometimes sent one blank item.
+  out in order (`Uform.Coach.Schema.object/1`), `prompt` before `look_for`:
+  the model fills them in that order, and asked for `look_for` first it
+  sometimes sent one blank item.
   """
   @spec json_schema() :: map()
   def json_schema do
-    %{
-      "type" => "object",
-      "additionalProperties" => false,
-      "required" => ["questions"],
-      "properties" => %{
-        "questions" => %{
-          "type" => "array",
-          "items" => %{
-            "type" => "object",
-            "additionalProperties" => false,
-            "required" => ["prompt", "look_for"],
-            "properties" =>
-              Jason.OrderedObject.new([
-                {"prompt", %{"type" => "string"}},
-                {"look_for", %{"type" => "string"}}
-              ])
-          }
-        }
-      }
-    }
+    question =
+      Schema.object([{"prompt", %{"type" => "string"}}, {"look_for", %{"type" => "string"}}])
+
+    Schema.object([{"questions", %{"type" => "array", "items" => question}}])
   end
 
   @doc "Clamps and validates the decoded answer."

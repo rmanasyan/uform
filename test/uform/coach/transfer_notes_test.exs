@@ -27,14 +27,29 @@ defmodule Uform.Coach.TransferNotesTest do
   defp objects(list) when is_list(list), do: Enum.flat_map(list, &objects/1)
   defp objects(_), do: []
 
+  # The schema as it goes over the wire: properties are ordered objects there.
+  defp wire(schema), do: schema |> Jason.encode!() |> Jason.decode!()
+
   test "every object in the schema is closed and requires all its properties" do
-    objects = @known |> TransferNotes.json_schema() |> objects()
+    objects = @known |> TransferNotes.json_schema() |> wire() |> objects()
     assert length(objects) == 4
 
     for object <- objects do
       assert object["additionalProperties"] == false
       assert Enum.sort(object["required"]) == object["properties"] |> Map.keys() |> Enum.sort()
     end
+  end
+
+  # The model fills properties in the order it gets them: what carries over,
+  # what differs and what to watch for come before its call on the estimate.
+  test "the schema asks for the reasons before the adjustment" do
+    json = Jason.encode!(TransferNotes.json_schema(@known))
+    at = fn name -> json |> :binary.match(~s("#{name}":)) |> elem(0) end
+    order = Enum.map(~w(carries_over differs pitfalls adjust micro_task doc_links), at)
+
+    assert order == Enum.sort(order)
+    assert at.("from") < at.("note")
+    assert at.("action") < at.("pct")
   end
 
   test "the from enum is the known keys plus experience" do

@@ -276,6 +276,6 @@ SLOP assets/css/app.css --genre modern-minimal --render --kept --scope app \
   --url "http://localhost:4000/dev/sign-in?to=/progress" --url "http://localhost:4000/dev/sign-in?to=/users/settings"
 ```
 
-- **Known false positive:** in dev, Tidewave's toolbar puts a `26a` (no focus on `body`) on every URL; it isn't in production builds.
+- **Known false positive:** in dev, Tidewave's toolbar takes the Tab stop after a screen's last control. The toolbar is a shadow root, 0 px tall, appended to `<body>`, and the stop is its own Sign in button, which is visible and has a ring. Sloplint reads the zero-height host and reports its parent instead, as `26a` "nothing shows keyboard focus on body.min-h-dvh "Skip to content…"". The finding only shows on a screen with fewer than 16 Tab stops, because the focus pass presses Tab 16 times: `/today` and `/progress` for a fresh demo guest, but not `/path`. The toolbar isn't in production builds (`{:tidewave, only: :dev}`).
 
 - **Where things are:** screenshots go to `.hallmark/shots/` and `.hallmark/before/`, which Hallmark's own `.hallmark/.gitignore` keeps out of git.

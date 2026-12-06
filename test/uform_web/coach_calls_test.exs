@@ -37,6 +37,36 @@ defmodule UformWeb.CoachCallsTest do
     end
   end
 
+  describe "hold/2" do
+    test "a call that answers at once still takes the hold, and gives its answer" do
+      held = CoachCalls.hold(fn -> {:ok, @standard} end, 60)
+
+      {micros, answer} = :timer.tc(held)
+
+      assert answer == {:ok, @standard}
+      assert micros >= 60_000
+    end
+
+    test "a call that raises still takes the hold before it fails" do
+      held = CoachCalls.hold(fn -> raise "coach bug" end, 60)
+
+      {micros, :raised} =
+        :timer.tc(fn ->
+          try do
+            held.()
+          rescue
+            RuntimeError -> :raised
+          end
+        end)
+
+      assert micros >= 60_000
+    end
+
+    test "a hold of 0 runs the call as it is" do
+      assert CoachCalls.hold(fn -> :answer end, 0).() == :answer
+    end
+  end
+
   test "asking?/3 is true only while the id's call runs" do
     s = socket(%{"a" => :loading, "b" => {:loading, @shown}, "c" => @shown})
 

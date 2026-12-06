@@ -11,9 +11,9 @@ defmodule Uform.Coach.GoalInterpretation do
   use Ecto.Schema
   import Ecto.Changeset
 
-  alias Uform.Coach.Text
+  alias Uform.Coach.{Schema, Text}
   alias Uform.Planning.Target
-  alias Uform.Skills.Graph
+  alias Uform.Skills.{GoalTemplate, Graph}
 
   @kinds [:role, :project, :stack]
   @importances [:core, :recommended]
@@ -42,36 +42,29 @@ defmodule Uform.Coach.GoalInterpretation do
           skills: [map()]
         }
 
-  @doc "The JSON schema the model's answer must fit, with `graph`'s keys as the key enum."
+  @doc """
+  The JSON schema the model's answer must fit, with `graph`'s keys as the key
+  enum. Properties go out in order (`Uform.Coach.Schema.object/1`): the goal's
+  kind and title before its skills, and each skill's key before its level,
+  importance and reason.
+  """
   @spec json_schema(Graph.t()) :: map()
   def json_schema(%Graph{} = graph) do
-    %{
-      "type" => "object",
-      "additionalProperties" => false,
-      "required" => ["kind", "title", "skills", "unknown_terms"],
-      "properties" => %{
-        "kind" => %{"type" => "string", "enum" => Enum.map(@kinds, &Atom.to_string/1)},
-        "title" => %{"type" => "string"},
-        "skills" => %{
-          "type" => "array",
-          "items" => %{
-            "type" => "object",
-            "additionalProperties" => false,
-            "required" => ["key", "target_level", "importance", "why"],
-            "properties" => %{
-              "key" => %{"type" => "string", "enum" => graph.skills |> Map.keys() |> Enum.sort()},
-              "target_level" => %{"type" => "integer", "enum" => [1, 2, 3, 4]},
-              "importance" => %{
-                "type" => "string",
-                "enum" => Enum.map(@importances, &Atom.to_string/1)
-              },
-              "why" => %{"type" => "string"}
-            }
-          }
-        },
-        "unknown_terms" => %{"type" => "array", "items" => %{"type" => "string"}}
-      }
-    }
+    skill =
+      Schema.object([
+        {"key", %{"type" => "string", "enum" => graph.skills |> Map.keys() |> Enum.sort()}},
+        {"target_level", %{"type" => "integer", "enum" => [1, 2, 3, 4]}},
+        {"importance",
+         %{"type" => "string", "enum" => Enum.map(@importances, &Atom.to_string/1)}},
+        {"why", %{"type" => "string"}}
+      ])
+
+    Schema.object([
+      {"kind", %{"type" => "string", "enum" => Enum.map(@kinds, &Atom.to_string/1)}},
+      {"title", %{"type" => "string"}},
+      {"skills", %{"type" => "array", "items" => skill}},
+      {"unknown_terms", %{"type" => "array", "items" => %{"type" => "string"}}}
+    ])
   end
 
   @doc """
@@ -93,6 +86,21 @@ defmodule Uform.Coach.GoalInterpretation do
   def parse(_other, %Graph{}, _goal_text) do
     {:error, %__MODULE__{} |> change() |> add_error(:base, "is not an object")}
   end
+
+  @doc """
+  Whether the reading is `template` itself: its title (trimmed, any case)
+  and exactly its skills at its levels and importance, which order the plan
+  and decide what a tight budget drops. Adopting such a reading would only
+  swap the template for an equal goal of its own.
+  """
+  @spec matches_template?(t(), GoalTemplate.t()) :: boolean()
+  def matches_template?(%__MODULE__{title: title, skills: skills}, %GoalTemplate{} = template) do
+    normalize(title) == normalize(template.title) and
+      MapSet.new(skills, &{&1.key, &1.target_level, &1.importance}) ==
+        MapSet.new(template.targets, &{&1.key, &1.level, &1.importance})
+  end
+
+  defp normalize(title), do: title |> String.trim() |> String.downcase()
 
   @doc "The planner targets for the skills, each marked with `origin`."
   @spec to_targets(t(), :ai | :keywords) :: [Target.t()]

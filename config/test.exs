@@ -38,6 +38,9 @@ config :uform, :llm,
   retry_delay_ms: 0,
   req_options: [plug: {Req.Test, Uform.LLM.Anthropic}, retry_log_level: false]
 
+# Ask again that fails at once isn't held busy, except where a test sets it.
+config :uform, :ask_again_hold_ms, 0
+
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
 

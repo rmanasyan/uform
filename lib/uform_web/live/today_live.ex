@@ -314,13 +314,7 @@ defmodule UformWeb.TodayLive do
 
   defp ask_questions(socket, id) do
     scope = socket.assigns.current_scope
-
-    start_async(
-      socket,
-      {:readiness, :questions},
-      fn -> {id, Coach.readiness_questions(scope, id)} end,
-      supervisor: Uform.TaskSupervisor
-    )
+    ask_readiness(socket, :questions, fn -> {id, Coach.readiness_questions(scope, id)} end)
   end
 
   defp ask_grade(
@@ -330,12 +324,16 @@ defmodule UformWeb.TodayLive do
        ) do
     scope = socket.assigns.current_scope
 
-    start_async(
-      socket,
-      {:readiness, :grade},
-      fn -> {id, Coach.grade_readiness(scope, id, questions, answers)} end,
-      supervisor: Uform.TaskSupervisor
-    )
+    ask_readiness(socket, :grade, fn ->
+      {id, Coach.grade_readiness(scope, id, questions, answers)}
+    end)
+  end
+
+  # Ask again on a fallback is held, as the coach notes' is
+  # (`CoachCalls.hold/2`), so a retry that fails at once still shows busy.
+  defp ask_readiness(socket, call, fun) do
+    fun = if socket.assigns.readiness.retrying, do: CoachCalls.hold(fun), else: fun
+    start_async(socket, {:readiness, call}, fun, supervisor: Uform.TaskSupervisor)
   end
 
   # A call's result for the check still on step `id`; one for another step,
@@ -1089,6 +1087,7 @@ defmodule UformWeb.TodayLive do
         status={:fallback}
         label="Self-check"
         reason={CoachText.reason(@reason)}
+        asking={@busy?}
       />
       <.ask_again
         id="readiness-retry"

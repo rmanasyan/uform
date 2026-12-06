@@ -1182,12 +1182,21 @@ defmodule UformWeb.UformComponents do
   `:cached` a stored earlier answer, `:fallback` a deterministic stand-in
   after a failed call (with the `reason`), `:loading` while the call runs.
   A `:cached` or `:fallback` badge shows the `reason` in brackets, and every
-  badge carries `data-status`.
+  badge carries `data-status`. It is a status read whole (`aria-atomic`), so
+  asking again over an answer (`asking`) keeps the badge as it is on screen
+  and reads "Asking again", then the outcome, even when that is the same
+  fallback.
   """
   attr :id, :string, default: nil
   attr :status, :atom, required: true, values: [:ai, :cached, :fallback, :loading]
   attr :reason, :string, default: nil
   attr :label, :string, default: nil
+
+  attr :asking, :boolean,
+    default: false,
+    doc:
+      "asking again over this answer: it looks the same, so Ask again beside it never moves, " <>
+        "and reads \"Asking again\" until the answer settles, then the outcome"
 
   def ai_badge(assigns) do
     ~H"""
@@ -1203,25 +1212,27 @@ defmodule UformWeb.UformComponents do
       ]}
       title={@reason}
       role="status"
+      aria-atomic="true"
       data-status={@status}
     >
+      <span :if={@asking} class="sr-only">{gettext("Asking again")}</span>
       <%= case @status do %>
         <% :ai -> %>
           <.icon name="hero-sparkles-mini" class="size-3.5" />
-          {@label || gettext("AI")}
+          <span aria-hidden={@asking && "true"}>{@label || gettext("AI")}</span>
         <% :cached -> %>
           <.icon name="hero-archive-box-mini" class="size-3.5" />
-          <span>
+          <span aria-hidden={@asking && "true"}>
             {@label || gettext("Saved answer")}<span :if={@reason} class="font-normal"> ({@reason})</span>
           </span>
         <% :fallback -> %>
           <.icon name="hero-information-circle-mini" class="size-3.5" />
-          <span>
+          <span aria-hidden={@asking && "true"}>
             {@label || gettext("Standard notes")}<span :if={@reason} class="font-normal"> ({@reason})</span>
           </span>
         <% :loading -> %>
           <.icon name="hero-arrow-path-mini" class="size-3.5 motion-safe:animate-spin" />
-          {@label || gettext("Thinking")}
+          <span>{@label || gettext("Thinking")}</span>
       <% end %>
     </span>
     """
@@ -1266,7 +1277,9 @@ defmodule UformWeb.UformComponents do
   "Ask again" for a coach answer: a small ghost button that sends `event`,
   with any `phx-value-*` and `aria-label` passed through. While `busy?` it
   keeps its colour with a turning arrow and `aria-busy`, so focus stays on it
-  (`data-busy-server`: the server, not a click, says when it's done).
+  (`data-busy-server`: the server, not a click, says when it's done). Callers
+  hold a retry busy for a moment (`UformWeb.CoachCalls.hold/2`), so one that
+  fails at once still visibly turns.
 
   `tone={:ai}` (the default) sets it in the AI tint's ink with a tinted
   hover, which is what makes it read as a button on the coach's tint and on
@@ -1319,9 +1332,9 @@ defmodule UformWeb.UformComponents do
 
   `result` is a `Uform.Coach.Result` holding `Uform.Coach.TransferNotes`,
   `:loading` (the badge over a skeleton the size of the compact answer), or
-  `{:loading, result}`, asking again: the earlier notes stay at full strength.
-  `aria-busy` and the spinners carry the busy state, and "Ask again" keeps its
-  colour with a turning arrow, so focus stays on it. `minutes` is the step's estimate, for the suggestion's hours,
+  `{:loading, result}`, asking again: the earlier notes and their badge stay
+  as they were (the badge reads "Asking again"), so nothing moves, and
+  "Ask again" keeps its colour with a turning arrow, so focus stays on it. `minutes` is the step's estimate, for the suggestion's hours,
   and `skip_label` the label of the screen's skip control. `names` maps skill
   keys to names. All text is the model's, so it is escaped, and a link shows
   only if `Uform.Coach.DocLinks.allowed?/1` says so, even when the notes were
@@ -1354,7 +1367,7 @@ defmodule UformWeb.UformComponents do
            same width as before, and once wrapped its label starts on the
            badge's edge. --%>
       <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7">
-        <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} />
+        <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} asking={@asking?} />
         <.ask_again
           :if={@result != :loading}
           id={"#{@id}-refresh"}
@@ -1459,6 +1472,7 @@ defmodule UformWeb.UformComponents do
       reason: reason && CoachText.reason(reason),
       notes: notes,
       busy?: busy?,
+      asking?: busy? and notes != nil,
       adjust: notes && CoachText.adjust(notes.adjust, assigns.minutes, assigns.skip_label),
       first: nil,
       more: [],
@@ -1470,7 +1484,9 @@ defmodule UformWeb.UformComponents do
   end
 
   defp notes_state(:loading), do: {:loading, nil, nil, true}
-  defp notes_state({:loading, %Result{value: notes}}), do: {:loading, nil, notes, true}
+  # asking again: the badge keeps the answer shown, so the row never moves
+  defp notes_state({:loading, %Result{status: status, reason: reason, value: notes}}),
+    do: {status, reason, notes, true}
 
   defp notes_state(%Result{status: status, reason: reason, value: notes}),
     do: {status, reason, notes, false}
