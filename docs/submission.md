@@ -20,7 +20,7 @@ The five core capabilities are all in the demo: a skill profile, a gap analysis,
 Every LLM call is asynchronous, capped by max_tokens, and checked against the skill catalog. When a call fails or is switched off, a deterministic stand-in appears with a badge saying so. A circuit breaker, a token budget and a fault-injection panel cover the failures. Extensions: a skill graph, calendar and Markdown export, AI-drafted skill maps for any field, and a deployed demo with rate limits.
 
 The planning core is pure Elixir, tested with StreamData properties. I built it with Claude Code and subagents, from a PRD and per-milestone plans with review gates. I made the product calls. Decisions are logged with git hooks enforcing it, and sanitized agent logs are leak-checked.
-<!-- 247 words -->
+<!-- 273 words -->
 
 ## Short variant of the description (600 characters max)
 
