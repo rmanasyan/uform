@@ -202,6 +202,19 @@ defmodule Uform.PathsTest do
                Paths.generate(scope, @today)
     end
 
+    test "finishing a step and replanning with nothing else changed keeps the version" do
+      # SQL 1->2 comes first and Ecto needs it, and takes its transfer from it
+      {scope, v1} = planned_scope()
+      [sql | _] = pending(v1)
+      assert sql.skill_key == "sql"
+      assert "sql" in Enum.find(v1.steps, &(&1.skill_key == "ecto")).requires
+      {:ok, _} = Paths.complete_step(scope, sql.id)
+
+      assert {:ok, %LearningPath{id: id, version: 1}} = Paths.generate(scope, @today)
+      assert id == v1.id
+      assert Repo.aggregate(LearningPath, :count) == 1
+    end
+
     test "coach notes follow their step into new versions" do
       {scope, v1} = planned_scope()
       [first, second | _] = pending(v1)

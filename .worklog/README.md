@@ -96,9 +96,9 @@ git log --oneline -- .worklog/README.md
 - **Area:** architecture
 - **Context:** prerequisites must come first, ties should favour core goal skills and quick wins, and replans must keep done steps and show what moved.
 - **Options considered:** `libgraph` or `:digraph`; a hand-written Kahn's algorithm with a priority tie-break.
-- **Choice:** Kahn's algorithm over the gap subgraph, with ready steps sorted by importance, then minutes, then name. Diffs use a longest increasing subsequence to report only the steps that truly moved. StreamData properties cover the invariants.
+- **Choice:** Kahn's algorithm over the gap subgraph, with ready steps sorted by importance, then minutes, then name. Diffs use a longest increasing subsequence to report only the steps that truly moved. StreamData properties cover the invariants. Day 3: each step is estimated (and skipped) at its pick with the levels the earlier steps reach (Ecto after SQL 1→2 gets SQL at 2), so Gaps and Path agree and finishing the next step never re-estimates the rest.
 - **Why:** about 50 lines, no dependency, a deterministic order, and properties that check prerequisites-first on random graphs. Trade-off: we own the edge cases.
-- **Agent's role:** the agent chose the algorithm and wrote the property tests first. I accepted it as part of the PRD.
+- **Agent's role:** the agent chose the algorithm and wrote the property tests first. I accepted it as part of the PRD. Day 3: the agent traced a Gaps/Path split from the M3.5 reviews to transfer taken from starting levels, and chose this over making Gaps read the stored estimates.
 - **Commits:** `7b85b60`, `c2845e9`, `01366e1`, `d087389`, `d787069`, `3da0abf`, `488a32f`, `190ba4a`, `d6e02bd`, `423ee60`, `65dacc3`, `d2ff573`
 - **Looking back:** filled in on day 5
 
@@ -108,9 +108,9 @@ git log --oneline -- .worklog/README.md
 - **Area:** security and accounts
 - **Context:** the deployed app is public. Without accounts anyone could change another person's profile and progress, and judges must be able to try it without signing up.
 - **Options considered:** guest-only accounts with a private link; an owner passcode with a read-only public demo; phx.gen.auth email accounts plus a guest demo.
-- **Choice:** Phoenix 1.8 phx.gen.auth (magic link, scopes, pbkdf2), with a nullable email for guests. "Try the demo" creates a guest seeded with persona Alex, which expires after 7 days. Production mail goes through iCloud SMTP.
+- **Choice:** Phoenix 1.8 phx.gen.auth (magic link, scopes, pbkdf2), with a nullable email for guests. "Try the demo" creates a guest seeded with persona Alex, which expires after 7 days. Production mail goes through iCloud SMTP. Day 3: the seed drops Docker after version 1, before any progress, so Progress shows version 2 with the landing page's diff; Alex's skills get varied years.
 - **Why:** the generator is the idiomatic Phoenix answer, and its Scope pattern isolates every query by user. Guests remove signup friction. Trade-off: an email provider in production, plus a purge job.
-- **Agent's role:** the agent first proposed guest-only accounts. I asked whether my iCloud SMTP would work with phx.gen.auth, which turned it into real accounts plus a guest demo.
+- **Agent's role:** the agent first proposed guest-only accounts. I asked whether my iCloud SMTP would work with phx.gen.auth, which turned it into real accounts plus a guest demo. Day 3: the agent seeded the replan before progress so its diff matches the landing page; I approved varied skill years.
 - **Commits:** `6915d5d`, `393c75e`, `6eb8e87`, `6f0f9e3`, `ed622ef`, `fe3138d`
 - **Looking back:** filled in on day 5
 

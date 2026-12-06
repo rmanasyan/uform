@@ -11,7 +11,9 @@ defmodule Uform.Generators do
   @doc """
   Generates `{graph, levels, targets}`: 1-25 acyclic skills `"s1"`, `"s2"`, ...
   (prerequisite edges only run from a higher index to a lower one), random
-  affinities, levels 0-4, and 1-6 targets with levels 1-4.
+  affinities, levels 0-4, and 1-6 targets with levels 1-4. Complexities go
+  down to 0.1 and affinities up to 1.0, so some gaps fall under the skip
+  threshold, from the start or once an earlier step raises their source.
   """
   @spec dag_scenario() :: StreamData.t({Graph.t(), %{String.t() => 0..4}, [Target.t()]})
   def dag_scenario do
@@ -34,7 +36,7 @@ defmodule Uform.Generators do
   defp skills(keys) do
     keys
     |> Enum.map(fn key ->
-      map(float(min: 0.5, max: 1.5), &%Skill{key: key, name: "Skill " <> key, complexity: &1})
+      map(float(min: 0.1, max: 1.5), &%Skill{key: key, name: "Skill " <> key, complexity: &1})
     end)
     |> fixed_list()
   end
@@ -59,7 +61,7 @@ defmodule Uform.Generators do
   end
 
   defp affinities(keys) do
-    pair = tuple({member_of(keys), member_of(keys), float(min: 0.1, max: 0.6)})
+    pair = tuple({member_of(keys), member_of(keys), float(min: 0.1, max: 1.0)})
 
     pair
     |> list_of(max_length: 10)

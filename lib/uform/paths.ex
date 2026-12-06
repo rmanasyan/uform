@@ -124,7 +124,8 @@ defmodule Uform.Paths do
   have no `"budget_changed"` key.
 
   When nothing changed (same goal, same budget snapshot and the same planned
-  rows), the active path is returned as it is and nothing is written.
+  rows, a step that no longer requires a settled step counting as the same),
+  the active path is returned as it is and nothing is written.
   """
   @spec generate(Scope.t(), Date.t()) ::
           {:ok, LearningPath.t()}
@@ -269,7 +270,21 @@ defmodule Uform.Paths do
       plan_rows(old.steps) == plan_rows(Enum.map(steps, &Ecto.Changeset.apply_changes/1))
   end
 
-  defp plan_rows(path_steps), do: path_steps |> Enum.map(&PathStep.plan_fields/1) |> Enum.sort()
+  # Planned from a settled step's target, a step no longer requires it (Ecto
+  # after a done SQL step); that alone is no change, so each version's rows
+  # are compared requiring only the skills it still has pending.
+  defp plan_rows(path_steps) do
+    pending =
+      for %PathStep{status: :pending} = ps <- path_steps, into: MapSet.new(), do: ps.skill_key
+
+    path_steps
+    |> Enum.map(fn ps ->
+      ps
+      |> PathStep.plan_fields()
+      |> Map.update!(:requires, &Enum.filter(&1, fn key -> key in pending end))
+    end)
+    |> Enum.sort()
+  end
 
   defp persist(scope, old, profile, attrs, steps) do
     path =

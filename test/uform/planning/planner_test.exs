@@ -20,6 +20,10 @@ defmodule Uform.Planning.PlannerTest do
     Planner.plan(analysis, graph, levels, 2)
   end
 
+  defp estimate_fields(%Step{} = s),
+    do:
+      {s.key, s.from, s.to, s.minutes, s.base_minutes, s.discount, s.transfer_from, s.importance}
+
   test "orders prerequisites first" do
     graph =
       Graph.from_parts(
@@ -70,6 +74,22 @@ defmodule Uform.Planning.PlannerTest do
     assert plan.total_minutes == hd(plan.steps).minutes
   end
 
+  test "a step waits for what a skipped prerequisite of it needs" do
+    # a needs p, which is skipped (12 min), and p needs q: q comes before a
+    # even though a is shorter.
+    graph =
+      Graph.from_parts(
+        [skill("a"), skill("p", c: 0.1), skill("q")],
+        [prereq("a", "p"), prereq("p", "q", 2)],
+        []
+      )
+
+    assert {:ok, plan} = plan(graph, %{}, [target("a")])
+    assert Enum.map(plan.steps, & &1.key) == ["q", "a"]
+    assert [%Step{key: "p", status: :skipped}] = plan.skipped
+    assert [%Step{requires: []}] = Enum.filter(plan.steps, &(&1.key == "a"))
+  end
+
   test "steps and skipped steps keep the estimate's baseline and factors" do
     graph =
       Graph.from_parts(
@@ -91,6 +111,42 @@ defmodule Uform.Planning.PlannerTest do
     # 0->1 is 2 h x 0.1 complexity = 12 base minutes, skipped below 30
     assert %Step{base_minutes: 12, minutes: 11, discount: +0.0, status: :skipped} = tiny
     assert_in_delta tiny.experience_factor, 0.9, 1.0e-9
+  end
+
+  test "a step's transfer counts the level an earlier step raises its source to" do
+    # Ecto needs SQL 2, so the SQL 1->2 step comes first and Ecto is learned
+    # knowing SQL at 2, not at the 1 the learner starts from.
+    graph =
+      Graph.from_parts(
+        [skill("sql"), skill("ecto")],
+        [prereq("ecto", "sql", 2)],
+        [%Affinity{from: "sql", to: "ecto", factor: 0.4, note: "sql helps ecto"}]
+      )
+
+    assert {:ok, %Plan{steps: [sql, ecto]}} = plan(graph, %{"sql" => 1}, [target("ecto", 2)])
+    assert %Step{key: "sql", from: 1, to: 2} = sql
+
+    # 0->2 is 10 h; 600 x (1 - 0.4 x 2/4) = 480
+    assert %Step{key: "ecto", minutes: 480, base_minutes: 600, transfer_from: "sql"} = ecto
+    assert_in_delta ecto.discount, 0.2, 1.0e-9
+  end
+
+  test "a step an earlier step brings under the threshold is skipped" do
+    # 0->1 is 2 h x 0.5 = 60 min, kept from levels where src is 0; src at 4
+    # takes 0.8 off, capped at 0.6, and the plan's own src 0->4 step gets it there.
+    graph =
+      Graph.from_parts(
+        [skill("src"), skill("small", c: 0.5)],
+        [prereq("small", "src", 4)],
+        [%Affinity{from: "src", to: "small", factor: 0.8, note: "src helps small"}]
+      )
+
+    assert {:ok, %Plan{steps: [src], skipped: [small]}} =
+             plan(graph, %{}, [target("small", 1)])
+
+    assert %Step{key: "src", requires: []} = src
+    # 60 x (1 - 0.6) = 24, under 30
+    assert %Step{key: "small", minutes: 24, status: :skipped, position: nil} = small
   end
 
   test "goal already met gives an empty plan" do
@@ -195,6 +251,19 @@ defmodule Uform.Planning.PlannerTest do
     check all({graph, levels, targets} <- Generators.dag_scenario(), max_runs: 50) do
       {:ok, plan} = plan(graph, levels, targets)
       assert plan.total_minutes == plan.steps |> Enum.map(& &1.minutes) |> Enum.sum()
+    end
+  end
+
+  property "finishing the first step and planning again leaves the rest of the plan as it was" do
+    check all({graph, levels, targets} <- Generators.dag_scenario(), max_runs: 100) do
+      {:ok, plan} = plan(graph, levels, targets)
+
+      with [first | rest] <- plan.steps do
+        raised = Map.update(levels, first.key, first.to, &max(&1, first.to))
+        {:ok, again} = plan(graph, raised, targets)
+
+        assert Enum.map(again.steps, &estimate_fields/1) == Enum.map(rest, &estimate_fields/1)
+      end
     end
   end
 

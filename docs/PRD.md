@@ -157,7 +157,7 @@ lib/uform_web/
 - **Estimate:**
   - Hours per level band are 0→1: 2, 1→2: 8, 2→3: 20, 3→4: 40, multiplied by the skill's complexity.
   - Then × (1 − transfer discount) × an experience factor.
-  - Transfer discount = the highest affinity × (known level ÷ 4) across your known skills, capped at 0.6.
+  - Transfer discount = the highest affinity × (level ÷ 4) across the skills you know by that step (your levels, raised by the steps before it in the path), capped at 0.6.
   - The experience factor is 1.2 below 1 year, 1.0 for 1–3 years, 0.9 for 3–7 years and 0.85 above that.
   - If the estimate drops under 30 minutes, the step is skipped with the reason shown.
 - **Planner:** a topological sort with a priority queue. The tie-break order is goal importance, then a lower estimate, then the name.

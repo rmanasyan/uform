@@ -6,46 +6,111 @@ defmodule Uform.Planning.Planner do
   After every pick the ready steps are sorted again: core before
   recommended, then fewer minutes, then name, then key (custom skills can
   share a name), so the order is fully deterministic.
+
+  Estimates are made as of each pick: a step is estimated with the levels
+  the learner starts from, raised to the targets of the steps placed before
+  it. Ecto after a SQL 1->2 step therefore gets the transfer from SQL at 2,
+  the level the learner will have by then. Finishing the path's first step
+  and planning again from the raised levels leaves the rest of the plan as
+  it was, so a done step never changes the estimates of the steps after it.
   """
 
   alias Uform.Planning.{Estimator, GapAnalysis, Plan, Requirement, Step}
   alias Uform.Skills.Graph
 
   @doc """
-  Plans the gaps of `analysis`. Gaps whose estimate says skip are satisfied by
-  assumption and listed in `skipped`. Returns `{:error, {:cycle, keys}}` with
-  the sorted keys that could not be ordered when prerequisites form a cycle
-  (those keys include any steps waiting on the cycle).
+  Plans the gaps of `analysis`. A gap whose estimate says skip, from the
+  start or once an earlier step raises its transfer source, is satisfied by
+  assumption and listed in `skipped` (by key); a step that needs it waits
+  only for what it needs in turn. Returns
+  `{:error, {:cycle, keys}}` with the sorted keys that could not be ordered
+  when prerequisites form a cycle (those keys include any steps waiting on
+  the cycle).
   """
   @spec plan(GapAnalysis.t(), Graph.t(), %{String.t() => 0..4}, number()) ::
           {:ok, Plan.t()} | {:error, {:cycle, [String.t()]}}
   def plan(%GapAnalysis{gaps: gaps}, %Graph{} = graph, levels, experience_years) do
-    {skipped, kept} =
-      gaps
-      |> Enum.map(&build_step(&1, Estimator.estimate(&1, graph, levels, experience_years), graph))
-      |> Enum.split_with(fn {_step, estimate} -> estimate.skip? end)
+    pending = Map.new(gaps, &{&1.key, &1})
 
-    steps = for {step, _} <- kept, do: step
-    keys = MapSet.new(steps, & &1.key)
-    steps = Enum.map(steps, &%{&1 | requires: Enum.filter(&1.requires, fn k -> k in keys end)})
+    case order(pending, levels, %{graph: graph, years: experience_years}, [], []) do
+      {:ok, ordered, skipped} ->
+        keys = MapSet.new(ordered, & &1.key)
 
-    case order(Map.new(steps, &{&1.key, &1}), MapSet.new(), []) do
-      {:ok, ordered} ->
-        ordered = ordered |> Enum.with_index(1) |> Enum.map(fn {s, i} -> %{s | position: i} end)
-
-        skipped =
-          for {step, _} <- skipped, do: %{step | status: :skipped, requires: []}
+        steps =
+          ordered
+          |> Enum.with_index(1)
+          |> Enum.map(fn {s, i} ->
+            %{s | position: i, requires: Enum.filter(s.requires, &(&1 in keys))}
+          end)
 
         {:ok,
          %Plan{
-           steps: ordered,
-           skipped: skipped,
-           total_minutes: Step.pending_minutes(ordered)
+           steps: steps,
+           skipped: Enum.sort_by(skipped, & &1.key),
+           total_minutes: Step.pending_minutes(steps)
          }}
 
       {:error, stuck} ->
         {:error, {:cycle, stuck}}
     end
+  end
+
+  # Kahn's algorithm, estimating as it goes: every pending gap is estimated
+  # with the levels the steps placed so far reach, and one under the skip
+  # threshold leaves the plan. Then the best ready step is placed, and its
+  # target raises the levels. If steps remain but none is ready, they are
+  # stuck behind a cycle.
+  defp order(pending, _levels, _context, acc, skipped) when map_size(pending) == 0,
+    do: {:ok, Enum.reverse(acc), skipped}
+
+  defp order(pending, levels, context, acc, skipped) do
+    {skip, kept} =
+      pending
+      |> Map.values()
+      |> Enum.map(fn req ->
+        estimate = Estimator.estimate(req, context.graph, levels, context.years)
+        build_step(req, estimate, context.graph)
+      end)
+      |> Enum.split_with(fn {_step, estimate} -> estimate.skip? end)
+
+    pending = Map.drop(pending, Enum.map(skip, fn {step, _} -> step.key end))
+
+    skipped =
+      Enum.map(skip, fn {step, _} -> %{step | status: :skipped, requires: []} end) ++ skipped
+
+    skipped_keys = MapSet.new(skipped, & &1.key)
+
+    ready =
+      for {step, _} <- kept,
+          not Enum.any?(step.requires, &blocked?(&1, pending, skipped_keys, context.graph)),
+          do: step
+
+    case Enum.min_by(ready, &sort_key/1, fn -> nil end) do
+      nil when map_size(pending) == 0 ->
+        {:ok, Enum.reverse(acc), skipped}
+
+      nil ->
+        {:error, pending |> Map.keys() |> Enum.sort()}
+
+      step ->
+        levels = Map.update(levels, step.key, step.to, &max(&1, step.to))
+        order(Map.delete(pending, step.key), levels, context, [step | acc], skipped)
+    end
+  end
+
+  # Whether a requirement still holds a step back: it is pending, or it is
+  # skipped (satisfied by assumption) but something it needs is pending.
+  defp blocked?(key, pending, skipped, graph, seen \\ MapSet.new())
+
+  defp blocked?(key, pending, _skipped, _graph, _seen) when is_map_key(pending, key), do: true
+
+  defp blocked?(key, pending, skipped, graph, seen) do
+    key in skipped and key not in seen and
+      graph
+      |> Graph.requires(key)
+      |> Enum.any?(fn {req, _min} ->
+        blocked?(req, pending, skipped, graph, MapSet.put(seen, key))
+      end)
   end
 
   defp build_step(%Requirement{} = req, estimate, graph) do
@@ -72,19 +137,6 @@ defmodule Uform.Planning.Planner do
     }
 
     {step, estimate}
-  end
-
-  # Kahn's algorithm: repeatedly take the best step whose requirements are all
-  # placed. If steps remain but none is ready, they are stuck behind a cycle.
-  defp order(pending, _done, acc) when map_size(pending) == 0, do: {:ok, Enum.reverse(acc)}
-
-  defp order(pending, done, acc) do
-    ready = pending |> Map.values() |> Enum.filter(&Enum.all?(&1.requires, fn k -> k in done end))
-
-    case Enum.min_by(ready, &sort_key/1, fn -> nil end) do
-      nil -> {:error, pending |> Map.keys() |> Enum.sort()}
-      step -> order(Map.delete(pending, step.key), MapSet.put(done, step.key), [step | acc])
-    end
   end
 
   # A total order: the key settles ties between skills that share a name.
