@@ -1,7 +1,7 @@
 defmodule Uform.Coach.GoalInterpretationTest do
   use ExUnit.Case, async: true
 
-  alias Uform.Coach.GoalInterpretation
+  alias Uform.Coach.{GoalInterpretation, Requests}
   alias Uform.LLMFixtures
   alias Uform.Planning.Target
   alias Uform.Skills.{Catalog, Graph}
@@ -156,7 +156,7 @@ defmodule Uform.Coach.GoalInterpretationTest do
     end
 
     test "the request's parse supplies the goal text" do
-      request = Uform.Coach.Requests.interpret_goal("Learn Elixir", @graph)
+      request = Requests.interpret_goal("Learn Elixir", @graph)
       assert {:ok, gi} = request.parse.(json(%{"title" => ""}))
       assert gi.title == "Learn Elixir"
     end
