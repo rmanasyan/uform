@@ -135,37 +135,6 @@ defmodule Uform.DemoTest do
   end
 
   describe "reset/3" do
-    defp seeded do
-      scope = user_scope_fixture()
-      {:ok, _} = Demo.seed(scope, Date.add(@today, -10))
-      scope
-    end
-
-    defp keyed(steps), do: Map.new(steps, &{{&1.skill_key, &1.from_level, &1.to_level}, &1})
-
-    defp pottery do
-      %Pack{
-        title: "Pottery",
-        skills: [
-          %Pack.Skill{
-            id: "throwing",
-            name: "Throwing",
-            level: 2,
-            hours: 12,
-            requires: ["wedging"],
-            origin: :ai
-          },
-          %Pack.Skill{
-            id: "wedging",
-            name: "Wedging clay",
-            level: 1,
-            hours: 2,
-            origin: :ai
-          }
-        ]
-      }
-    end
-
     test "reseeds Alex as of today, whatever the learner changed" do
       scope = seeded()
       other = user_scope_fixture()
@@ -200,9 +169,6 @@ defmodule Uform.DemoTest do
 
       assert length(active) == 1
     end
-
-    defp keyed_status(steps),
-      do: steps |> Enum.map(&{&1.skill_key, &1.from_level, &1.to_level, &1.status}) |> Enum.sort()
 
     test "keeps the AI-written coach answers of the same steps" do
       scope = seeded()
@@ -251,14 +217,7 @@ defmodule Uform.DemoTest do
       assert Profiles.list_custom_skills(scope) == []
 
       assert Profiles.get_profile(scope).active_goal.title ==
-               Personas.alex().goal_template |> goal_title()
-    end
-
-    defp goal_title(template_key) do
-      {:ok, template} =
-        Catalog.goal_template(Catalog.dev(), template_key)
-
-      template.title
+               goal_title(Personas.alex().goal_template)
     end
 
     test "leaves other learners alone" do
@@ -278,5 +237,46 @@ defmodule Uform.DemoTest do
       assert Enum.map(after_reset.steps, &{&1.id, &1.coach}) ==
                Enum.map(before.steps, &{&1.id, &1.coach})
     end
+  end
+
+  defp seeded do
+    scope = user_scope_fixture()
+    {:ok, _} = Demo.seed(scope, Date.add(@today, -10))
+    scope
+  end
+
+  defp keyed(steps), do: Map.new(steps, &{{&1.skill_key, &1.from_level, &1.to_level}, &1})
+
+  defp pottery do
+    %Pack{
+      title: "Pottery",
+      skills: [
+        %Pack.Skill{
+          id: "throwing",
+          name: "Throwing",
+          level: 2,
+          hours: 12,
+          requires: ["wedging"],
+          origin: :ai
+        },
+        %Pack.Skill{
+          id: "wedging",
+          name: "Wedging clay",
+          level: 1,
+          hours: 2,
+          origin: :ai
+        }
+      ]
+    }
+  end
+
+  defp keyed_status(steps),
+    do: steps |> Enum.map(&{&1.skill_key, &1.from_level, &1.to_level, &1.status}) |> Enum.sort()
+
+  defp goal_title(template_key) do
+    {:ok, template} =
+      Catalog.goal_template(Catalog.dev(), template_key)
+
+    template.title
   end
 end

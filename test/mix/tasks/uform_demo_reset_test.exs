@@ -23,7 +23,7 @@ defmodule Mix.Tasks.Uform.Demo.ResetTest do
     user = seeded_user()
 
     assert run(["--email", user.email]) =~
-             ~r/Reset #{Regex.escape(user.email)} as of \d{4}-\d{2}-\d{2}: version 2, \d+ steps, coach answers kept for 1 steps/
+             ~r/Reset #{Regex.escape(user.email)} as of \d{4}-\d{2}-\d{2}: version 2, \d+ steps, coach answers kept for 1 step$/m
   end
 
   test "--fresh keeps no coach answers" do
