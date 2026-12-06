@@ -229,7 +229,7 @@ defmodule Uform.Demo do
       "deadline" => Date.to_iso8601(a.deadline),
       "skills" =>
         for {key, level} <- alex.levels do
-          %{"skill_key" => key, "level" => level, "years" => 1}
+          %{"skill_key" => key, "level" => level, "years" => Map.fetch!(alex.years, key)}
         end
     }
   end

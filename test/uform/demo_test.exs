@@ -5,6 +5,7 @@ defmodule Uform.DemoTest do
 
   alias Uform.Accounts.{Scope, User}
   alias Uform.{Demo, Paths, Profiles}
+  alias Uform.Demo.Personas
 
   @today ~D[2026-12-07]
 
@@ -109,6 +110,20 @@ defmodule Uform.DemoTest do
          s.discount, s.transfer_from}
       end
     )
+  end
+
+  test "seed/2 gives Alex's skills believable years, none longer than the career" do
+    {:ok, user} = Uform.Accounts.create_guest()
+    scope = Scope.for_user(user)
+    {:ok, _path} = Demo.seed(scope, @today)
+    alex = Personas.alex()
+
+    years = Map.new(Profiles.get_profile(scope).skills, &{&1.skill_key, &1.years})
+
+    assert years == Map.new(alex.years, fn {key, y} -> {key, y * 1.0} end)
+    assert Map.keys(alex.years) |> Enum.sort() == Map.keys(alex.levels) |> Enum.sort()
+    assert years |> Map.values() |> Enum.uniq() |> length() > 2
+    assert Enum.all?(Map.values(years), &(&1 > 0 and &1 <= alex.experience_years))
   end
 
   test "seed/2 works for a confirmed email user too" do
