@@ -29,8 +29,8 @@ defmodule UformWeb.PathReviewTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/path")
     current = progress.next_step
-    docker = Enum.find(progress.path.steps, &(&1.skill_key == "docker"))
-    why = "step-#{docker.id}-why"
+    linux = Enum.find(progress.path.steps, &(&1.skill_key == "linux"))
+    why = "step-#{linux.id}-why"
 
     assert has_element?(view, "##{why}-toggle[aria-expanded=false][aria-controls=#{why}]")
     assert has_element?(view, "##{why}.hidden", "Recommended for this goal")
@@ -40,10 +40,10 @@ defmodule UformWeb.PathReviewTest do
 
   test "the experience line is said once, for the list", %{conn: conn, progress: progress} do
     {:ok, view, _html} = live(conn, ~p"/path")
-    docker = Enum.find(progress.path.steps, &(&1.skill_key == "docker"))
+    linux = Enum.find(progress.path.steps, &(&1.skill_key == "linux"))
 
     assert has_element?(view, "#steps-experience", "−10% for experience")
-    refute has_element?(view, "#step-#{docker.id}", "for experience")
+    refute has_element?(view, "#step-#{linux.id}", "for experience")
   end
 
   test "Skip moves focus to the next row's Skip and says where to restore it", %{

@@ -26,9 +26,19 @@ defmodule UformWeb.PageControllerTest do
              ]
     end
 
+    # The hero is Alex's plan before the change-course panel drops Docker:
+    # the demo's version 1, which the guest's version 2 replans.
     test "the hero figures match the demo plan", %{conn: conn} do
       {:ok, guest} = Demo.start(Date.utc_today())
-      steps = Paths.active_path(Scope.for_user(guest)).steps
+
+      steps =
+        guest
+        |> Scope.for_user()
+        |> Paths.list_versions()
+        |> Enum.find(&(&1.version == 1))
+        |> Uform.Repo.preload(:steps)
+        |> Map.fetch!(:steps)
+
       step = fn key -> Enum.find(steps, &(&1.skill_key == key)) end
       names = Catalog.dev() |> Graph.new() |> PlanText.names()
 

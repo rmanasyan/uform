@@ -5,17 +5,14 @@ defmodule UformWeb.ProgressLiveTest do
   import Uform.ProfilesFixtures
 
   alias Uform.Demo
-  alias Uform.Paths
-  alias Uform.Profiles
+  alias UformWeb.Format
 
   setup :register_and_log_in_user
 
-  describe "with a replanned demo path" do
+  # The demo replans once: version 2 drops Docker, as the landing page shows.
+  describe "with the demo path" do
     setup %{scope: scope} do
-      today = Date.utc_today()
-      {:ok, _path} = Demo.seed(scope, today)
-      {:ok, _goal_skill} = Profiles.exclude_goal_skill(scope, "docker")
-      {:ok, _path} = Paths.generate(scope, today)
+      {:ok, _path} = Demo.seed(scope, Date.utc_today())
       :ok
     end
 
@@ -29,6 +26,15 @@ defmodule UformWeb.ProgressLiveTest do
       assert has_element?(view, "#version-1", "Version 1")
       assert has_element?(view, "#version-1", "First plan")
       refute has_element?(view, "#version-1", "active")
+    end
+
+    test "version 2 shows the replan the landing page tells", %{conn: conn} do
+      {:ok, landing} = Demo.landing(Date.utc_today())
+      {:ok, view, _html} = live(conn, ~p"/progress")
+
+      saved = Format.signed_duration(landing.change.diff["delta_minutes"])
+      assert has_element?(view, "#version-2", saved)
+      assert has_element?(view, "#version-2", "Docker")
     end
 
     test "lists the versions newest first", %{conn: conn} do

@@ -43,25 +43,72 @@ defmodule Uform.DemoTest do
     assert Enum.any?(sessions, &(&1.status == :missed and &1.on_date == Date.add(@today, -1)))
   end
 
-  test "plan/1 plans, without the database, the steps seed/2 stores" do
+  test "seed/2 replans once: Alex drops Docker, as the landing page shows" do
+    {:ok, user} = Uform.Accounts.create_guest()
+    scope = Scope.for_user(user)
+    {:ok, _path} = Demo.seed(scope, @today)
+    {:ok, landing} = Demo.landing(@today)
+
+    assert [%{version: 2, status: :active} = v2, %{version: 1, status: :superseded, diff: nil}] =
+             Paths.list_versions(scope)
+
+    assert landing.change.dropped == ["docker"]
+    assert v2.diff == Map.put(landing.change.diff, "budget_changed", false)
+    refute Enum.any?(Paths.active_path(scope).steps, &(&1.skill_key == "docker"))
+  end
+
+  test "seed/2 dates both versions before the first step was done" do
+    {:ok, user} = Uform.Accounts.create_guest()
+    scope = Scope.for_user(user)
+    {:ok, path} = Demo.seed(scope, @today)
+
+    [v2, v1] = Enum.map(Paths.list_versions(scope), &DateTime.to_date(&1.inserted_at))
+    first_done = path.steps |> hd() |> Map.fetch!(:done_at) |> DateTime.to_date()
+
+    assert Date.before?(v1, v2)
+    assert Date.before?(v2, first_done)
+  end
+
+  test "plan/1 plans, without the database, the version 1 seed/2 stores" do
     {:ok, user} = Uform.Accounts.create_guest()
     scope = Scope.for_user(user)
     {:ok, _path} = Demo.seed(scope, @today)
 
     assert {:ok, %Uform.Planning.Outcome{plan: plan}} = Demo.plan(@today)
+    assert planned(plan) == scope |> version(1) |> stored()
+  end
 
-    planned =
+  test "plan/2 without Docker plans the version 2 seed/2 stores" do
+    {:ok, user} = Uform.Accounts.create_guest()
+    scope = Scope.for_user(user)
+    {:ok, _path} = Demo.seed(scope, @today)
+
+    assert {:ok, %Uform.Planning.Outcome{plan: plan}} = Demo.plan(@today, ["docker"])
+    assert planned(plan) == scope |> version(2) |> stored()
+  end
+
+  defp version(scope, n) do
+    scope
+    |> Paths.list_versions()
+    |> Enum.find(&(&1.version == n))
+    |> Repo.preload(:steps)
+  end
+
+  defp planned(plan) do
+    Enum.sort(
       for s <- plan.steps ++ plan.skipped do
         {s.key, s.position, s.from, s.to, s.minutes, s.base_minutes, s.discount, s.transfer_from}
       end
+    )
+  end
 
-    stored =
-      for s <- Paths.active_path(scope).steps do
+  defp stored(path) do
+    Enum.sort(
+      for s <- path.steps do
         {s.skill_key, s.position, s.from_level, s.to_level, s.est_minutes, s.base_minutes,
          s.discount, s.transfer_from}
       end
-
-    assert Enum.sort(planned) == Enum.sort(stored)
+    )
   end
 
   test "seed/2 works for a confirmed email user too" do

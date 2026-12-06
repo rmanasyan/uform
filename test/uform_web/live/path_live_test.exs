@@ -19,6 +19,7 @@ defmodule UformWeb.PathLiveTest do
   describe "with the demo path" do
     setup %{scope: scope} do
       today = Date.utc_today()
+      # the demo has two versions: Alex's plan, and the replan without Docker
       {:ok, _path} = Demo.seed(scope, today)
       %{today: today}
     end
@@ -43,18 +44,18 @@ defmodule UformWeb.PathLiveTest do
       assert has_element?(view, "#step-#{s3.id}", "left of")
       assert has_element?(view, "#step-#{s3.id}", "−10% for experience")
 
-      docker = Enum.find(progress.path.steps, &(&1.skill_key == "docker"))
-      assert has_element?(view, "#step-#{docker.id}", "Recommended for this goal")
-      refute has_element?(view, "#step-#{docker.id}", "Goal requires it")
+      linux = Enum.find(progress.path.steps, &(&1.skill_key == "linux"))
+      assert has_element?(view, "#step-#{linux.id}", "Recommended for this goal")
+      refute has_element?(view, "#step-#{linux.id}", "Goal requires it")
 
       planned = for step <- progress.path.steps, step.status != :skipped, do: "step-#{step.id}"
       assert step_ids(view) == planned
-      assert length(planned) == 11
+      assert length(planned) == 10
 
       assert has_element?(
                view,
                "#path-summary",
-               "11 steps, #{Format.duration(progress.remaining_minutes)}, version 1"
+               "10 steps, #{Format.duration(progress.remaining_minutes)}, version 2"
              )
     end
 
@@ -81,7 +82,7 @@ defmodule UformWeb.PathLiveTest do
       view |> element("#pace-sprint") |> render_click()
 
       assert Profiles.get_profile(scope).pace == :sprint
-      assert length(Paths.list_versions(scope)) == 1
+      assert length(Paths.list_versions(scope)) == 2
       assert has_element?(view, "#pace-sprint[aria-pressed=true]")
       assert has_element?(view, "#flash-info", "Switched to Sprint.")
     end
@@ -110,7 +111,7 @@ defmodule UformWeb.PathLiveTest do
       assert Profiles.get_profile(scope).deadline == steady.finish_on
       refute has_element?(view, "#budget", "over by")
       refute has_element?(view, "#suggestions")
-      assert length(Paths.list_versions(scope)) == 1
+      assert length(Paths.list_versions(scope)) == 2
     end
 
     test "switching pace from a suggestion makes the path fit", %{
@@ -144,10 +145,10 @@ defmodule UformWeb.PathLiveTest do
             do: goal_skill.skill_key
 
       assert Enum.sort(excluded) == ~w(docker github-actions linux liveview)
-      assert Paths.active_path(scope).version == 2
-      assert length(Paths.list_versions(scope)) == 2
-      assert has_element?(view, "#flash-info", "Path updated to version 2.")
-      assert has_element?(view, "#path-summary", "version 2")
+      assert Paths.active_path(scope).version == 3
+      assert length(Paths.list_versions(scope)) == 3
+      assert has_element?(view, "#flash-info", "Path updated to version 3.")
+      assert has_element?(view, "#path-summary", "version 3")
     end
 
     test "a failed drop changes nothing and replans nothing", %{
@@ -167,8 +168,14 @@ defmodule UformWeb.PathLiveTest do
       view |> element("#suggest-drop") |> render_click()
 
       assert has_element?(view, "#flash-error", "Nothing was replanned.")
-      refute Enum.any?(Profiles.get_profile(scope).active_goal.goal_skills, & &1.excluded)
-      assert length(Paths.list_versions(scope)) == 1
+
+      excluded =
+        for gs <- Profiles.get_profile(scope).active_goal.goal_skills,
+            gs.excluded,
+            do: gs.skill_key
+
+      assert excluded == ["docker"]
+      assert length(Paths.list_versions(scope)) == 2
     end
 
     test "skipping a step moves it to the skipped list", %{conn: conn, scope: scope} do
@@ -187,7 +194,7 @@ defmodule UformWeb.PathLiveTest do
       assert has_element?(view, "#skipped #skipped-#{s4.id}", s4.name)
       assert has_element?(view, "#flash-info", "Skipped #{s4.name}.")
       assert Enum.find(Paths.active_path(scope).steps, &(&1.id == s4.id)).status == :skipped
-      assert length(Paths.list_versions(scope)) == 1
+      assert length(Paths.list_versions(scope)) == 2
     end
 
     test "restoring a step you skipped puts it back in the list", %{conn: conn, scope: scope} do
@@ -206,7 +213,7 @@ defmodule UformWeb.PathLiveTest do
       refute has_element?(view, "#skipped-#{s4.id}")
       assert has_element?(view, "#flash-info", "Restored #{s4.name}.")
       assert Enum.find(Paths.active_path(scope).steps, &(&1.id == s4.id)).status == :pending
-      assert length(Paths.list_versions(scope)) == 1
+      assert length(Paths.list_versions(scope)) == 2
 
       render_click(view, "restore_step", %{"id" => planner_skipped.id})
       assert has_element?(view, "#flash-error")
@@ -241,7 +248,7 @@ defmodule UformWeb.PathLiveTest do
 
       assert Enum.find(Paths.active_path(other).steps, &(&1.id == foreign.id)).status == :pending
       assert Profiles.get_profile(scope).pace == :steady
-      assert length(Paths.list_versions(scope)) == 1
+      assert length(Paths.list_versions(scope)) == 2
       assert has_element?(view, "#steps")
     end
   end

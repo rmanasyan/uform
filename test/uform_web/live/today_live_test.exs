@@ -99,7 +99,8 @@ defmodule UformWeb.TodayLiveTest do
       assert has_element?(view, "#session #step-#{s3.id}")
       assert has_element?(view, "#notice", "Undone.")
       assert Enum.find(Paths.active_path(scope).steps, &(&1.id == s3.id)).status == :pending
-      assert length(Paths.list_versions(scope)) == 1
+      # the demo's two versions, and no new one
+      assert length(Paths.list_versions(scope)) == 2
     end
 
     test "log session lowers the remaining time", %{
@@ -139,7 +140,8 @@ defmodule UformWeb.TodayLiveTest do
       refute has_element?(view, "#session #step-#{s3.id}")
       assert has_element?(view, "#notice", "Skipped #{s3.name}. Next: #{s4.name}.")
       assert Enum.find(Paths.active_path(scope).steps, &(&1.id == s3.id)).status == :skipped
-      assert length(Paths.list_versions(scope)) == 1
+      # the demo's two versions, and no new one
+      assert length(Paths.list_versions(scope)) == 2
     end
 
     test "another user's step id is rejected", %{

@@ -9,7 +9,7 @@ defmodule UformWeb.ProgressLayoutTest do
   import Phoenix.LiveViewTest
   import Uform.ProfilesFixtures
 
-  alias Uform.{Demo, Paths, Profiles}
+  alias Uform.Demo
 
   setup :register_and_log_in_user
 
@@ -22,12 +22,10 @@ defmodule UformWeb.ProgressLayoutTest do
     |> Enum.map(&LazyHTML.text/1)
   end
 
-  describe "with a replanned demo path" do
+  # The demo replans once: version 2 drops Docker, as the landing page shows.
+  describe "with the demo path" do
     setup %{scope: scope} do
-      today = Date.utc_today()
-      {:ok, _path} = Demo.seed(scope, today)
-      {:ok, _goal_skill} = Profiles.exclude_goal_skill(scope, "docker")
-      {:ok, _path} = Paths.generate(scope, today)
+      {:ok, _path} = Demo.seed(scope, Date.utc_today())
       :ok
     end
 

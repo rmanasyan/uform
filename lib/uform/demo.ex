@@ -27,8 +27,9 @@ defmodule Uform.Demo do
   @hero_keys ~w(elixir phoenix liveview)
   @lead_key "liveview"
 
-  # The skill the landing page's "change course" panel drops: optional for
-  # the goal, so dropping it is a change a learner would really make.
+  # The skill the landing page's "change course" panel drops, and the demo's
+  # version 2 with it: optional for the goal, so dropping it is a change a
+  # learner would really make.
   @dropped ["docker"]
 
   @doc """
@@ -48,7 +49,10 @@ defmodule Uform.Demo do
 
   @doc """
   Builds Alex's profile, sets the goal from the persona's template and
-  generates the path as of `today`. Then it marks the first two steps done
+  generates the path as of `today` (version 1, dated five days before
+  `today`). Then Alex drops Docker, as the landing page's "change course"
+  panel shows, and the replan is version 2 (dated four days before), whose
+  stored diff is the panel's. On version 2 it marks the first two steps done
   (`done_at` three and two days before `today`), logs three 20-minute
   sessions on the third step and a missed day yesterday.
   """
@@ -58,19 +62,24 @@ defmodule Uform.Demo do
 
     with {:ok, _profile} <- Profiles.save_profile(scope, profile_attrs(alex)),
          {:ok, _goal} <- Profiles.set_goal_from_template(scope, alex.goal_template),
+         {:ok, first} <- Paths.generate(scope, today),
+         {:ok, _dropped} <- Profiles.exclude_goal_skills(scope, @dropped),
          {:ok, path} <- Paths.generate(scope, today) do
+      date_version(first, Date.add(today, -5))
+      date_version(path, Date.add(today, -4))
       add_progress(scope, path, today)
     end
   end
 
   @doc """
   Alex's plan from the pure planner (`Uform.Planning.build/1`) as of
-  `today`: the steps, order and estimates `seed/2` stores, before any
-  progress, with no database. The landing page draws its hero and panels
-  from it, so they can't drift from the demo.
+  `today`: the steps, order and estimates `seed/2` stores as version 1,
+  with no database. The landing page draws its hero and panels from it, so
+  they can't drift from the demo.
 
   `excluded` drops goal skills by key, as removing a skill on the Gaps
-  screen does: the page shows what dropping one would change.
+  screen does: the page shows what dropping one would change, and
+  `plan(today, ["docker"])` is the version 2 `seed/2` stores.
   """
   @spec plan(Date.t(), [String.t()]) :: {:ok, Outcome.t()} | {:error, {:cycle, [String.t()]}}
   def plan(%Date{} = today, excluded \\ []) when is_list(excluded) do
@@ -107,7 +116,8 @@ defmodule Uform.Demo do
       (`finish_on`) and how many days later that is (`shift_days`), as the
       planner reschedules a missed day;
     * `change`: the keys dropped and what dropping them changes, as the map
-      a path stores (`Uform.Paths.diff_to_map/1`).
+      a path stores (`Uform.Paths.diff_to_map/1`): the diff `seed/2` stores
+      on version 2.
   """
   @spec landing(Date.t()) :: {:ok, map()} | {:error, {:cycle, [String.t()]}}
   def landing(%Date{} = today) do
@@ -198,6 +208,12 @@ defmodule Uform.Demo do
   defp schedule(%Outcome{paces: paces}, pace) do
     {:ok, %Schedule{} = schedule} = Map.fetch!(paces, pace)
     schedule
+  end
+
+  # A version's date on the Progress screen: the day Alex made it.
+  defp date_version(%LearningPath{id: id}, on_date) do
+    at = DateTime.new!(on_date, ~T[09:00:00], "Etc/UTC")
+    Repo.update_all(from(p in LearningPath, where: p.id == ^id), set: [inserted_at: at])
   end
 
   defp profile_attrs(alex) do
