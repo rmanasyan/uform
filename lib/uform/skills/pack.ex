@@ -360,6 +360,20 @@ defmodule Uform.Skills.Pack do
   def key(%Skill{name: name}), do: "u-" <> Catalog.slug(name)
 
   @doc """
+  Whether `key` is a custom skill's: a skill map's (`key/1`) or one the
+  learner added (`Uform.Profiles.CustomSkill`), both keyed `"u-…"`. No
+  catalog key is, and nothing about a custom skill says software.
+
+      iex> Uform.Skills.Pack.custom_key?("u-buoyancy-control")
+      true
+      iex> Uform.Skills.Pack.custom_key?("elixir")
+      false
+  """
+  @spec custom_key?(String.t()) :: boolean()
+  def custom_key?("u-" <> _), do: true
+  def custom_key?(key) when is_binary(key), do: false
+
+  @doc """
   A valid pack as a graph for the planner: each row a custom skill (no
   category, its origin, `complexity/2` of its hours) and each `requires` id
   an edge at the required row's own level. No affinities: nothing in the

@@ -130,7 +130,7 @@ defmodule UformWeb.ProgressLive do
   defp fallback_sentences(version, names), do: PlanText.replan_sentences(version.diff, names)
 
   # Whether the active version left done steps behind: its diff marks a
-  # removed step done (a skill map's goal keeps only its own).
+  # removed step done (a goal keeps only its own field's).
   defp left_behind?(versions) do
     case Enum.find(versions, &(&1.status == :active)) do
       %LearningPath{diff: %{"removed" => removed}} when is_list(removed) ->
@@ -309,7 +309,7 @@ defmodule UformWeb.ProgressLive do
     <section id="versions-section" aria-labelledby="versions-title">
       <h2 id="versions-title" class="text-lg text-ink">Versions</h2>
       <p id="versions-intro" class="mt-0.5 text-sm text-ink-muted">
-        A new version each time your goal, skills or week change. Done steps carry over while your goal still needs them.
+        A new version each time your goal, skills or week change. Done steps carry over when you change goals within the same field.
       </p>
       <.timeline id="versions" class="mt-5">
         <:item

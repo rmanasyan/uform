@@ -14,6 +14,7 @@ defmodule Uform.Coach.Fallback do
   alias Uform.Coach.{GoalInterpretation, Text, TransferNotes}
   alias Uform.Paths.PathStep
   alias Uform.Skills.{GoalTemplate, Graph}
+  alias Uform.Skills.Pack
 
   @stopwords ~w(a an and the build deploy ship developer engineer stack app service)
 
@@ -114,8 +115,7 @@ defmodule Uform.Coach.Fallback do
   # A custom skill, a skill map's or one the learner added, is keyed "u-…"
   # (`Uform.Profiles.CustomSkill`, `Uform.Skills.Pack.key/1`); no catalog
   # key is. Nothing about it says software.
-  defp custom?(%PathStep{skill_key: "u-" <> _}), do: true
-  defp custom?(%PathStep{}), do: false
+  defp custom?(%PathStep{skill_key: key}), do: Pack.custom_key?(key)
 
   defp matched_skills(lower, graph) do
     graph.skills

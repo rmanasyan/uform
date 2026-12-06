@@ -698,6 +698,47 @@ defmodule Uform.PathsTest do
       assert %PathStep{status: :done, position: 1} = step_like(v2, first)
       refute %{"key" => first.skill_key, "to" => first.to_level} in v2.diff["removed"]
     end
+
+    test "a software goal after it keeps none of the map's settled steps, and marks the done one" do
+      scope = goal_scope()
+      {:ok, _goal} = Profiles.adopt_pack(scope, pottery())
+      {:ok, v1} = Paths.generate(scope, @today)
+      [wedging, throwing] = pending(v1)
+      {:ok, _} = Paths.complete_step(scope, wedging.id)
+      {:ok, _} = Paths.skip_step(scope, throwing.id)
+
+      {:ok, _} = Profiles.set_goal_from_template(scope, Personas.alex().goal_template)
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      refute Enum.any?(v2.steps, &String.starts_with?(&1.skill_key, "u-"))
+      refute Enum.any?(v2.steps, &(&1.status == :done))
+      assert [%PathStep{position: 1} | _] = pending(v2)
+
+      # both leave the path; only the done one is marked
+      was = Map.new(v2.diff["removed"], &{{&1["key"], &1["to"]}, &1["was"]})
+      assert was[{"u-wedging-clay", 1}] == "done"
+      assert Map.has_key?(was, {"u-throwing", 2})
+      assert was[{"u-throwing", 2}] == nil
+
+      # and stay in the old version's history
+      old = LearningPath |> Repo.get!(v1.id) |> Repo.preload(:steps)
+      assert %PathStep{status: :done} = Enum.find(old.steps, &(&1.id == wedging.id))
+    end
+
+    test "a software goal keeps the done step of a skill the learner added to it" do
+      scope = goal_scope()
+      {:ok, _} = Profiles.add_custom_goal_skill(scope, %{"name" => "Ash Framework"}, 2)
+      {:ok, v1} = Paths.generate(scope, @today)
+      ash = Enum.find(v1.steps, &(&1.skill_key == "u-ash-framework"))
+      {:ok, _} = Paths.complete_step(scope, ash.id)
+
+      # a goal change carries the learner's own skill as a target
+      {:ok, _} = Profiles.set_goal_from_template(scope, "frontend-developer")
+      {:ok, v2} = Paths.generate(scope, @today)
+
+      assert %PathStep{status: :done, position: 1} = step_like(v2, ash)
+      refute Enum.any?(v2.diff["removed"], &(&1["key"] == "u-ash-framework"))
+    end
   end
 
   test "progress/2 sums today's logged minutes across versions" do

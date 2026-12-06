@@ -8,10 +8,13 @@ defmodule Uform.Paths do
   new version (done ones keep `done_at`), the old version is marked
   `:superseded`, and the diff between the old and new pending steps is
   stored on the new path. Settled steps are immutable: the new plan is built
-  from levels that already include them. A skill map's goal (source
-  `:pack`) carries only the settled steps of its own skills: another
-  field's steps leave the path (the diff lists them as removed) and stay in
-  the old version.
+  from levels that already include them. Only the settled steps of the
+  goal's own field carry over: a skill map's goal (source `:pack`) carries
+  only those of its own skills, and any other goal carries every catalog
+  step but a custom skill's only when it names the skill (one the learner
+  added, say), so a skill map's steps stay behind. Steps that don't carry
+  over leave the path (the diff lists them as removed) and stay in the old
+  version.
 
   Study time is logged with `log_session/4` and `log_missed/2`. Schedules are
   never stored: `progress/2` recomputes them on every read from the remaining
@@ -42,6 +45,7 @@ defmodule Uform.Paths do
   alias Uform.Profiles
   alias Uform.Profiles.Goal
   alias Uform.Repo
+  alias Uform.Skills.Pack
 
   ## Subscriptions
 
@@ -161,8 +165,8 @@ defmodule Uform.Paths do
   What `generate/2` would plan from `today`, without saving anything: the
   gap analysis, plan and schedules built from the profile's levels raised by
   the active path's settled steps (done, or skipped by the learner), or from
-  the profile's own levels when there is no path yet (for a skill map's
-  goal, only the settled steps of its own skills count). The gap analysis
+  the profile's own levels when there is no path yet (only the settled
+  steps of the goal's own field count, see `generate/2`). The gap analysis
   therefore agrees with the active path.
   """
   @spec preview(Scope.t(), Date.t()) ::
@@ -185,7 +189,7 @@ defmodule Uform.Paths do
   `%{"added" => [%{"key", "to"}], "removed" => ..., "moved" => ...,
   "delta_minutes" => n, "delta_finish_days" => n | nil,
   "budget_changed" => boolean}`. A `"removed"` entry for a step that was
-  done in the old version, which only a skill map's goal drops, also has
+  done in the old version, which only a change of field drops, also has
   `"was" => "done"`; diffs stored before it existed never dropped one.
   `finish_on` and `total_minutes` come from the schedule at the profile's
   pace.
@@ -248,16 +252,23 @@ defmodule Uform.Paths do
     for ps <- steps, PathStep.settled?(ps), do: PathStep.to_step(ps, 0)
   end
 
-  # A skill map's goal keeps the settled steps of the skills it names (its
-  # targets, and any the learner left out of it): done software steps
-  # neither join another field's path nor raise its levels. Every other
-  # goal keeps them all (C4).
+  # A goal keeps the settled steps of its own field: those of the skills it
+  # names (its targets, and any the learner left out of it), and for any
+  # goal but a skill map's every catalog step too (C4). So done software
+  # steps neither join another field's path nor raise its levels, and a
+  # skill map's custom steps (`Pack.custom_key?/1`) don't follow a software
+  # goal, while one the learner added to that goal does.
   defp kept_by(settled, %Goal{source: :pack}, input) do
-    keys = input.targets |> MapSet.new(& &1.key) |> MapSet.union(input.excluded)
+    keys = own_keys(input)
     Enum.filter(settled, &MapSet.member?(keys, &1.key))
   end
 
-  defp kept_by(settled, %Goal{}, _input), do: settled
+  defp kept_by(settled, %Goal{}, input) do
+    keys = own_keys(input)
+    Enum.reject(settled, &(Pack.custom_key?(&1.key) and not MapSet.member?(keys, &1.key)))
+  end
+
+  defp own_keys(input), do: input.targets |> MapSet.new(& &1.key) |> MapSet.union(input.excluded)
 
   # The new plan starts where the settled steps ended.
   defp raise_levels(levels, settled) do
@@ -276,9 +287,9 @@ defmodule Uform.Paths do
   # Both sides are the remaining work, scheduled from the same `today` with
   # the same (current) availability. The new plan carries the old version's
   # settled steps, so the same logged minutes (and settled-step ceilings)
-  # apply to both. A settled step the new plan didn't carry (a skill map
-  # keeps only its own) is removed too; it counts no minutes, and a done one
-  # is marked `"was" => "done"`.
+  # apply to both. A settled step the new plan didn't carry (a goal keeps
+  # only its own field's) is removed too; it counts no minutes, and a done
+  # one is marked `"was" => "done"`.
   defp encode_diff(old, plan, availability, budget, today) do
     logged = logged_minutes(old)
     carried = MapSet.new(plan.steps, &Step.id/1)

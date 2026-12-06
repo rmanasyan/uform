@@ -71,7 +71,7 @@ defmodule UformWeb.ProgressLiveTest do
     end
   end
 
-  test "the versions intro says done steps carry over only while the goal needs them", %{
+  test "the versions intro says done steps carry over only within the same field", %{
     conn: conn,
     scope: scope
   } do
@@ -81,7 +81,7 @@ defmodule UformWeb.ProgressLiveTest do
     assert has_element?(
              view,
              "#versions-intro",
-             "Done steps carry over while your goal still needs them."
+             "Done steps carry over when you change goals within the same field."
            )
   end
 
