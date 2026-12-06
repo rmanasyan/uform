@@ -248,8 +248,27 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
   end
 
   test "passes the repo as committed" do
+    # CI's identity (the last commit's author, no home directory), so the
+    # result doesn't depend on whose machine runs it: a runner named Alex
+    # or with the username `dev` would otherwise match the persona and the
+    # word in the tracked files.
+    {ident, 0} = System.cmd("git", ["log", "-1", "--format=%an%n%ae"], cd: @project_root)
+    [name, email] = ident |> String.split("\n", trim: true)
+
+    env = [
+      {"LEAK_CHECK_NAME", name},
+      {"LEAK_CHECK_EMAIL", email},
+      {"LEAK_CHECK_HOSTNAME", "localhost"},
+      {"LEAK_CHECK_HOME", nil},
+      {"HOME", "/nonexistent"}
+    ]
+
     assert {"", 0} =
-             System.cmd("sh", [@script, "--tracked"], cd: @project_root, stderr_to_stdout: true)
+             System.cmd("sh", [@script, "--tracked"],
+               cd: @project_root,
+               env: env,
+               stderr_to_stdout: true
+             )
   end
 
   defp check(paths) do

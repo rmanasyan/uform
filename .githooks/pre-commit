@@ -23,11 +23,22 @@ if printf '%s\n' "$staged" | grep -qxF '.worklog/README.md'; then
   fi
 fi
 
-# Like the format check below, this reads the working-tree copy of agent-logs/.
+# The check reads the working copy, so refuse unstaged edits: otherwise a fixed
+# re-export that wasn't re-added would be checked while the old blobs are committed.
 if printf '%s\n' "$staged" | grep -q '^agent-logs/'; then
-  if ! sh scripts/check_logs_clean.sh agent-logs; then
-    echo "pre-commit: agent-logs/ failed the leak check (hits above). Fix the export's rules and re-run it rather than editing the logs by hand." >&2
+  if ! git diff --quiet -- agent-logs; then
+    echo "pre-commit: agent-logs/ has unstaged changes; git add agent-logs so the leak check sees what you commit." >&2
     fail=1
+  else
+    sh scripts/check_logs_clean.sh agent-logs
+    status=$?
+    if [ "$status" -eq 1 ]; then
+      echo "pre-commit: agent-logs/ failed the leak check (hits above). Fix the export's rules and re-run it rather than editing the logs by hand." >&2
+      fail=1
+    elif [ "$status" -ne 0 ]; then
+      echo "pre-commit: the leak check on agent-logs/ failed to run (exit $status); nothing was printed on purpose. Fix that before committing." >&2
+      fail=1
+    fi
   fi
 fi
 

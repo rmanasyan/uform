@@ -118,6 +118,18 @@ defmodule Uform.Tooling.GitHooksTest do
       refute out =~ @planted_email
     end
 
+    test "pre-commit rejects agent logs with unstaged changes", %{dir: dir} do
+      File.mkdir_p!(Path.join(dir, "agent-logs/claude-code"))
+      log = Path.join(dir, "agent-logs/claude-code/s.jsonl")
+      File.write!(log, ~s({"type":"user","message":{"content":"clean"}}\n))
+      git!(dir, ["add", "agent-logs"])
+      File.write!(log, ~s({"type":"user","message":{"content":"edited after staging"}}\n))
+
+      {out, status} = run_hook(dir, "pre-commit")
+      assert status == 1
+      assert out =~ "agent-logs/ has unstaged changes; git add agent-logs"
+    end
+
     test "pre-commit accepts clean changes", %{dir: dir} do
       File.write!(Path.join(dir, "notes.txt"), "nothing secret\n")
       git!(dir, ["add", "notes.txt"])

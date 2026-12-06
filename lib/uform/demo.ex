@@ -122,27 +122,28 @@ defmodule Uform.Demo do
             kept = Map.take(step.coach || %{}, @coach_keys),
             kept != %{},
             into: %{},
-            do: {{step.skill_key, step.from_level, step.to_level}, kept}
+            do: {coach_key(step), kept}
     end
   end
 
   defp restore_coach(%LearningPath{id: path_id, steps: steps}, kept) do
-    Enum.count(steps, fn step ->
-      case Map.fetch(kept, {step.skill_key, step.from_level, step.to_level}) do
-        {:ok, coach} ->
-          {1, _} =
-            Repo.update_all(
-              from(s in PathStep, where: s.id == ^step.id and s.path_id == ^path_id),
-              set: [coach: coach]
-            )
-
-          true
-
-        :error ->
-          false
+    writes =
+      for step <- steps, coach = Map.get(kept, coach_key(step)) do
+        {step.id, coach}
       end
+
+    Enum.each(writes, fn {step_id, coach} ->
+      {1, _} =
+        Repo.update_all(
+          from(s in PathStep, where: s.id == ^step_id and s.path_id == ^path_id),
+          set: [coach: coach]
+        )
     end)
+
+    length(writes)
   end
+
+  defp coach_key(step), do: {step.skill_key, step.from_level, step.to_level}
 
   @doc """
   Alex's plan from the pure planner (`Uform.Planning.build/1`) as of

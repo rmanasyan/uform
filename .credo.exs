@@ -25,6 +25,7 @@
           "lib/",
           "src/",
           "test/",
+          "scripts/",
           "web/",
           "apps/*/lib/",
           "apps/*/src/",

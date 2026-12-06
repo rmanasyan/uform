@@ -41,11 +41,14 @@ defmodule Mix.Tasks.Uform.Demo.Reset do
       {:ok, %{path: path, kept_coach: kept}} ->
         Mix.shell().info(
           "Reset #{email} as of #{today}: version #{path.version}, " <>
-            "#{length(path.steps)} steps, coach answers kept for #{kept} #{if kept == 1, do: "step", else: "steps"}"
+            "#{length(path.steps)} steps, coach answers kept for #{steps(kept)}"
         )
 
       {:error, reason} ->
         Mix.raise("Reset failed: #{inspect(reason)}")
     end
   end
+
+  defp steps(1), do: "1 step"
+  defp steps(n), do: "#{n} steps"
 end
