@@ -27,6 +27,11 @@ defmodule UformWeb.ProfileLive do
   goal picked: adopting it would only swap the template for an equal goal
   of its own, and replan.
 
+  In edit mode the goal step links to a skill map for a field outside
+  software (`UformWeb.DomainLive`, which needs a saved profile to plan on).
+  A skill map's goal (source `:pack`) shows as the current goal with no
+  template picked, whatever its title, like an adopted reading.
+
   A step change replaces the step's controls, so focus moves to the new
   step's head; a failed build or save focuses the first invalid field; and a
   removed skill's focus moves to the next row's remove button (or the
@@ -289,6 +294,9 @@ defmodule UformWeb.ProfileLive do
         end)
     }
   end
+
+  # A skill map is never a template, whatever its title.
+  defp goal_key(%Profile{active_goal: %Goal{source: :pack}}), do: nil
 
   defp goal_key(%Profile{active_goal: %{title: title}}),
     do: Enum.find_value(Catalog.dev().goal_templates, &(&1.title == title && &1.key))
@@ -1037,6 +1045,8 @@ defmodule UformWeb.ProfileLive do
   # kind, each a radio with its skill count in tabular figures; the chosen
   # row takes the bright-amber tint. The coach's proposal is the first row
   # of the goal form, so it is one more choice in the same radio group.
+  # Under the describe form, a link to a skill map for a field outside
+  # software (`/domain`), once there is a profile to plan it on.
   defp goal_step(assigns) do
     ~H"""
     <div class="space-y-8">
@@ -1058,35 +1068,41 @@ defmodule UformWeb.ProfileLive do
         </p>
       </div>
 
-      <.form
-        for={@describe_form}
-        id="describe-goal-form"
-        phx-change="describe_change"
-        phx-submit="interpret_goal"
-      >
-        <.input
-          field={@describe_form[:text]}
-          id="goal-text"
-          type="textarea"
-          label="Describe your goal"
-          hint="A role, a project or a stack, in your own words."
-          rows="2"
-          class={CoreComponents.control_class("h-auto py-2.5")}
-        />
-        <.button
-          type="submit"
-          id="interpret-goal"
-          aria-busy={to_string(@proposal == :loading)}
-          data-busy-server
-          class={@proposal == :loading && "cursor-progress"}
+      <div>
+        <.form
+          for={@describe_form}
+          id="describe-goal-form"
+          phx-change="describe_change"
+          phx-submit="interpret_goal"
         >
-          <.icon
-            :if={@proposal == :loading}
-            name="hero-arrow-path-mini"
-            class="size-4 shrink-0 motion-safe:animate-spin"
-          /> Find the skills
-        </.button>
-      </.form>
+          <.input
+            field={@describe_form[:text]}
+            id="goal-text"
+            type="textarea"
+            label="Describe your goal"
+            hint="A role, a project or a stack, in your own words."
+            rows="2"
+            class={CoreComponents.control_class("h-auto py-2.5")}
+          />
+          <.button
+            type="submit"
+            id="interpret-goal"
+            aria-busy={to_string(@proposal == :loading)}
+            data-busy-server
+            class={@proposal == :loading && "cursor-progress"}
+          >
+            <.icon
+              :if={@proposal == :loading}
+              name="hero-arrow-path-mini"
+              class="size-4 shrink-0 motion-safe:animate-spin"
+            /> Find the skills
+          </.button>
+        </.form>
+        <p :if={@mode == :edit} id="another-field" class="mt-4 text-sm text-ink-muted text-pretty">
+          Learning a field outside software?
+          <.text_link id="plan-another-field" navigate={~p"/domain"}>Draft a skill map</.text_link>
+        </p>
+      </div>
 
       <.form
         for={@goal_form}

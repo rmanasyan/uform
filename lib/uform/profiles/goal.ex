@@ -1,7 +1,9 @@
 defmodule Uform.Profiles.Goal do
   @moduledoc """
   What the learner wants to become. A profile keeps its past goals, with at
-  most one `active`.
+  most one `active`. `source` says where it came from: a catalog template,
+  the AI's or the keyword reading of the learner's words, or a skill map
+  for another field (`:pack`, `Uform.Profiles.adopt_pack/2`).
   """
 
   use Ecto.Schema
@@ -17,7 +19,7 @@ defmodule Uform.Profiles.Goal do
     field :kind, Ecto.Enum, values: [:role, :project, :stack]
     field :title, :string
     field :description, :string
-    field :source, Ecto.Enum, values: [:template, :ai, :keywords]
+    field :source, Ecto.Enum, values: [:template, :ai, :keywords, :pack]
     field :active, :boolean, default: true
 
     belongs_to :profile, Uform.Profiles.Profile

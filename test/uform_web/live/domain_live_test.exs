@@ -2,7 +2,7 @@ defmodule UformWeb.DomainLiveTest do
   @moduledoc """
   The domain page (D14): the coach drafts a skill map for a field outside
   software, or the learner builds one by hand when the AI fails; they edit
-  it and see it planned on their own week.
+  it, see it planned on their own week, and make it their goal.
   """
   use UformWeb.ConnCase, async: true
 
@@ -13,8 +13,8 @@ defmodule UformWeb.DomainLiveTest do
 
   alias Uform.Coach.{DomainDraft, Result}
   alias Uform.LLM.Fake
-  alias Uform.Profiles
-  alias Uform.Skills.Pack
+  alias Uform.{Paths, Profiles}
+  alias Uform.Skills.{Catalog, Pack}
   alias UformWeb.{CoachText, Format}
 
   @topic "underwater photography"
@@ -469,10 +469,124 @@ defmodule UformWeb.DomainLiveTest do
     end
   end
 
+  describe "making it my goal" do
+    setup %{scope: scope} do
+      profile_fixture(scope)
+      :ok
+    end
+
+    test "saves the map as the goal, plans it and lands on Path", %{conn: conn, scope: scope} do
+      today = Date.utc_today()
+      goal_fixture(scope)
+      {:ok, _path} = Paths.generate(scope, today)
+
+      view = drafted_view(conn)
+      # one primary: the topic's button went secondary when the map came
+      assert has_element?(view, "#adopt-pack.bg-primary:not([disabled])", "Make it my goal")
+      refute has_element?(view, "#draft-pack.bg-primary")
+      assert has_element?(view, "#adopt-hint", "Elixir Backend Developer")
+
+      {:ok, path, _html} =
+        view |> element("#adopt-pack") |> render_click() |> follow_redirect(conn, ~p"/path")
+
+      assert has_element?(path, "#flash-info", "Made it your goal")
+
+      assert %{source: :pack, title: "Underwater photography"} =
+               Profiles.get_profile(scope).active_goal
+
+      # the map's first step leads, planned as the preview planned it
+      {:ok, outcome} = Profiles.preview_pack(scope, fixture_pack(), today)
+      [first | _] = outcome.plan.steps
+      assert has_element?(path, "#steps > li:first-child", first.name)
+      refute has_element?(path, "#steps-experience")
+
+      replan_coach_fixture(scope)
+      {:ok, progress, _html} = live(conn, ~p"/progress")
+      assert has_element?(progress, "#version-2", first.name)
+      assert has_element?(progress, "#version-1")
+    end
+
+    test "waits for a map without errors, and says why", %{conn: conn, scope: scope} do
+      view = drafted_view(conn)
+
+      view
+      |> form("#pack-form", %{
+        "pack" => %{"skills" => %{"1" => %{"name" => "Dive certification"}}}
+      })
+      |> render_change()
+
+      assert has_element?(view, "#adopt-pack[disabled]")
+      assert has_element?(view, "#adopt-hint", "Fix what's marked above first.")
+
+      # a press that gets through anyway saves nothing and keeps the map
+      render_click(view, "adopt_pack", %{})
+
+      assert Profiles.get_profile(scope).active_goal == nil
+      assert Profiles.list_custom_skills(scope) == []
+      assert has_element?(view, "#pack-skill-1-name[value='Dive certification']")
+    end
+
+    test "a map built by hand can be made the goal once every skill is filled in", %{
+      conn: conn,
+      scope: scope
+    } do
+      script_llm(self(), %{draft_domain_pack: fn _request -> error(:timeout) end})
+      {:ok, view, _html} = live(conn, ~p"/domain")
+      draft(view, "pottery")
+      render_async(view, 1000)
+
+      assert has_element?(view, "#adopt-pack[disabled]")
+      assert has_element?(view, "#adopt-hint", "Give every skill a name and hours first.")
+
+      view
+      |> form("#pack-form", %{
+        "pack" => %{
+          "skills" => %{"0" => %{"name" => "Wedging clay", "level" => "1", "hours" => "2"}}
+        }
+      })
+      |> render_change()
+
+      assert {:error, {:live_redirect, %{to: "/path"}}} =
+               view |> element("#adopt-pack:not([disabled])") |> render_click()
+
+      assert %{source: :pack, title: "pottery"} = Profiles.get_profile(scope).active_goal
+      assert [%{key: "u-wedging-clay", origin: :user}] = Profiles.list_custom_skills(scope)
+      assert Paths.active_path(scope).version == 1
+    end
+
+    test "Profile's goal step links here, and keeps a skill map goal unpicked", %{
+      conn: conn,
+      scope: scope
+    } do
+      # a map titled like a template is still the map, not the template
+      {:ok, template} = Catalog.goal_template(Catalog.dev(), "frontend-developer")
+
+      pack = %Pack{
+        title: template.title,
+        skills: [%Pack.Skill{id: "row-1", name: "Wedging clay", level: 1, hours: 2}]
+      }
+
+      {:ok, _goal} = Profiles.adopt_pack(scope, pack)
+      {:ok, _path} = Paths.generate(scope, Date.utc_today())
+
+      {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+      assert has_element?(view, "#plan-another-field[href='/domain']", "Draft a skill map")
+      assert has_element?(view, "#current-goal", template.title)
+      refute has_element?(view, "#goal-form input[type=radio][checked]")
+      # nothing unsaved: the map stays the goal
+      assert has_element?(view, "#save-goal[disabled]")
+    end
+  end
+
   test "without a profile, the page sends the learner to set one up", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/domain")
 
     assert has_element?(view, "#no-profile a[href='/profile']")
     refute has_element?(view, "#topic-form")
+
+    # and the wizard's goal step doesn't offer a map it can't plan yet
+    {:ok, profile, _html} = live(conn, ~p"/profile?step=goal")
+    refute has_element?(profile, "#plan-another-field")
   end
 end
