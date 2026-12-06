@@ -34,15 +34,32 @@ defmodule Uform.Coach.GoalInterpretationTest do
   defp objects(list) when is_list(list), do: Enum.flat_map(list, &objects/1)
   defp objects(_), do: []
 
+  # The schema as it goes over the wire: properties are ordered objects there.
+  defp wire(schema), do: schema |> Jason.encode!() |> Jason.decode!()
+
   test "every object in the schema is closed and requires all its properties" do
     schema = GoalInterpretation.json_schema(@graph)
-    objects = objects(schema)
+    objects = schema |> wire() |> objects()
     assert length(objects) == 2
 
     for object <- objects do
       assert object["additionalProperties"] == false
       assert Enum.sort(object["required"]) == object["properties"] |> Map.keys() |> Enum.sort()
     end
+  end
+
+  # The model fills properties in the order it gets them: it names the goal
+  # before its skills, and each skill before rating its level and importance.
+  test "the schema asks for the title before the skills, and each skill's key first" do
+    json = Jason.encode!(GoalInterpretation.json_schema(@graph))
+    at = fn name -> json |> :binary.match(~s("#{name}":)) |> elem(0) end
+
+    assert at.("kind") < at.("title")
+    assert at.("title") < at.("skills")
+    assert at.("skills") < at.("unknown_terms")
+    assert at.("key") < at.("target_level")
+    assert at.("target_level") < at.("importance")
+    assert at.("importance") < at.("why")
   end
 
   test "the key enum is the graph's keys, sorted" do
