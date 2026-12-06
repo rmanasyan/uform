@@ -252,6 +252,21 @@ defmodule UformWeb.ProfileGoalAiTest do
     assert has_element?(view, "#proposal-count", "5 to learn, 1 you already know")
   end
 
+  test "a step already done counts as known in edit mode", %{conn: conn, scope: scope} do
+    path = path_fixture(scope, ~D[2026-12-07])
+    elixir = Enum.find(path.steps, &(&1.skill_key == "elixir"))
+    assert elixir.to_level >= 3
+    {:ok, _} = Paths.complete_step(scope, elixir.id)
+    script_llm(self())
+
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    render_async(view)
+
+    assert has_element?(view, "#proposal-skill-elixir[data-known=true]")
+    assert has_element?(view, "#proposal-count", "5 to learn, 1 you already know")
+  end
+
   test "a keyword match names its source once, not on every row", %{conn: conn} do
     script_llm(self(), %{interpret_goal: fn _ -> error(:timeout) end})
     {:ok, view, _html} = live(conn, ~p"/profile?step=goal")

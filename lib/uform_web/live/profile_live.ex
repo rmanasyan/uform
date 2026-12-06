@@ -20,6 +20,8 @@ defmodule UformWeb.ProfileLive do
   "Find the skills" asks the coach (`Uform.Coach.interpret_goal/2`) in an
   async task, and its proposal (the AI's reading, or the keyword match when
   the AI gives nothing usable) shows above the templates with an `ai_badge`.
+  Its skills are marked known against what saving would plan from: in edit
+  mode the saved levels raised by steps already done (`Uform.Paths.known_levels/1`).
   Picking the proposal and saving adopts it (`Uform.Coach.adopt_goal/3`).
 
   A step change replaces the step's controls, so focus moves to the new
@@ -72,7 +74,8 @@ defmodule UformWeb.ProfileLive do
         step: :skills,
         loaded?: false,
         patched?: false,
-        focus_invalid?: false
+        focus_invalid?: false,
+        known_levels: nil
       )
 
     {:ok, if(connected?(socket), do: load(socket), else: socket)}
@@ -97,6 +100,7 @@ defmodule UformWeb.ProfileLive do
     |> assign_form(initial_params(profile))
     |> assign_search("")
     |> assign_path_version()
+    |> assign_known_levels()
   end
 
   # The first params set the step. A failed build sends you to the step to
@@ -198,8 +202,11 @@ defmodule UformWeb.ProfileLive do
   end
 
   @impl true
-  def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, reload_profile(socket)}
-  def handle_info({:path_changed, _path_id}, socket), do: {:noreply, assign_path_version(socket)}
+  def handle_info({:profile_changed, _user_id}, socket),
+    do: {:noreply, socket |> reload_profile() |> assign_known_levels()}
+
+  def handle_info({:path_changed, _path_id}, socket),
+    do: {:noreply, socket |> assign_path_version() |> assign_known_levels()}
 
   ## State
 
@@ -252,6 +259,14 @@ defmodule UformWeb.ProfileLive do
 
     assign(socket, path_version: version)
   end
+
+  # In edit mode, what the learner knows as saving the goal will plan it: the
+  # saved levels raised by the steps already done on the path. Without a
+  # profile there is no path, and the skills step's answers are all there is.
+  defp assign_known_levels(%{assigns: %{mode: :edit, current_scope: scope}} = socket),
+    do: assign(socket, known_levels: Paths.known_levels(scope))
+
+  defp assign_known_levels(socket), do: assign(socket, known_levels: nil)
 
   defp initial_params(nil), do: @new_params
 
@@ -671,7 +686,7 @@ defmodule UformWeb.ProfileLive do
             goal_groups={@goal_groups}
             goal_error?={@goal_error?}
             current_goal={current_goal(@profile)}
-            levels={known_levels(@params)}
+            levels={@known_levels || known_levels(@params)}
             describe_form={@describe_form}
             proposal={@proposal}
             proposal_picked?={@proposal_picked?}
@@ -950,7 +965,8 @@ defmodule UformWeb.ProfileLive do
   defp current_goal(%Profile{active_goal: %{title: title}}), do: title
   defp current_goal(_profile), do: nil
 
-  # The learner's own levels by skill key, from the answers on the skills step.
+  # The learner's own levels by skill key, from the answers on the skills
+  # step: the goal preview's in create mode (`@known_levels` in edit mode).
   defp known_levels(params) do
     for %{"skill_key" => key, "level" => level} <- params["skills"],
         {level, ""} <- [Integer.parse(to_string(level))],
