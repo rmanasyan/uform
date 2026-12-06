@@ -12,7 +12,7 @@ How to set up, record and recover the demo in [`script.md`](script.md). The main
    ```
 
    Above about 120 000, wait for the reset or expect fallback badges on camera.
-2. **Start the server with chaos on:**
+2. **Start the server with chaos on** (restart one that's already running, so it picks up the latest code):
 
    ```bash
    UFORM_CHAOS=1 mix phx.server
@@ -44,10 +44,15 @@ Follow the beats in [`script.md`](script.md):
 | C2 | Gaps → Remove Phoenix → Keep it → Remove GitHub Actions → Graph |
 | C3 | Path → Gentle → Steady |
 | C4 | Today → Mark done → I missed yesterday → Profile → Goal → Find the skills → Save → Progress |
-| C5 | Today card → Path → Coach notes → Today → Check me → Chaos → Overloaded (529) → Check me → Chaos → Off |
+| C5 | Today card → Path → Coach notes → More from the coach → Today → Chaos → Overloaded (529) → Check me → Chaos → Off → Ask again → answers → Check my answers |
 | Extensions | Path → Download calendar → Profile → Goal → Draft a skill map → landing page |
 
 The C1 to C4 edits each make a new path version, so Progress shows a short history by the time C4 gets there. That's intended.
+
+Small timing notes from the rehearsal:
+- After **Remove GitHub Actions**, wait for the toast to fade before clicking **Graph**; it covers the toggle for a few seconds.
+- Give the chaos panel half a second to open before picking a fault; an early click can miss.
+- Pause a beat after each click that opens a dialog, so the frame shows it open.
 
 ## Recovery
 
