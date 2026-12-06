@@ -29,8 +29,10 @@ defmodule UformWeb.Endpoint do
 
   # Tidewave (dev only) lets coding agents evaluate code, run SQL and
   # read docs and logs inside the running app via MCP at /tidewave/mcp.
+  # Its in-browser toolbar is off: nothing here uses it, and it would sit
+  # on every page in the demo recording and the screenshots.
   if Code.ensure_loaded?(Tidewave) do
-    plug Tidewave
+    plug Tidewave, toolbar: false
   end
 
   # Code reloading can be explicitly enabled under the
