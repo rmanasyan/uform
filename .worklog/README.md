@@ -176,6 +176,18 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5
 
+### D14. Let the AI draft a skill map for any field, checked by code and reviewed by the learner
+
+- **When:** day 3
+- **Area:** agent feature
+- **Context:** the catalog only knows software skills, but going beyond your stack can mean another field altogether; a model can draft that field's map in seconds, but its answer can loop, run long or misjudge the hours.
+- **Options considered:** hand-curated packs; LLM-only output used directly; an LLM draft validated (size, acyclic, hours range) and edited before it joins the planner.
+- **Choice:** a `Pack` embedded schema of up to 15 rows (name, level 1–4, beginner hours, prerequisites by stable row id, AI or learner origin) whose changeset caps the size, rejects duplicate names and loops (naming the skills), keeps hours inside the level's range and drops unknown prerequisites; hours become complexity as hours over the level's band total (2, 10, 30 or 70 h), clamped to 0.3–1.6, so the pack runs through the same estimator, planner and paces; the learner edits the draft with a live preview, and "Make it my goal" saves it as custom skills and a goal.
+- **Why:** code catches what the model gets wrong in shape, the learner catches what it gets wrong in substance, and one pipeline means no second planner. Trade-off: nothing transfers from the learner's stack into a new field yet, so a pack's estimates start from zero.
+- **Agent's role:** I picked "make it my goal" over preview-only; the agent designed the schema, the validation and the hours→complexity mapping.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.
