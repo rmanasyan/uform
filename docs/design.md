@@ -242,13 +242,14 @@ The shorthand: `SLOP` is `node ~/.claude/skills/hallmark/scripts/sloplint.mjs` a
 - **The stamp:**
   - `app.css` serves the page and the app screens, so its stamp keeps the page form (`shape: Bento Grid (/)`).
   - Never write `shape: app screen` there: sloplint would read every URL as an app screen.
-  - Instead, pass `--scope app` on every run over an app screen.
+  - Instead, pass `--scope app` on every run over an app screen. The eight app screens are `/today`, `/path`, `/gaps`, `/profile`, `/progress`, `/users/settings`, `/users/log-in` and `/users/register` (log in and sign up are app screens, ruling R11); only `/` runs in page scope.
+  - `--scope` holds for a whole run, so a run never mixes `/` with an app screen.
 - **The page:** `SLOP assets/css/app.css --genre modern-minimal --render --url http://localhost:4000/`
 - **An app screen:** `SLOP assets/css/app.css --genre modern-minimal --render --scope app --url "APP(/today)"`
 - **The before record:**
   - The record in `.hallmark/before.json` holds all nine routes.
   - It was recorded in this order, because one browser shares its cookies: the signed-out pages must come before the first `APP()` URL signs in.
-  - The final `--kept` sweep reuses the same URLs in the same order, with `--kept` in place of `--before`:
+  - It was recorded in one run, as below. A `--kept` sweep checks the same URLs against it in two runs, because the scope holds for a run: `/` alone in page scope, then the eight app screens with `--scope app`, the signed-out ones first (the second block below).
 
 ```
 SLOP assets/css/app.css --genre modern-minimal --render --before \
@@ -258,5 +259,16 @@ SLOP assets/css/app.css --genre modern-minimal --render --before \
   --url "http://localhost:4000/dev/sign-in?to=/gaps" --url "http://localhost:4000/dev/sign-in?to=/profile" \
   --url "http://localhost:4000/dev/sign-in?to=/progress" --url "http://localhost:4000/dev/sign-in?to=/users/settings"
 ```
+
+```
+SLOP assets/css/app.css --genre modern-minimal --render --kept --url http://localhost:4000/
+SLOP assets/css/app.css --genre modern-minimal --render --kept --scope app \
+  --url http://localhost:4000/users/log-in --url http://localhost:4000/users/register \
+  --url "http://localhost:4000/dev/sign-in?to=/today" --url "http://localhost:4000/dev/sign-in?to=/path" \
+  --url "http://localhost:4000/dev/sign-in?to=/gaps" --url "http://localhost:4000/dev/sign-in?to=/profile" \
+  --url "http://localhost:4000/dev/sign-in?to=/progress" --url "http://localhost:4000/dev/sign-in?to=/users/settings"
+```
+
+- **Known false positive:** in dev, Tidewave's toolbar puts a `26a` (no focus on `body`) on every URL; it isn't in production builds.
 
 - **Where things are:** screenshots go to `.hallmark/shots/` and `.hallmark/before/`, which Hallmark's own `.hallmark/.gitignore` keeps out of git.
