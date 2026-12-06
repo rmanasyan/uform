@@ -8,6 +8,8 @@ defmodule UformWeb.PageWidthTest do
   """
   use UformWeb.ConnCase, async: true
 
+  import Phoenix.LiveViewTest
+
   alias Uform.Demo
 
   defp doc(conn, path), do: conn |> get(path) |> html_response(200) |> LazyHTML.from_document()
@@ -39,6 +41,34 @@ defmodule UformWeb.PageWidthTest do
         end
 
       assert bars |> Enum.uniq() |> length() == 1
+    end
+
+    test "Today puts the session in the main column and your path beside it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      assert has_element?(view, "[data-split-main] > #session")
+      assert has_element?(view, "[data-split-aside] > #standing")
+    end
+
+    test "Today's loading state is split the same way", %{conn: conn} do
+      doc = doc(conn, ~p"/today")
+
+      assert class(doc, "#today-loading [data-split-main]") != []
+      assert class(doc, "#today-loading [data-split-aside]") != []
+    end
+
+    test "Path leads with its steps, the pace and the export beside them", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/path")
+
+      assert has_element?(view, "[data-split-main] > section:has(#steps-title) + #skipped")
+      assert has_element?(view, "[data-split-aside] > #plan-fit + #export")
+    end
+
+    test "Path's loading state is split the same way", %{conn: conn} do
+      doc = doc(conn, ~p"/path")
+
+      assert class(doc, "#path-loading [data-split-main]") != []
+      assert class(doc, "#path-loading [data-split-aside]") != []
     end
 
     test "signed out, Log in and Sign up keep the column of a tab", %{conn: conn} do

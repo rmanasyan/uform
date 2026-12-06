@@ -707,24 +707,31 @@ defmodule UformWeb.TodayLive do
           <%!-- after the last Mark done: what happened, with its Undo --%>
           <.notice_toast :if={@notice} notice={@notice} class="mt-4" />
         <% :ready -> %>
-          <.session
-            progress={@progress}
-            schedule={@schedule}
-            session_minutes={@session_minutes}
-            names={@names}
-            origins={@origins}
-            today={@today}
-            notes={@notes[@progress.next_step.id]}
-            notice={@notice}
-            missed_yesterday?={@missed_yesterday?}
-          />
-          <.standing
-            progress={@progress}
-            schedule={@schedule}
-            deadline={@deadline}
-            today={@today}
-            next_up={@next_up}
-          />
+          <%!-- the session leads; from lg the path's standing sits beside it --%>
+          <Layouts.split>
+            <:main>
+              <.session
+                progress={@progress}
+                schedule={@schedule}
+                session_minutes={@session_minutes}
+                names={@names}
+                origins={@origins}
+                today={@today}
+                notes={@notes[@progress.next_step.id]}
+                notice={@notice}
+                missed_yesterday?={@missed_yesterday?}
+              />
+            </:main>
+            <:aside>
+              <.standing
+                progress={@progress}
+                schedule={@schedule}
+                deadline={@deadline}
+                today={@today}
+                next_up={@next_up}
+              />
+            </:aside>
+          </Layouts.split>
           <.readiness_sheet
             :if={@readiness && @readiness.open?}
             readiness={@readiness}
@@ -1161,7 +1168,7 @@ defmodule UformWeb.TodayLive do
 
   defp standing(assigns) do
     ~H"""
-    <section id="standing" aria-labelledby="standing-title" class="mt-10">
+    <section id="standing" aria-labelledby="standing-title">
       <div class="flex flex-wrap items-center justify-between gap-x-4">
         <h2 id="standing-title" class="text-lg text-ink">Your path</h2>
         <.text_link navigate={~p"/path"} id="see-path" class="text-sm">
@@ -1219,54 +1226,62 @@ defmodule UformWeb.TodayLive do
   defp session_skeleton(assigns) do
     ~H"""
     <div id="today-loading" role="status" aria-label="Loading today's session" aria-busy="true">
-      <div class="rounded-card border border-line bg-surface">
-        <%!-- each placeholder centred in its text's line box --%>
-        <div class="px-4 py-4 sm:px-6 sm:pt-5">
-          <div class="flex h-7 items-center"><div class="skeleton h-5 w-52 max-w-full" /></div>
-          <div class="mt-0.5 flex h-5 items-center">
-            <div class="skeleton h-3.5 w-72 max-w-full" />
-          </div>
-        </div>
-        <div class="flex gap-3 border-t border-line px-4 py-5 sm:gap-6 sm:px-6">
-          <div class="skeleton size-7 shrink-0" />
-          <div class="min-w-0 flex-1">
-            <div class="skeleton h-6 w-40 max-w-full" />
-            <div class="skeleton mt-2.5 h-3.5 w-28" />
-            <div class="skeleton mt-4 h-9 w-24 sm:hidden" />
-            <div class="skeleton mt-5 h-2 w-full" />
-            <div class="skeleton mt-3 h-3.5 w-48 max-w-full" />
-            <div class="skeleton mt-3 h-3.5 w-full" />
-            <%!-- the actions: on phones Skip takes a row of its own --%>
-            <div class="mt-5 flex flex-wrap gap-2">
-              <div class="skeleton h-10 w-28 max-sm:h-11 max-sm:flex-1" />
-              <div class="skeleton h-10 w-28 max-sm:h-11 max-sm:flex-1" />
-              <div class="skeleton h-11 w-full sm:hidden" />
+      <Layouts.split>
+        <:main>
+          <div class="rounded-card border border-line bg-surface">
+            <%!-- each placeholder centred in its text's line box --%>
+            <div class="px-4 py-4 sm:px-6 sm:pt-5">
+              <div class="flex h-7 items-center"><div class="skeleton h-5 w-52 max-w-full" /></div>
+              <div class="mt-0.5 flex h-5 items-center">
+                <div class="skeleton h-3.5 w-72 max-w-full" />
+              </div>
+            </div>
+            <div class="flex gap-3 border-t border-line px-4 py-5 sm:gap-6 sm:px-6">
+              <div class="skeleton size-7 shrink-0" />
+              <div class="min-w-0 flex-1">
+                <div class="skeleton h-6 w-40 max-w-full" />
+                <div class="skeleton mt-2.5 h-3.5 w-28" />
+                <div class="skeleton mt-4 h-9 w-24 sm:hidden" />
+                <div class="skeleton mt-5 h-2 w-full" />
+                <div class="skeleton mt-3 h-3.5 w-48 max-w-full" />
+                <div class="skeleton mt-3 h-3.5 w-full" />
+                <%!-- the actions: on phones Skip takes a row of its own --%>
+                <div class="mt-5 flex flex-wrap gap-2">
+                  <div class="skeleton h-10 w-28 max-sm:h-11 max-sm:flex-1" />
+                  <div class="skeleton h-10 w-28 max-sm:h-11 max-sm:flex-1" />
+                  <div class="skeleton h-11 w-full sm:hidden" />
+                </div>
+              </div>
+              <div class="skeleton hidden h-9 w-24 sm:block" />
+            </div>
+            <%!-- #missed's shape: the line (two lines' height on phones), then
+             the button, on its own row on phones --%>
+            <div
+              id="today-loading-missed"
+              class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-2 max-sm:gap-y-1 max-sm:pb-4 sm:px-6"
+            >
+              <div class="flex h-8 items-center max-sm:h-13 max-sm:basis-full">
+                <div class="skeleton h-3.5 w-64 max-w-full" />
+              </div>
+              <div class="skeleton h-8 w-36 max-sm:h-11 sm:ml-auto" />
             </div>
           </div>
-          <div class="skeleton hidden h-9 w-24 sm:block" />
-        </div>
-        <%!-- #missed's shape: the line (two lines' height on phones), then
-             the button, on its own row on phones --%>
-        <div
-          id="today-loading-missed"
-          class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-2 max-sm:gap-y-1 max-sm:pb-4 sm:px-6"
-        >
-          <div class="flex h-8 items-center max-sm:h-13 max-sm:basis-full">
-            <div class="skeleton h-3.5 w-64 max-w-full" />
+        </:main>
+        <:aside>
+          <div>
+            <div class="flex items-center justify-between gap-4">
+              <div class="skeleton h-5 w-24" />
+              <div class="skeleton h-3.5 w-32" />
+            </div>
+            <div class="skeleton mt-4 h-5 w-72 max-w-full" />
+            <div class="skeleton mt-4 h-2 w-full" />
+            <div class="mt-6 divide-y divide-line border-y border-line">
+              <div class="py-4"><div class="skeleton h-3.5 w-56 max-w-full" /></div>
+              <div class="py-4"><div class="skeleton h-3.5 w-full" /></div>
+            </div>
           </div>
-          <div class="skeleton h-8 w-36 max-sm:h-11 sm:ml-auto" />
-        </div>
-      </div>
-      <div class="mt-10 flex items-center justify-between gap-4">
-        <div class="skeleton h-5 w-24" />
-        <div class="skeleton h-3.5 w-32" />
-      </div>
-      <div class="skeleton mt-4 h-5 w-72 max-w-full" />
-      <div class="skeleton mt-4 h-2 w-full" />
-      <div class="mt-6 divide-y divide-line border-y border-line">
-        <div class="py-4"><div class="skeleton h-3.5 w-56 max-w-full" /></div>
-        <div class="py-4"><div class="skeleton h-3.5 w-full" /></div>
-      </div>
+        </:aside>
+      </Layouts.split>
     </div>
     """
   end
