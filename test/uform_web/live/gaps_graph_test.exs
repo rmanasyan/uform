@@ -59,8 +59,19 @@ defmodule UformWeb.GapsGraphTest do
     refute has_element?(view, "#left-out")
     assert has_element?(view, "#add-skill")
 
-    # four columns can't fit a phone, or the column below lg: a caption says so
+    # four columns can't fit a phone, or a column under 946 px: a caption says so
     assert has_element?(view, "#graph-scroll-hint", "Scroll sideways to see all 4 columns")
+  end
+
+  test "the graph takes the column's width and never hangs out of it", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/gaps?view=graph")
+
+    assert has_element?(view, "#graph-view .overflow-x-auto > svg#skill-graph")
+    refute has_element?(view, ~s(#graph-view [style*="--graph-figure"]))
+    # four columns fit from 946 px (the graph, its panel and the page's
+    # padding), so the caption hides there, not at lg
+    assert has_element?(view, "#graph-scroll-hint.sm\\:max-\\[59\\.125rem\\]\\:flex")
+    refute has_element?(view, "#graph-scroll-hint.sm\\:max-lg\\:flex")
   end
 
   test "the graph names itself once and lists its skills for screen readers", %{conn: conn} do

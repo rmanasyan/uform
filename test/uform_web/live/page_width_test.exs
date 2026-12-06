@@ -71,6 +71,25 @@ defmodule UformWeb.PageWidthTest do
       assert class(doc, "#path-loading [data-split-aside]") != []
     end
 
+    test "Gaps lists what to learn, with what's left out beside it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/gaps")
+
+      assert has_element?(view, "[data-split-main] > #to-learn")
+      assert has_element?(view, "[data-split-aside] > #left-out")
+      assert class(doc(conn, ~p"/gaps"), "#gaps-loading [data-split-aside]") != []
+    end
+
+    test "Progress sets done steps and versions side by side under the figures", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/progress")
+
+      assert has_element?(
+               view,
+               "#progress-stats + #progress-columns > #done-section + #versions-section"
+             )
+
+      assert class(doc(conn, ~p"/progress"), "#progress-loading #progress-columns-loading") != []
+    end
+
     test "signed out, Log in and Sign up keep the column of a tab", %{conn: conn} do
       [tab] = conn |> doc(~p"/today") |> class("header:has(#home-link) > div")
 
