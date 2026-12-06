@@ -56,4 +56,5 @@ jobs:
       - run: mix compile --warnings-as-errors
       - run: mix credo --strict
       - run: mix sobelow --config
+      - run: scripts/check_logs_clean.sh
       - run: mix test

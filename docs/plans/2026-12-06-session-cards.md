@@ -16,7 +16,7 @@
 ## Global Constraints
 
 - **Workspace:**
-  - Work only in the worktree `/Users/roman/Code/uform/.claude/worktrees/session-cards` on branch `session-cards`. Never touch `/Users/roman/Code/uform` itself (M5's checkout).
+  - Work only in the worktree `~/Code/uform/.claude/worktrees/session-cards` on branch `session-cards`. Never touch `~/Code/uform` itself (M5's checkout).
   - Never rebase, amend or force-push.
 - **Shell:** prefix every command with `export PATH=$HOME/.elixir-install/installs/otp/29.1.3/bin:$HOME/.elixir-install/installs/elixir/1.20.5-otp-29/bin:$PATH`.
 - **Tests:** always `MIX_TEST_PARTITION=2 mix test …`, and `MIX_TEST_PARTITION=2 mix precommit` for done. A browser check uses the worktree's dev server on port 4001 (`preview_start` with the `uform-session-cards` entry; never commit that `.claude/launch.json` change), never :4000.
@@ -450,7 +450,7 @@
 
   Send screenshots to the user.
 - [ ] **Step 3:** Merge: `git fetch` (local main is the M5 checkout's branch), then:
-  - if `main` hasn't moved since the branch point, `git -C /Users/roman/Code/uform merge --ff-only session-cards` is the user's call;
+  - if `main` hasn't moved since the branch point, `git -C ~/Code/uform merge --ff-only session-cards` is the user's call;
   - otherwise `git merge main` into `session-cards`, resolve the end-of-list conflicts with M5's Task 9 (`request.ex` kinds, `prompts.ex`, `requests.ex`, `coach.ex`, `samples.ex`, `samples_test.exs`), and run `mix precommit` again.
 
   Tell the M5 session before touching `main`.

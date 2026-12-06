@@ -9,13 +9,17 @@ defmodule Uform.Tooling.GitHooksTest do
   @project_root File.cwd!()
   # Built at runtime so this file never contains a key-shaped literal.
   @fake_key "sk-" <> "ant-" <> "api03-" <> String.duplicate("x", 24)
+  @planted_email "someone" <> "@corp.io"
   # Isolate the throwaway repos from the developer's global git config and env.
+  # The leak check matches the owner's name as whole words, so it gets one that
+  # can't collide with ordinary words (the repos' "Hook Test" would flag "test").
   @git_env [
     {"GIT_CONFIG_GLOBAL", "/dev/null"},
     {"GIT_CONFIG_NOSYSTEM", "1"},
     {"GIT_DIR", nil},
     {"GIT_INDEX_FILE", nil},
-    {"GIT_WORK_TREE", nil}
+    {"GIT_WORK_TREE", nil},
+    {"LEAK_CHECK_NAME", "Zqxv Wyrmholt"}
   ]
 
   setup do
@@ -97,6 +101,21 @@ defmodule Uform.Tooling.GitHooksTest do
       {out, status} = run_hook(dir, "pre-commit")
       assert status == 1
       assert out =~ "200"
+    end
+
+    test "pre-commit rejects staged agent logs that fail the leak check", %{dir: dir} do
+      File.mkdir_p!(Path.join(dir, "agent-logs/claude-code"))
+
+      File.write!(
+        Path.join(dir, "agent-logs/claude-code/s.jsonl"),
+        ~s({"type":"user","message":{"content":"mail #{@planted_email}"}}\n)
+      )
+
+      git!(dir, ["add", "agent-logs"])
+      {out, status} = run_hook(dir, "pre-commit")
+      assert status == 1
+      assert out =~ "agent-logs/claude-code/s.jsonl:1: email"
+      refute out =~ @planted_email
     end
 
     test "pre-commit accepts clean changes", %{dir: dir} do

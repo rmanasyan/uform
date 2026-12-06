@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fast checks before every commit: no secrets, work log under 200 lines,
-# staged Elixir files formatted.
+# exported agent logs pass the leak check, staged Elixir files formatted.
 fail=0
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 
@@ -19,6 +19,14 @@ if printf '%s\n' "$staged" | grep -qxF '.worklog/README.md'; then
   lines=$(git show :.worklog/README.md | wc -l | tr -d ' ')
   if [ "$lines" -ge 200 ]; then
     echo "pre-commit: .worklog/README.md has $lines lines; the rules say keep it under 200." >&2
+    fail=1
+  fi
+fi
+
+# Like the format check below, this reads the working-tree copy of agent-logs/.
+if printf '%s\n' "$staged" | grep -q '^agent-logs/'; then
+  if ! sh scripts/check_logs_clean.sh agent-logs; then
+    echo "pre-commit: agent-logs/ failed the leak check (hits above). Fix the export's rules and re-run it rather than editing the logs by hand." >&2
     fail=1
   fi
 fi

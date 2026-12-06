@@ -1,0 +1,406 @@
+defmodule Uform.Tooling.ExportAgentLogsTest do
+  @moduledoc """
+  Runs `scripts/export_agent_logs.exs` on synthetic Claude Code transcripts in a
+  tmp dir, with a fake identity, and checks what the export keeps, drops and
+  redacts. It never reads the real logs: every run passes `--source`.
+  """
+  use ExUnit.Case, async: true
+
+  @project_root File.cwd!()
+  @script Path.join(@project_root, "scripts/export_agent_logs.exs")
+  @check Path.join(@project_root, "scripts/check_logs_clean.sh")
+
+  @name "Ada Quill"
+  @email "ada@quill.dev"
+  @github_email "4242424+adaq@users.noreply.github.com"
+  @home "/Users/adaq"
+  @session "5d1b0c2e-7a41-4c3e-9f10-2b6c8d9e0a11"
+  @agent "a3f9c1e"
+
+  # Planted secrets, built at runtime so this file never contains a key-shaped
+  # literal. None of them may survive the export.
+  @anthropic_key "sk-" <> "ant-" <> "api03-" <> String.duplicate("q", 24)
+  @db_password "hunter" <> "2-db-pw"
+  @smtp_password "smtp" <> "-pw-77"
+  @refresh_token "rt" <> "-plain-value-01"
+  @field_password "field" <> "-pw-02"
+  @api_key "key" <> "-plain-42"
+  @webhook "Wh" <> "00deploy11"
+  @token "ghp_" <> String.duplicate("Ab3", 12)
+  @signature "c2ln" <> String.duplicate("Tm9wZQ", 8)
+  @account_id "7e2c41d0-" <> "1a2b-4c3d-8e9f-0a1b2c3d4e5f"
+  @org_id "0b9e7f3a-" <> "5c6d-4e7f-9a0b-1c2d3e4f5a6b"
+  @tool_use_id "toolu_01" <> String.duplicate("Xy7", 10)
+  @png "iVBORw0KGgo" <> "AAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+
+  setup do
+    dir = Path.join(System.tmp_dir!(), "uform-export-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    source = Path.join(dir, "source")
+    write_source(source)
+
+    %{dir: dir, source: source, out: Path.join(dir, "agent-logs/claude-code")}
+  end
+
+  test "keeps the conversation and drops internal records", ctx do
+    assert {_summary, 0} = export(ctx)
+
+    records = records(ctx, "#{@session}.jsonl")
+    assert Enum.map(records, & &1["type"]) == ["user", "assistant", "user", "system"]
+
+    for record <- records, record["type"] in ["user", "assistant"] do
+      assert is_binary(record["uuid"])
+      assert Map.has_key?(record["message"], "content")
+
+      for field <- ["cwd", "gitBranch", "requestId", "toolUseResult", "sessionId", "version"] do
+        refute Map.has_key?(record, field), "#{field} survived the export"
+      end
+
+      assert record["message"] |> Map.keys() |> Enum.sort() |> Kernel.--(["model"]) ==
+               ["content", "role"]
+    end
+
+    assert [%{"type" => "user", "isSidechain" => true, "agentId" => @agent} | _] =
+             records(ctx, "#{@session}/subagents/agent-#{@agent}.jsonl")
+
+    refute File.exists?(Path.join(ctx.out, "#{@session}/tool-results"))
+    refute File.exists?(Path.join(ctx.out, "#{@session}.prefix.json"))
+  end
+
+  test "replaces images and drops thinking signatures", ctx do
+    assert {_summary, 0} = export(ctx)
+
+    [_prompt, assistant, tool_result, _system] = records(ctx, "#{@session}.jsonl")
+
+    assert [%{"type" => "thinking", "thinking" => "Plan the deploy."} = thinking | _] =
+             assistant["message"]["content"]
+
+    refute Map.has_key?(thinking, "signature")
+
+    [%{"type" => "tool_result", "content" => blocks}] = tool_result["message"]["content"]
+    assert %{"type" => "text", "text" => "[image removed]"} in blocks
+
+    text = output(ctx)
+    refute text =~ @png
+    refute text =~ @signature
+    refute text =~ ~s("signature")
+    refute text =~ "data:image/"
+  end
+
+  test "redacts every rule", ctx do
+    assert {_summary, 0} = export(ctx, email: @github_email)
+    text = output(ctx)
+
+    # 1 anthropic-key
+    refute text =~ @anthropic_key
+    assert text =~ "sk-ant-[redacted]"
+    # 2 url-credentials
+    refute text =~ @db_password
+    assert text =~ "postgres://[redacted]@db.internal:5432/uform"
+    # 3 secret-assignment, inside a JSON string in a tool result
+    refute text =~ @smtp_password
+    assert text =~ "SMTP_PASSWORD=[redacted]"
+    # 4 secret-json-field: a Dokploy response pasted into a tool result as text
+    #   (Review Focus 1), and a tool input field
+    refute text =~ @refresh_token
+    refute text =~ @field_password
+    refute text =~ @api_key
+    assert dokploy_text(ctx) =~ ~s("refreshToken":"[redacted]")
+    assert dokploy_text(ctx) =~ ~s("databasePassword":"[redacted]")
+    assert text =~ ~s("api_key":"[redacted]")
+    # 5 webhook-path
+    refute text =~ @webhook
+    assert text =~ "/api/deploy/[redacted]"
+    # 6 token, but not tool-use ids
+    refute text =~ @token
+    assert text =~ "Bearer [redacted-token]"
+    assert text =~ @tool_use_id
+    # 7 email, except Anthropic's noreply and example domains
+    refute text =~ @email
+    refute text =~ "someone@corp.io"
+    refute text =~ @github_email
+    assert text =~ "[email]"
+    assert text =~ "noreply@anthropic.com"
+    assert text =~ "alex@example.com"
+    # 8 account-id: collected from a dropped field and from a JSON string,
+    #   replaced wherever the value appears
+    refute text =~ @account_id
+    refute text =~ @org_id
+    assert text =~ "account [account-id]"
+    assert dokploy_text(ctx) =~ ~s("ownerOrganizationUuid":"[account-id]")
+    # 9 github-id
+    refute text =~ "4242424"
+    assert text =~ "GitHub id [account-id]"
+    # 10 home-path
+    refute text =~ "/Users/adaq"
+    refute text =~ "/home/adaq"
+    refute text =~ "-Users-adaq-"
+    assert text =~ "~/Code/uform"
+    assert text =~ "~/work"
+    assert text =~ "-~-Code-uform"
+    # 11 owner-name, whole words in any case
+    refute text =~ ~r/\b(ada|quill)\b/i
+    assert text =~ "I'm [name] ("
+    assert text =~ "[name] signed off"
+    assert text =~ "Adapter stays"
+    # 12 username
+    refute text =~ ~r/\badaq\b/
+    assert text =~ "logged in as user"
+  end
+
+  test "skips an unparseable line and counts it", ctx do
+    path = Path.join(ctx.source, "#{@session}.jsonl")
+
+    truncated =
+      binary_part(JSON.encode!(user("u9", nil, "2026-12-05T09:09:00.000Z", "hi")), 0, 40)
+
+    File.write!(path, truncated, [:append])
+
+    assert {summary, 0} = export(ctx)
+    assert summary =~ ", 1 lines skipped, "
+    assert length(records(ctx, "#{@session}.jsonl")) == 4
+  end
+
+  test "is deterministic and rebuilds the out dir", ctx do
+    assert {summary, 0} = export(ctx)
+
+    assert summary =~
+             ~r/\Aexported 1 sessions, 1 subagent transcripts, 0 lines skipped, \d+\.\d MB\n\z/
+
+    first = snapshot(ctx)
+
+    File.write!(Path.join(ctx.out, "stale-session.jsonl"), "{}\n")
+    File.mkdir_p!(Path.join(ctx.out, "stale-session/subagents"))
+
+    assert {^summary, 0} = export(ctx)
+    assert snapshot(ctx) == first
+    refute File.exists?(Path.join(ctx.out, "stale-session.jsonl"))
+    refute File.exists?(Path.join(ctx.out, "stale-session"))
+  end
+
+  test "writes an index", ctx do
+    assert {_summary, 0} = export(ctx)
+
+    index = File.read!(Path.join(Path.dirname(ctx.out), "README.md"))
+    [row] = Enum.filter(String.split(index, "\n"), &String.contains?(&1, "5d1b0c2e"))
+
+    assert row =~ "2026-12-05"
+    assert row =~ "[name]'s deploy for user"
+    assert row =~ ~r/\| 3 \| 1 \|$/
+    refute index =~ ~r/\b(ada|quill|adaq)\b/i
+  end
+
+  test "its output passes the leak check", ctx do
+    assert {_summary, 0} = export(ctx)
+
+    env = [{"HOME", @home}, {"LEAK_CHECK_NAME", @name}, {"LEAK_CHECK_EMAIL", @email}]
+
+    assert {"", 0} =
+             System.cmd("sh", [@check, Path.dirname(ctx.out)],
+               env: env,
+               stderr_to_stdout: true
+             )
+  end
+
+  # The export, run as a subprocess the way a developer runs it.
+  defp export(ctx, overrides \\ []) do
+    identity = Keyword.merge([name: @name, email: @email, home: @home], overrides)
+
+    args =
+      [@script, "--source", ctx.source, "--out", ctx.out] ++
+        Enum.flat_map(identity, fn {flag, value} -> ["--#{flag}", value] end)
+
+    System.cmd(System.find_executable("elixir"), args, cd: ctx.dir, stderr_to_stdout: true)
+  end
+
+  defp records(ctx, relative) do
+    ctx.out
+    |> Path.join(relative)
+    |> File.read!()
+    |> String.split("\n", trim: true)
+    |> Enum.map(&JSON.decode!/1)
+  end
+
+  # Every exported byte, the index included.
+  defp output(ctx) do
+    ctx.dir
+    |> Path.join("agent-logs/**")
+    |> Path.wildcard(match_dot: true)
+    |> Enum.filter(&File.regular?/1)
+    |> Enum.sort()
+    |> Enum.map_join("\n", &File.read!/1)
+  end
+
+  defp snapshot(ctx) do
+    ctx.dir
+    |> Path.join("agent-logs/**")
+    |> Path.wildcard(match_dot: true)
+    |> Enum.filter(&File.regular?/1)
+    |> Map.new(&{&1, File.read!(&1)})
+  end
+
+  # The decoded text of the tool result that holds the pasted deploy response.
+  defp dokploy_text(ctx) do
+    [_prompt, _assistant, tool_result, _system] = records(ctx, "#{@session}.jsonl")
+    [%{"content" => [%{"text" => text} | _]}] = tool_result["message"]["content"]
+    text
+  end
+
+  defp write_source(source) do
+    subagents = Path.join([source, @session, "subagents"])
+    File.mkdir_p!(subagents)
+    File.mkdir_p!(Path.join([source, @session, "tool-results"]))
+
+    write_jsonl(Path.join(source, "#{@session}.jsonl"), session_records())
+    write_jsonl(Path.join(subagents, "agent-#{@agent}.jsonl"), subagent_records())
+
+    File.write!(
+      Path.join(subagents, "agent-#{@agent}.meta.json"),
+      JSON.encode!(%{
+        "agentType" => "ui-reviewer",
+        "description" => "Review #{@home}/Code/uform as #{@name}",
+        "toolUseId" => @tool_use_id,
+        "model" => "opus"
+      })
+    )
+
+    File.write!(
+      Path.join([source, @session, "custom-title.json"]),
+      JSON.encode!(%{
+        "customTitle" => "Ada's deploy for adaq",
+        "by" => "host",
+        "at" => "2026-12-05T09:00:00.000Z"
+      })
+    )
+
+    File.write!(Path.join([source, @session, "tool-results", "out.txt"]), "raw output\n")
+    File.write!(Path.join(source, "#{@session}.prefix.json"), "{}")
+  end
+
+  defp write_jsonl(path, records) do
+    File.write!(path, Enum.map_join(records, "", &(JSON.encode!(&1) <> "\n")))
+  end
+
+  defp session_records do
+    [
+      %{"type" => "queue-operation", "operation" => "enqueue", "sessionId" => @session},
+      user("u1", nil, "2026-12-05T09:00:01.000Z", prompt())
+      |> Map.put("serverClassifierContext", %{"ownerAccountUuid" => @account_id}),
+      assistant("a1", "u1", "2026-12-05T09:00:02.000Z", [
+        %{"type" => "thinking", "thinking" => "Plan the deploy.", "signature" => @signature},
+        %{"type" => "text", "text" => "Deploying for org #{@org_id} now."},
+        %{
+          "type" => "tool_use",
+          "id" => @tool_use_id,
+          "name" => "Bash",
+          "input" => %{"command" => deploy_command(), "api_key" => @api_key}
+        }
+      ]),
+      %{
+        "type" => "api-request",
+        "request" => %{"metadata" => %{"organizationUuid" => @org_id, "userEmail" => @email}}
+      },
+      user("u2", "a1", "2026-12-05T09:00:03.000Z", [
+        %{
+          "type" => "tool_result",
+          "tool_use_id" => @tool_use_id,
+          "content" => [
+            %{"type" => "text", "text" => dokploy_response()},
+            %{"type" => "text", "text" => JSON.encode!(%{"env" => env_file()})},
+            %{
+              "type" => "image",
+              "source" => %{"type" => "base64", "media_type" => "image/png", "data" => @png}
+            },
+            %{"type" => "text", "text" => "inline data:image/png;base64,#{@png} too"}
+          ]
+        }
+      ])
+      |> Map.put("toolUseResult", %{"stdout" => dokploy_response()}),
+      %{"type" => "data-flow-records", "records" => [%{"from" => @home}]},
+      %{
+        "type" => "system",
+        "subtype" => "compact_boundary",
+        "content" => "Conversation compacted",
+        "timestamp" => "2026-12-05T09:00:04.000Z",
+        "uuid" => "s1",
+        "cwd" => "#{@home}/Code/uform"
+      },
+      %{"type" => "attachment", "attachment" => %{"path" => "#{@home}/notes.md"}}
+    ]
+  end
+
+  defp subagent_records do
+    [
+      user("b1", nil, "2026-12-05T09:01:00.000Z", "Check the page as adaq.")
+      |> Map.merge(%{"isSidechain" => true, "agentId" => @agent}),
+      assistant("b2", "b1", "2026-12-05T09:01:05.000Z", [
+        %{"type" => "text", "text" => "Looks fine, QUILL."}
+      ])
+      |> Map.merge(%{"isSidechain" => true, "agentId" => @agent})
+    ]
+  end
+
+  defp prompt do
+    """
+    I'm #{@name} (#{@email}, logged in as adaq). The repo is #{@home}/Code/uform, \
+    the logs are in ~/.claude/projects/-Users-adaq-Code-uform and CI runs in /home/adaq/work. \
+    Ping someone@corp.io, #{@github_email}, noreply@anthropic.com or alex@example.com. \
+    GitHub id 4242424, account #{@account_id}. Adapter stays. QUILL signed off.\
+    """
+  end
+
+  defp deploy_command do
+    "curl -X POST https://deploy.example.net/api/deploy/#{@webhook} " <>
+      "-H 'x-api-key: #{@anthropic_key}' -H 'Authorization: Bearer #{@token}' && " <>
+      "psql postgres://uform:#{@db_password}@db.internal:5432/uform"
+  end
+
+  defp dokploy_response do
+    JSON.encode!(%{
+      "name" => "uform",
+      "refreshToken" => @refresh_token,
+      "databasePassword" => @field_password,
+      "ownerOrganizationUuid" => @org_id,
+      "userEmail" => @email
+    })
+  end
+
+  defp env_file, do: "SMTP_PASSWORD=#{@smtp_password}\nPHX_HOST=uform.example.net"
+
+  defp user(uuid, parent, timestamp, content) do
+    %{
+      "type" => "user",
+      "uuid" => uuid,
+      "parentUuid" => parent,
+      "isSidechain" => false,
+      "timestamp" => timestamp,
+      "sessionId" => @session,
+      "cwd" => "#{@home}/Code/uform",
+      "gitBranch" => "main",
+      "version" => "2.1.0",
+      "message" => %{"role" => "user", "content" => content}
+    }
+  end
+
+  defp assistant(uuid, parent, timestamp, content) do
+    %{
+      "type" => "assistant",
+      "uuid" => uuid,
+      "parentUuid" => parent,
+      "isSidechain" => false,
+      "timestamp" => timestamp,
+      "sessionId" => @session,
+      "cwd" => "#{@home}/Code/uform",
+      "gitBranch" => "main",
+      "requestId" => "req_011" <> String.duplicate("Cd4", 8),
+      "message" => %{
+        "role" => "assistant",
+        "model" => "claude-opus",
+        "id" => "msg_01" <> String.duplicate("Ef5", 8),
+        "content" => content,
+        "usage" => %{"input_tokens" => 10, "output_tokens" => 20}
+      }
+    }
+  end
+end
