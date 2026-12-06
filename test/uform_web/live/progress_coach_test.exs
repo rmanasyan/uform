@@ -187,6 +187,32 @@ defmodule UformWeb.ProgressCoachTest do
              )
     end
 
+    test "the summary sits under the badge row at a reading measure, as the AI text does", %{
+      conn: conn,
+      scope: scope
+    } do
+      replanned(scope)
+      script_llm(self(), %{explain_replan: fn _ -> error(:timeout) end})
+
+      {:ok, view, _html} = live(conn, ~p"/progress")
+      render_async(view)
+
+      # the row holds the badge and Ask again only, so Ask again never takes
+      # a line of its own beside a long summary, and wraps under the badge
+      # on phones (pulled back by its padding) as Today's does
+      assert has_element?(view, "#replan-explanation-head #replan-explanation-badge")
+      refute has_element?(view, "#replan-explanation-head #replan-explanation-text")
+      assert has_element?(view, "#replan-explanation-head.justify-between.max-sm\\:gap-x-7")
+
+      assert has_element?(
+               view,
+               "#replan-explanation-head #replan-explanation-refresh.max-sm\\:-ml-4"
+             )
+
+      refute has_element?(view, "#replan-explanation-refresh.ml-auto")
+      assert has_element?(view, "#replan-explanation-text.max-w-\\[54ch\\].text-ink-muted")
+    end
+
     test "Ask again keeps the summary shown while it runs, then shows the answer", %{
       conn: conn,
       scope: scope
