@@ -48,19 +48,12 @@ defmodule UformWeb.ProgressLive do
 
   ## Text
 
-  defp finish_text(%Progress{} = progress, today) do
+  defp finish_on(%Progress{} = progress, today) do
     case PlanText.finish_on(progress) do
-      nil -> "No study time"
+      nil -> nil
       finish_on -> Format.date(finish_on, today)
     end
   end
-
-  # Only the active version's steps are loaded, so a superseded first plan is
-  # described by its minutes instead of its step count.
-  defp first_plan(%{status: :active}, %Progress{step_count: count}),
-    do: "First plan: #{count} steps"
-
-  defp first_plan(version, _progress), do: "First plan: #{Format.duration(version.total_minutes)}"
 
   defp version_date(version, today),
     do: Format.date(DateTime.to_date(version.inserted_at), today)
@@ -77,9 +70,7 @@ defmodule UformWeb.ProgressLive do
 
       <%= case @status do %>
         <% :loading -> %>
-          <.panel id="progress-loading" class="p-5 sm:p-6">
-            <.skeleton lines={5} label="Loading your progress" />
-          </.panel>
+          <.progress_skeleton />
         <% :no_profile -> %>
           <.setup_needed status={:no_profile} />
         <% :no_goal -> %>
@@ -90,74 +81,202 @@ defmodule UformWeb.ProgressLive do
           </.setup_needed>
         <% :ready -> %>
           <div class="space-y-10">
-            <div id="progress-stats" class="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              <.stat id="stat-done" label="steps done">
-                {@progress.done_count} of {@progress.step_count}
-              </.stat>
-              <.stat id="stat-left" label="to go">
-                {Format.duration(@progress.remaining_minutes)}
-              </.stat>
-              <.stat
-                id="stat-finish"
-                label="finish"
-                detail={"#{Format.pace(@progress.selected)} pace"}
-              >
-                {finish_text(@progress, @today)}
-              </.stat>
-            </div>
-
-            <section id="done-section" aria-labelledby="done-title">
-              <h2
-                id="done-title"
-                class="font-display text-xl font-semibold tracking-tight text-ink"
-              >
-                Done so far
-              </h2>
-              <p :if={@done_steps == []} id="no-done-steps" class="mt-2 text-sm text-ink-muted">
-                Nothing done yet. Your first step is on Today.
-              </p>
-              <ul :if={@done_steps != []} id="done-steps" class="mt-3 space-y-2">
-                <li
-                  :for={step <- @done_steps}
-                  id={"done-#{step.id}"}
-                  class="flex flex-wrap items-baseline justify-between gap-x-4"
-                >
-                  <span class="font-medium text-ink">{step.name}</span>
-                  <span class="text-sm text-ink-muted tabular-nums">
-                    {done_date(step, @today)}
-                  </span>
-                </li>
-              </ul>
-            </section>
-
-            <section id="versions-section" aria-labelledby="versions-title">
-              <h2
-                id="versions-title"
-                class="font-display text-xl font-semibold tracking-tight text-ink"
-              >
-                Versions
-              </h2>
-              <.timeline id="versions" class="mt-4">
-                <:item
-                  :for={version <- @versions}
-                  id={"version-#{version.version}"}
-                  state={if(version.status == :active, do: :done, else: :pending)}
-                >
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <p class="font-medium text-ink">Version {version.version}</p>
-                    <.tag :if={version.status == :active} tone="primary">active</.tag>
-                    <span class="text-sm text-ink-muted">{version_date(version, @today)}</span>
-                  </div>
-                  <.diff_list :if={version.diff} diff={version.diff} names={@names} class="mt-2" />
-                  <p :if={!version.diff} class="mt-1 text-sm text-ink-muted">
-                    {first_plan(version, @progress)}
-                  </p>
-                </:item>
-              </.timeline>
-            </section>
+            <.figures progress={@progress} today={@today} />
+            <.done_so_far steps={@done_steps} today={@today} />
+            <.versions versions={@versions} progress={@progress} names={@names} today={@today} />
           </div>
       <% end %>
     </Layouts.app>
+    """
+  end
+
+  # The three figures, one ruled strip of readings: steps done (with the
+  # bar), hours to go and the finish date at the profile's pace.
+  attr :progress, Progress, required: true
+  attr :today, Date, required: true
+
+  defp figures(assigns) do
+    assigns = assign(assigns, :finish_on, finish_on(assigns.progress, assigns.today))
+
+    ~H"""
+    <dl
+      id="progress-stats"
+      class="grid grid-cols-2 border-y border-line sm:grid-cols-[1fr_1fr_1.25fr]"
+    >
+      <.stat id="stat-done" label="Steps done" class="py-4 pr-4 sm:pr-6">
+        <.reading text={"#{@progress.done_count} of #{@progress.step_count}"} />
+        <:extra>
+          <.progress_bar
+            id="stat-done-bar"
+            value={@progress.done_count}
+            max={@progress.step_count}
+            label="Steps done"
+            class="max-w-40"
+          />
+        </:extra>
+      </.stat>
+      <.stat id="stat-left" label="To go" class="border-l border-line py-4 pl-4 sm:px-6">
+        <.reading minutes={@progress.remaining_minutes} />
+      </.stat>
+      <.stat
+        id="stat-finish"
+        label="Finish"
+        detail={"#{Format.pace(@progress.selected)} pace"}
+        class="col-span-2 border-t border-line py-4 sm:col-span-1 sm:border-t-0 sm:border-l sm:pl-6"
+      >
+        <%= if @finish_on do %>
+          <.reading text={@finish_on} />
+        <% else %>
+          <span class="text-base text-ink-muted">No study time</span>
+        <% end %>
+      </.stat>
+    </dl>
+    """
+  end
+
+  # The steps marked done, oldest first: a ledger of rows on one surface,
+  # each with the level it reached, its study estimate and the day it was
+  # done, in a right-hand column of dates.
+  attr :steps, :list, required: true
+  attr :today, Date, required: true
+
+  defp done_so_far(assigns) do
+    ~H"""
+    <section id="done-section" aria-labelledby="done-title">
+      <h2 id="done-title" class="text-lg text-ink">Done so far</h2>
+      <.panel class="mt-3">
+        <div :if={@steps == []} id="no-done-steps" class="px-4 py-4 sm:px-5">
+          <p class="text-sm text-ink-muted">Nothing done yet.</p>
+          <.link
+            navigate={~p"/today"}
+            id="open-today"
+            class="link mt-1 inline-flex items-center text-sm font-medium max-sm:min-h-11"
+          >
+            Start your first step on Today
+          </.link>
+        </div>
+        <ul :if={@steps != []} id="done-steps" class="divide-y divide-line">
+          <li
+            :for={step <- @steps}
+            id={"done-#{step.id}"}
+            class="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 sm:gap-x-6 sm:px-5"
+          >
+            <span class="mt-0.5 flex size-7 items-center justify-center rounded-chip bg-ok-soft text-ok-soft-ink">
+              <.icon name="hero-check-mini" class="size-4" />
+              <span class="sr-only">Done</span>
+            </span>
+            <div class="min-w-0">
+              <h3 class="text-base text-ink wrap-break-word">{step.name}</h3>
+              <p class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-ink-muted">
+                <.level_change from={step.from_level} to={step.to_level} />
+                <span><.reading minutes={step.est_minutes} class="text-ink" /> of study</span>
+              </p>
+            </div>
+            <p class="pt-0.5 text-sm text-ink">
+              <span class="sr-only">Done on</span>
+              <.reading text={done_date(step, @today)} />
+            </p>
+          </li>
+        </ul>
+      </.panel>
+    </section>
+    """
+  end
+
+  # Every version of the path, newest first, as a trail on one spine: the
+  # version in force on a solid cool point, each replan with its diff.
+  attr :versions, :list, required: true
+  attr :progress, Progress, required: true
+  attr :names, :map, required: true
+  attr :today, Date, required: true
+
+  defp versions(assigns) do
+    ~H"""
+    <section id="versions-section" aria-labelledby="versions-title">
+      <h2 id="versions-title" class="text-lg text-ink">Versions</h2>
+      <p class="mt-0.5 text-sm text-ink-muted">
+        A new version each time your goal, skills or week change. Done steps carry over.
+      </p>
+      <.timeline id="versions" class="mt-5">
+        <:item
+          :for={version <- @versions}
+          id={"version-#{version.version}"}
+          state={if(version.status == :active, do: :active, else: :superseded)}
+        >
+          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <h3 class="text-base text-ink">
+              Version <span class="font-mono tabular-nums">{version.version}</span>
+            </h3>
+            <.tag :if={version.status == :active} tone="cool">active</.tag>
+            <.reading text={version_date(version, @today)} class="ml-auto text-sm text-ink-muted" />
+          </div>
+          <.diff_list :if={version.diff} diff={version.diff} names={@names} class="mt-2" />
+          <p :if={!version.diff} class="mt-2 text-sm text-ink-muted">
+            <.first_plan version={version} progress={@progress} />
+          </p>
+        </:item>
+      </.timeline>
+    </section>
+    """
+  end
+
+  # Only the active version's steps are loaded, so a superseded first plan is
+  # described by its minutes instead of its step count.
+  attr :version, :any, required: true
+  attr :progress, Progress, required: true
+
+  defp first_plan(%{version: %{status: :active}} = assigns) do
+    ~H"""
+    First plan: <.reading text={to_string(@progress.step_count)} class="text-ink" /> steps
+    """
+  end
+
+  defp first_plan(assigns) do
+    ~H"""
+    First plan: <.reading minutes={@version.total_minutes} class="text-ink" />
+    """
+  end
+
+  # The loaded layout's shape while the socket connects: the strip of
+  # figures, the ledger and the start of the trail.
+  defp progress_skeleton(assigns) do
+    ~H"""
+    <div id="progress-loading" role="status" aria-label="Loading your progress" aria-busy="true">
+      <div class="grid grid-cols-2 border-y border-line sm:grid-cols-[1fr_1fr_1.25fr]">
+        <div
+          :for={n <- 1..3}
+          class={[
+            "py-4",
+            n == 1 && "pr-4",
+            n > 1 && "border-l border-line pl-4 sm:pl-6",
+            n == 3 && "max-sm:col-span-2 max-sm:border-t max-sm:border-l-0 max-sm:pl-0"
+          ]}
+        >
+          <div class="skeleton h-3.5 w-20" />
+          <div class="skeleton mt-2.5 h-6 w-28" />
+        </div>
+      </div>
+      <div class="skeleton mt-10 h-5 w-32" />
+      <div class="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
+        <div :for={_ <- 1..3} class="flex items-start gap-3 px-4 py-3 sm:gap-6 sm:px-5">
+          <div class="skeleton size-7 shrink-0" />
+          <div class="min-w-0 flex-1">
+            <div class="skeleton h-4 w-36 max-w-full" />
+            <div class="skeleton mt-2 h-3.5 w-44 max-w-full" />
+          </div>
+          <div class="skeleton h-3.5 w-20" />
+        </div>
+      </div>
+      <div class="skeleton mt-10 h-5 w-24" />
+      <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
+      <div class="mt-5 space-y-6 pl-10">
+        <div :for={_ <- 1..2}>
+          <div class="skeleton h-4 w-28" />
+          <div class="skeleton mt-2.5 h-3.5 w-48 max-w-full" />
+          <div class="skeleton mt-2.5 h-6 w-64 max-w-full" />
+        </div>
+      </div>
+    </div>
     """
   end
 end

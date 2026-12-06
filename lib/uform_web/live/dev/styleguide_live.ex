@@ -462,11 +462,14 @@ defmodule UformWeb.Dev.StyleguideLive do
               <.progress_bar id="sg-progress" value={2} max={11} label="Steps done" />
             </div>
           </div>
-          <div class="mt-8 grid max-w-xl grid-cols-3 gap-6">
-            <.stat label="to go">151 h</.stat>
-            <.stat label="finish" detail="Steady pace">8 Jul</.stat>
-            <.stat label="steps done">2 of 11</.stat>
-          </div>
+          <dl class="mt-8 grid max-w-xl grid-cols-3 gap-6">
+            <.stat label="Steps done">
+              <.reading text="2 of 11" />
+              <:extra><.progress_bar value={2} max={11} label="Steps done" /></:extra>
+            </.stat>
+            <.stat label="To go"><.reading minutes={9060} /></.stat>
+            <.stat label="Finish" detail="Steady pace"><.reading text="Thu 8 Jul" /></.stat>
+          </dl>
         </.guide_section>
 
         <.guide_section id="sg-history" title="Timeline and replan diff">

@@ -100,23 +100,31 @@ defmodule UformWeb.UformComponents do
   defp tag_tone("cool"), do: "border-current/20 bg-cool-soft text-cool-soft-ink"
 
   @doc """
-  A figure with its label: the figure in the measured face (mono, tabular),
-  the label under it in the body face.
+  A figure with its label, as one term of a `<dl>`: the label in the body
+  face, the figure under it in the measured face (put a `reading/1` in the
+  slot, so a decimal point closes up), then an optional `detail` line and
+  any `extra` (a progress bar). Render it inside a `<dl>`.
+
+      <dl class="grid grid-cols-3">
+        <.stat label="To go"><.reading minutes={5952} /></.stat>
+      </dl>
   """
   attr :id, :string, default: nil
   attr :label, :string, required: true
   attr :detail, :string, default: nil
   attr :class, :any, default: nil
   slot :inner_block, required: true
+  slot :extra, doc: "a mark under the figure, e.g. a progress bar"
 
   def stat(assigns) do
     ~H"""
     <div id={@id} class={["min-w-0", @class]}>
-      <p class="font-mono text-2xl leading-tight tabular-nums text-ink">
+      <dt class="text-sm text-ink-muted">{@label}</dt>
+      <dd class="mt-1 text-xl leading-tight text-ink sm:text-2xl">
         {render_slot(@inner_block)}
-      </p>
-      <p class="mt-1 text-sm text-ink-muted">{@label}</p>
-      <p :if={@detail} class="mt-0.5 text-xs text-ink-faint">{@detail}</p>
+      </dd>
+      <dd :if={@detail} class="mt-1 text-sm text-ink-muted">{@detail}</dd>
+      <dd :if={@extra != []} class="mt-2.5">{render_slot(@extra)}</dd>
     </div>
     """
   end
@@ -1180,11 +1188,15 @@ defmodule UformWeb.UformComponents do
   @doc """
   What a replan changed, from a stored path `diff`
   (`%{"added", "removed", "moved", "delta_minutes", "delta_finish_days",
-  "budget_changed"}`): the change in hours and finish date, then three
-  groups of steps, added rows tinted ok and removed rows tinted danger, and
-  a note when the version was planned with a changed week. Diffs stored
-  before `"budget_changed"` existed lack the key and render without the
-  note. `names` maps skill keys to display names.
+  "budget_changed"}`), set like a code diff.
+
+  First the change in hours and finish date as one line of readings
+  ("−13.6 h, 16 days sooner"), then up to three groups of steps: added rows
+  on the ok tint with a "+", removed rows on the danger tint with a "−",
+  moved rows on the sunk well. Each group's rows are one block as wide as
+  its longest row. A note says when the version was planned with a changed
+  week. Diffs stored before `"budget_changed"` existed lack the key and
+  render without the note. `names` maps skill keys to display names.
   """
   attr :id, :string, default: nil
   attr :diff, :map, required: true
@@ -1193,40 +1205,48 @@ defmodule UformWeb.UformComponents do
 
   def diff_list(assigns) do
     groups =
-      for {key, title, icon, row} <- [
-            {"added", gettext("Added"), "hero-plus-mini", "bg-ok-soft text-ok-soft-ink"},
-            {"removed", gettext("Removed"), "hero-minus-mini",
-             "bg-danger-soft text-danger-soft-ink"},
-            {"moved", gettext("Moved"), "hero-arrows-up-down-mini", "text-ink-muted"}
+      for {key, title, sign, row} <- [
+            {"added", gettext("Added"), "+", "bg-ok-soft text-ok-soft-ink"},
+            {"removed", gettext("Removed"), "−", "bg-danger-soft text-danger-soft-ink"},
+            {"moved", gettext("Moved"), :moved, "bg-sunk text-ink-muted"}
           ],
           (items = Map.get(assigns.diff, key, [])) != [],
-          do: %{key: key, title: title, icon: icon, row: row, items: items}
+          do: %{key: key, title: title, sign: sign, row: row, items: items}
 
-    assigns = assign(assigns, :groups, groups)
+    assigns =
+      assign(assigns,
+        groups: groups,
+        hours: hours_change(assigns.diff["delta_minutes"]),
+        finish: finish_change(assigns.diff["delta_finish_days"])
+      )
 
     ~H"""
-    <div id={@id} class={["space-y-3", @class]}>
-      <div class="flex flex-wrap gap-2">
-        <.tag tone={delta_tone(@diff["delta_minutes"])} icon="hero-clock-mini">
-          {Format.signed_duration(@diff["delta_minutes"] || 0)}
-        </.tag>
-        <.tag tone={delta_tone(@diff["delta_finish_days"])} icon="hero-calendar-mini">
-          {Format.days_shift(@diff["delta_finish_days"])}
-        </.tag>
-      </div>
-      <p :if={@groups == []} class="text-sm text-ink-muted">
+    <div id={@id} class={["space-y-2.5 text-sm", @class]}>
+      <p class="text-ink-muted" phx-no-format><%= case @hours do %><% {:figure, text} -> %><.reading text={text} class="text-ink" /><% {:text, text} -> %>{text}<% end %>, <%= case @finish do %><% {:figure, figure, rest} -> %><.reading text={figure} class="text-ink" />{rest}<% {:text, text} -> %>{text}<% end %></p>
+      <p :if={@groups == []} class="text-ink-muted">
         {gettext("Same steps in the same order.")}
       </p>
-      <p :if={@diff["budget_changed"] == true} class="text-sm text-ink-muted">
+      <p :if={@diff["budget_changed"] == true} class="text-ink-muted">
         {gettext("Planned with your updated week or deadline.")}
       </p>
-      <div :for={group <- @groups} class="text-sm">
-        <p class="mb-1 font-medium text-ink">{group.title}</p>
-        <ul>
-          <li :for={item <- group.items} class={["flex items-center gap-2 px-2 py-1", group.row]}>
-            <.icon name={group.icon} class="size-4 shrink-0" />
-            <span class="font-medium">{Map.get(@names, item["key"], item["key"])}</span>
-            <span>{gettext("to")} {Format.level_name(item["to"])}</span>
+      <div :for={group <- @groups}>
+        <p class="text-ink-muted">{group.title}</p>
+        <ul class="mt-1 w-fit max-w-full min-w-56 overflow-hidden rounded-chip">
+          <li
+            :for={item <- group.items}
+            class={["flex items-baseline gap-2 py-1 pr-3 pl-2", group.row]}
+          >
+            <%= if group.sign == :moved do %>
+              <.icon name="hero-arrows-up-down-micro" class="size-3.5 shrink-0 self-center" />
+            <% else %>
+              <span class="w-3.5 shrink-0 text-center font-mono" aria-hidden="true">
+                {group.sign}
+              </span>
+            <% end %>
+            <span class="min-w-0 wrap-break-word">
+              <span class="font-medium">{Map.get(@names, item["key"], item["key"])}</span>
+              {gettext("to")} {Format.level_name(item["to"])}
+            </span>
           </li>
         </ul>
       </div>
@@ -1234,18 +1254,35 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  # More time is a deviation (warn); less time is a good change (ok).
-  defp delta_tone(n) when is_integer(n) and n > 0, do: "warn"
-  defp delta_tone(n) when is_integer(n) and n < 0, do: "ok"
-  defp delta_tone(_), do: "neutral"
+  # The change in study time: a signed reading, or "no change" in words.
+  defp hours_change(minutes) when is_integer(minutes) and minutes != 0,
+    do: {:figure, Format.signed_duration(minutes)}
+
+  defp hours_change(_minutes), do: {:text, Format.signed_duration(0)}
+
+  # The change in finish date as `Format.days_shift/1` says it, its figure
+  # ("16 days") apart from the rest (" sooner") so it can be a reading.
+  defp finish_change(days) when is_integer(days) and days > 0,
+    do: {:figure, Format.days(days), " " <> gettext("later")}
+
+  defp finish_change(days) when is_integer(days) and days < 0,
+    do: {:figure, Format.days(-days), " " <> gettext("sooner")}
+
+  defp finish_change(days), do: {:text, Format.days_shift(days)}
 
   ## Timeline
 
   @doc """
   A vertical timeline: a trail on one 1px spine. Each `:item` has a `state`
-  (`:done`, `:current`, `:pending` or `:skipped`) that marks its node:
-  done an ok check, current the bright amber, pending an open square,
-  skipped a dashed one. The spine after a done item turns ok.
+  that marks its node.
+
+  Steps: `:done` an ok check, `:current` the bright amber, `:pending` an
+  open square, `:skipped` a dashed one; the spine after a done item turns
+  ok. Versions (what the planner wrote): `:active`, the version in force, a
+  solid cool point, and `:superseded`, an earlier one, a hollow point. A
+  point sits on an unbroken spine level with the item's first line (24 px),
+  so a trail of versions reads as a log, not as a list of checkboxes. Keep
+  one kind per timeline.
   """
   attr :id, :string, required: true
   attr :class, :any, default: nil
@@ -1261,29 +1298,45 @@ defmodule UformWeb.UformComponents do
       <li :for={item <- @item} id={item[:id]} class="group relative flex gap-4 pb-6 last:pb-0">
         <span
           class={[
-            "absolute top-7 bottom-0 left-3 w-px -translate-x-1/2 group-last:hidden",
+            "absolute left-3 w-px -translate-x-1/2 group-last:hidden",
+            if(point?(item[:state]), do: "top-3 -bottom-3", else: "top-7 bottom-0"),
             item[:state] == :done && "bg-ok",
             item[:state] != :done && "bg-line-strong"
           ]}
           aria-hidden="true"
         />
-        <span
-          class={[
-            "relative z-[1] mt-1 flex size-6 shrink-0 items-center justify-center rounded-chip border",
-            item[:state] == :done && "border-ok bg-ok-soft text-ok-soft-ink",
-            item[:state] == :current && "border-primary bg-sun",
-            item[:state] in [:pending, nil] && "border-line-strong bg-surface",
-            item[:state] == :skipped && "border-dashed border-line-strong bg-canvas"
-          ]}
-          aria-hidden="true"
-        >
-          <.icon :if={item[:state] == :done} name="hero-check-micro" class="size-3.5" />
-        </span>
+        <%= if point?(item[:state]) do %>
+          <span
+            class="relative z-[1] flex size-6 shrink-0 items-center justify-center"
+            aria-hidden="true"
+          >
+            <span class={[
+              "block",
+              item[:state] == :active && "size-3 bg-cool",
+              item[:state] == :superseded && "size-2.5 border border-line-strong bg-canvas"
+            ]} />
+          </span>
+        <% else %>
+          <span
+            class={[
+              "relative z-[1] mt-1 flex size-6 shrink-0 items-center justify-center rounded-chip border",
+              item[:state] == :done && "border-ok bg-ok-soft text-ok-soft-ink",
+              item[:state] == :current && "border-primary bg-sun",
+              item[:state] in [:pending, nil] && "border-line-strong bg-surface",
+              item[:state] == :skipped && "border-dashed border-line-strong bg-canvas"
+            ]}
+            aria-hidden="true"
+          >
+            <.icon :if={item[:state] == :done} name="hero-check-micro" class="size-3.5" />
+          </span>
+        <% end %>
         <div class="min-w-0 flex-1">{render_slot(item)}</div>
       </li>
     </ol>
     """
   end
+
+  defp point?(state), do: state in [:active, :superseded]
 
   ## Choice controls
 
