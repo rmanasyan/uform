@@ -14,6 +14,7 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
   @email "ada@quill.dev"
   @github_email "4242424+adaq@users.noreply.github.com"
   @home "/Users/adaq"
+  @hostname "Adas-MacBook-Pro"
   @session "5d1b0c2e-7a41-4c3e-9f10-2b6c8d9e0a11"
   @agent "a3f9c1e"
 
@@ -22,12 +23,22 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
   @anthropic_key "sk-" <> "ant-" <> "api03-" <> String.duplicate("q", 24)
   @db_password "hunter" <> "2-db-pw"
   @smtp_password "smtp" <> "-pw-77"
+  @quoted_password "quoted" <> "-pw-03"
+  @query_token "query" <> "-tok-04"
+  @header_secret "header" <> "-val-05"
+  @bearer_secret "bearer" <> "-val-06"
+  @yaml_password "yaml" <> "-pw-07"
   @refresh_token "rt" <> "-plain-value-01"
   @field_password "field" <> "-pw-02"
   @api_key "key" <> "-plain-42"
   @webhook "Wh" <> "00deploy11"
   @token "ghp_" <> String.duplicate("Ab3", 12)
+  # A `mix phx.gen.secret`-style value: its `+` and `/` split it into runs too
+  # short for the token rule.
+  @base64 String.duplicate("Ab3+", 8) <> String.duplicate("Cd4/", 8)
   @signature "c2ln" <> String.duplicate("Tm9wZQ", 8)
+  @redacted_thinking "cmVk" <> String.duplicate("YWN0ZWQ", 8)
+  @pdf "JVBERi0" <> String.duplicate("xLjQK", 8)
   @account_id "7e2c41d0-" <> "1a2b-4c3d-8e9f-0a1b2c3d4e5f"
   @org_id "0b9e7f3a-" <> "5c6d-4e7f-9a0b-1c2d3e4f5a6b"
   @tool_use_id "toolu_01" <> String.duplicate("Xy7", 10)
@@ -57,8 +68,8 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
         refute Map.has_key?(record, field), "#{field} survived the export"
       end
 
-      assert record["message"] |> Map.keys() |> Enum.sort() |> Kernel.--(["model"]) ==
-               ["content", "role"]
+      expected = if record["type"] == "user", do: ~w(content role), else: ~w(content model role)
+      assert Enum.sort(Map.keys(record["message"])) == expected
     end
 
     assert [%{"type" => "user", "isSidechain" => true, "agentId" => @agent} | _] =
@@ -68,22 +79,28 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     refute File.exists?(Path.join(ctx.out, "#{@session}.prefix.json"))
   end
 
-  test "replaces images and drops thinking signatures", ctx do
+  test "replaces images and documents and drops thinking signatures", ctx do
     assert {_summary, 0} = export(ctx)
 
     [_prompt, assistant, tool_result, _system] = records(ctx, "#{@session}.jsonl")
 
-    assert [%{"type" => "thinking", "thinking" => "Plan the deploy."} = thinking | _] =
-             assistant["message"]["content"]
+    assert [
+             %{"type" => "thinking", "thinking" => "Plan the deploy."} = thinking,
+             %{"type" => "redacted_thinking"} = redacted | _
+           ] = assistant["message"]["content"]
 
     refute Map.has_key?(thinking, "signature")
+    refute Map.has_key?(redacted, "data")
 
     [%{"type" => "tool_result", "content" => blocks}] = tool_result["message"]["content"]
     assert %{"type" => "text", "text" => "[image removed]"} in blocks
+    assert %{"type" => "text", "text" => "[document removed]"} in blocks
 
     text = output(ctx)
     refute text =~ @png
+    refute text =~ @pdf
     refute text =~ @signature
+    refute text =~ @redacted_thinking
     refute text =~ ~s("signature")
     refute text =~ "data:image/"
   end
@@ -98,9 +115,25 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     # 2 url-credentials
     refute text =~ @db_password
     assert text =~ "postgres://[redacted]@db.internal:5432/uform"
-    # 3 secret-assignment, inside a JSON string in a tool result
+    # 3 secret-assignment: inside a JSON string in a tool result, quoted, and
+    #   a query parameter; placeholders stay
     refute text =~ @smtp_password
+    refute text =~ @quoted_password
+    refute text =~ @query_token
     assert text =~ "SMTP_PASSWORD=[redacted]"
+    assert text =~ "DB_PASSWORD=[redacted] psql"
+    assert text =~ "access_token=[redacted]"
+
+    assert text =~
+             ~s(Keep KEY=$KEY, TOKEN=<token>, DB_PASSWORD=\\"${DB_PASSWORD}\\" and token: $TOKEN.)
+
+    # secret-header: a header, a bearer token and a YAML key
+    refute text =~ @header_secret
+    refute text =~ @bearer_secret
+    refute text =~ @yaml_password
+    assert text =~ "X-Auth-Token: [redacted]"
+    assert text =~ "Authorization: [redacted]"
+    assert text =~ "password: [redacted]"
     # 4 secret-json-field: a Dokploy response pasted into a tool result as text
     #   (Review Focus 1), and a tool input field
     refute text =~ @refresh_token
@@ -112,9 +145,13 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     # 5 webhook-path
     refute text =~ @webhook
     assert text =~ "/api/deploy/[redacted]"
+    # base64
+    refute text =~ "Ab3+"
+    refute text =~ "Cd4/"
+    assert text =~ "secret [redacted-token] from"
     # 6 token, but not tool-use ids
     refute text =~ @token
-    assert text =~ "Bearer [redacted-token]"
+    assert text =~ "CI uses [redacted-token] today"
     assert text =~ @tool_use_id
     # 7 email, except Anthropic's noreply and example domains
     refute text =~ @email
@@ -132,13 +169,18 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     # 9 github-id
     refute text =~ "4242424"
     assert text =~ "GitHub id [account-id]"
-    # 10 home-path
+    # 10 home-path, URL-encoded too
     refute text =~ "/Users/adaq"
     refute text =~ "/home/adaq"
     refute text =~ "-Users-adaq-"
+    refute text =~ "%2FUsers%2Fadaq"
     assert text =~ "~/Code/uform"
     assert text =~ "~/work"
     assert text =~ "-~-Code-uform"
+    assert text =~ "file=~%2Fnotes.md"
+    # hostname, which the possessive keeps out of the name rule
+    refute text =~ @hostname
+    assert text =~ "deployed from [hostname].local"
     # 11 owner-name, whole words in any case
     refute text =~ ~r/\b(ada|quill)\b/i
     assert text =~ "I'm [name] ("
@@ -179,6 +221,26 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     refute File.exists?(Path.join(ctx.out, "stale-session"))
   end
 
+  test "refuses an out dir that isn't an earlier export", ctx do
+    File.mkdir_p!(ctx.out)
+    File.write!(Path.join(ctx.out, "keep.md"), "mine\n")
+
+    assert {message, 1} = export(ctx)
+    assert message =~ "refusing to rebuild"
+    assert File.read!(Path.join(ctx.out, "keep.md")) == "mine\n"
+  end
+
+  test "refuses to overwrite a README that isn't an index", ctx do
+    readme = Path.join(Path.dirname(ctx.out), "README.md")
+    File.mkdir_p!(Path.dirname(readme))
+    File.write!(readme, "# My project\n")
+
+    assert {message, 1} = export(ctx)
+    assert message =~ "refusing to overwrite"
+    assert File.read!(readme) == "# My project\n"
+    refute File.exists?(ctx.out)
+  end
+
   test "writes an index", ctx do
     assert {_summary, 0} = export(ctx)
 
@@ -194,7 +256,12 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
   test "its output passes the leak check", ctx do
     assert {_summary, 0} = export(ctx)
 
-    env = [{"HOME", @home}, {"LEAK_CHECK_NAME", @name}, {"LEAK_CHECK_EMAIL", @email}]
+    env = [
+      {"HOME", @home},
+      {"LEAK_CHECK_NAME", @name},
+      {"LEAK_CHECK_EMAIL", @email},
+      {"LEAK_CHECK_HOSTNAME", @hostname}
+    ]
 
     assert {"", 0} =
              System.cmd("sh", [@check, Path.dirname(ctx.out)],
@@ -205,7 +272,8 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
 
   # The export, run as a subprocess the way a developer runs it.
   defp export(ctx, overrides \\ []) do
-    identity = Keyword.merge([name: @name, email: @email, home: @home], overrides)
+    identity =
+      Keyword.merge([name: @name, email: @email, home: @home, hostname: @hostname], overrides)
 
     args =
       [@script, "--source", ctx.source, "--out", ctx.out] ++
@@ -289,6 +357,7 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
       |> Map.put("serverClassifierContext", %{"ownerAccountUuid" => @account_id}),
       assistant("a1", "u1", "2026-12-05T09:00:02.000Z", [
         %{"type" => "thinking", "thinking" => "Plan the deploy.", "signature" => @signature},
+        %{"type" => "redacted_thinking", "data" => @redacted_thinking},
         %{"type" => "text", "text" => "Deploying for org #{@org_id} now."},
         %{
           "type" => "tool_use",
@@ -312,7 +381,11 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
               "type" => "image",
               "source" => %{"type" => "base64", "media_type" => "image/png", "data" => @png}
             },
-            %{"type" => "text", "text" => "inline data:image/png;base64,#{@png} too"}
+            %{"type" => "text", "text" => "inline data:image/png;base64,#{@png} too"},
+            %{
+              "type" => "document",
+              "source" => %{"type" => "base64", "media_type" => "application/pdf", "data" => @pdf}
+            }
           ]
         }
       ])
@@ -335,7 +408,10 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
       user("b1", nil, "2026-12-05T09:01:00.000Z", "Check the page as adaq.")
       |> Map.merge(%{"isSidechain" => true, "agentId" => @agent}),
       assistant("b2", "b1", "2026-12-05T09:01:05.000Z", [
-        %{"type" => "text", "text" => "Looks fine, QUILL."}
+        %{
+          "type" => "text",
+          "text" => "Looks fine, QUILL. Config:\n  password: #{@yaml_password}\n"
+        }
       ])
       |> Map.merge(%{"isSidechain" => true, "agentId" => @agent})
     ]
@@ -346,14 +422,18 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     I'm #{@name} (#{@email}, logged in as adaq). The repo is #{@home}/Code/uform, \
     the logs are in ~/.claude/projects/-Users-adaq-Code-uform and CI runs in /home/adaq/work. \
     Ping someone@corp.io, #{@github_email}, noreply@anthropic.com or alex@example.com. \
-    GitHub id 4242424, account #{@account_id}. Adapter stays. QUILL signed off.\
+    GitHub id 4242424, account #{@account_id}. Adapter stays. QUILL signed off. \
+    My key is #{@anthropic_key}. CI uses #{@token} today. A secret #{@base64} from phx.gen.secret. \
+    Keep KEY=$KEY, TOKEN=<token>, DB_PASSWORD="${DB_PASSWORD}" and token: $TOKEN. \
+    I deployed from #{@hostname}.local, see open?file=%2FUsers%2Fadaq%2Fnotes.md.\
     """
   end
 
   defp deploy_command do
     "curl -X POST https://deploy.example.net/api/deploy/#{@webhook} " <>
-      "-H 'x-api-key: #{@anthropic_key}' -H 'Authorization: Bearer #{@token}' && " <>
-      "psql postgres://uform:#{@db_password}@db.internal:5432/uform"
+      "-H 'X-Auth-Token: #{@header_secret}' -H 'Authorization: Bearer #{@bearer_secret}' && " <>
+      ~s(DB_PASSWORD="#{@quoted_password}" psql postgres://uform:#{@db_password}@db.internal:5432/uform && ) <>
+      "curl 'https://api.example.net/v1/apps?access_token=#{@query_token}&page=2'"
   end
 
   defp dokploy_response do
