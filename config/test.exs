@@ -30,6 +30,11 @@ config :uform, Uform.Mailer, adapter: Swoosh.Adapters.Test
 
 config :uform, Uform.Accounts.GuestReaper, enabled: false
 
+# LLM calls in tests go through Req.Test stubs, with no retry delay.
+config :uform, :llm,
+  retry_delay_ms: 0,
+  req_options: [plug: {Req.Test, Uform.LLM.Anthropic}, retry_log_level: false]
+
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
 

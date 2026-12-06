@@ -141,6 +141,30 @@ git log --oneline -- .worklog/README.md
 - **Commits:** `aa593e0`, `9126bc1`, `d6a63ea`, `dbee4cd`, `ef8ff1e`, `a6e27c9`, `e759101`, `23d6f62`, `eb48553`, `81a8cc3`, `ef1c04b`, `1ca6ad6`, `a70c4e7`, `f37319d`, `8a05f33`, `42c8edc`, `e2493c6`, `b3c5ae9`, `65e6e74`, `1de17e4`, `9230460`, `600fd1a`, `c5a315f`, `629a8e5`, `f02ccaf`, `add2477`, `1446d70`, `1a8312d`, `d1ca416`, `934cd1f`, `c69b546`, `169e133`, `32cd67e`, `8f56a0f`, `48fcd17`, `7bae820`, `371cf35`, `63ea789`, `b6e95d8`, `f171f70`, `679a939`, `af6e564`, `da6db93`, `25e2039`, `5023aba`, `38df280`, `e97925a`
 - **Looking back:** filled in on day 5
 
+### D10. Call Claude over raw HTTP behind a behaviour, with structured outputs
+
+- **When:** day 3
+- **Area:** agent feature
+- **Context:** C5 needs four kinds of LLM call whose answers may name only catalog skills, each under a token limit and testable offline, and there's no official Elixir SDK.
+- **Options considered:** a community SDK; free-text answers parsed by hand; raw `POST /v1/messages` through Req behind a `Uform.LLM` behaviour, with JSON-schema structured outputs.
+- **Choice:** Anthropic (Req), Fake (recorded fixtures) and Chaos adapters; `claude-opus-5-5` at `effort: low`; `max_tokens` of 2048, 3000, 1024 and 2048; skill keys as a schema `enum` from the learner's graph, re-checked by Ecto embedded changesets that also clamp numbers and lengths; the API's server-side refusal fallback on by default, off by config; a goal change keeps the learner's added skills; the transfer-notes adjustment is advisory (shown, never applied to estimates).
+- **Why:** the enum makes an off-catalog skill impossible to express, changesets cover what the schema dialect can't, and Mox, `Req.Test` and fixtures keep tests free. Trade-off: we own the HTTP and the error mapping, and thinking tokens count against tight limits.
+- **Agent's role:** I chose the stack and the model; the agent chose raw HTTP via Req (there's no official Elixir SDK), planned the behaviour, schemas and limits from the API reference, and turned the server-side refusal fallback on by default as that reference recommends, telling me so.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
+### D11. Degrade every LLM call to a visible, deterministic fallback
+
+- **When:** day 3
+- **Area:** reliability
+- **Context:** judges score the agent feature when calls fail, and the anti-goals forbid a stuck or blank app while the LLM is down.
+- **Options considered:** retry until success behind a spinner; hide AI blocks on error; bounded calls with a deterministic stand-in and a visible status on every AI block.
+- **Choice:** `start_async` calls bounded at 20 s by the facade; Req retries 429, 529 and 5xx twice, honouring `retry-after`; a `:fuse` circuit (3 failures in 30 s, open 30 s); a daily token budget counted from `llm_calls`; `stop_reason` and changeset checks; the last good answer cached; fallbacks (keyword matcher, standard notes, a diff sentence, a self-check list); an AI, saved or fallback badge with the reason; a per-user chaos panel under `UFORM_CHAOS=1`.
+- **Why:** each failure has one owner and a tested stand-in, and the chaos panel shows it live. Trade-off: fallback text is plainer, and one person's chaos run can open the shared circuit for 30 s.
+- **Agent's role:** the PRD set the strategy. The agent mapped each status and `error.type` to a reason, added `:unavailable` and `:bad_request` to the PRD's list, and chose per-user chaos faults.
+- **Commits:** filled in by `scripts/decisions.sh`
+- **Looking back:** filled in on day 5
+
 ## Anything else
 
 Filled in at the end: known limitations, five-day shortcuts, and what I'd build next.
