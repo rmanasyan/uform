@@ -98,12 +98,16 @@ defmodule UformWeb.ProfileGoalAiTest do
     # saving can't swap the template for an equal goal of its own
     assert has_element?(view, "#goal-proposal [data-status=fallback]", "Matched by keywords")
     assert has_element?(view, "#proposal-saved", "Elixir Backend Developer")
-    assert has_element?(view, "#proposal-saved", "already your goal")
+    assert has_element?(view, "#proposal-saved", "is already your goal.")
     refute has_element?(view, "#goal-proposal-option")
     assert has_element?(view, "#goal-elixir-backend-developer[checked]")
     # nothing unsaved: Save rests
     assert has_element?(view, "#save-goal[disabled]")
     assert %{active_goal: %{source: :template}} = Profiles.get_profile(scope)
+
+    # still true once another goal is picked: it claims nothing about saving
+    view |> form("#goal-form", %{"goal" => "frontend-developer"}) |> render_change()
+    refute has_element?(view, "#proposal-saved", "nothing to change")
   end
 
   test "a saved goal that only shares the template's title is not the template", %{

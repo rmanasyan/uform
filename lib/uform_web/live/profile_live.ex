@@ -1196,8 +1196,7 @@ defmodule UformWeb.ProfileLive do
     <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
       <.proposal_badge proposal={@proposal} />
       <p id="proposal-saved" class="mt-3 text-sm text-pretty">
-        <span class="font-medium">{@proposal.value.title}</span>
-        is already your goal, so there's nothing to change.
+        <span class="font-medium">{@proposal.value.title}</span> is already your goal.
       </p>
     </div>
     """
