@@ -63,7 +63,7 @@ Every LLM call is asynchronous (`start_async`), bounded at 20 seconds and capped
 - **Budget and throttle.** A daily token budget (`UFORM_LLM_DAILY_TOKENS`) counts from the `llm_calls` table. A per-user throttle stops one learner spending everyone's tokens.
 - **Fallbacks.** A keyword matcher for goals, standard transfer notes, a one-sentence replan diff and a self-check list in place of the quiz. The reasons are in [D11](.worklog/README.md).
 - **Chaos panel.** Start with `UFORM_CHAOS=1` and a panel appears where you can make calls time out, hit a rate limit or overload, return malformed JSON, name a skill outside the catalog or refuse, then watch the fallback. Injected faults are per user and never open the shared circuit.
-- **No key at all.** The Fake adapter serves hand-written answers, and the badges say so.
+- **No key at all.** Every call comes back `:disabled`, and each block shows its fallback marked "AI is off".
 
 ## Architecture
 
