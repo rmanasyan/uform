@@ -485,7 +485,7 @@ defmodule UformWeb.Dev.StyleguideLive do
               id="sg-ask-again-readiness"
               class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-card border border-line bg-surface p-4 max-sm:min-h-11 max-sm:gap-x-7"
             >
-              <.ai_badge status={:fallback} label="Self-check" reason="AI is unavailable" />
+              <.ai_badge status={:fallback} label="Self-check" reason="AI answer failed checks" />
               <.ask_again id="sg-ask-again-ai" event="retry_readiness" class="max-sm:-ml-4" />
             </div>
             <div

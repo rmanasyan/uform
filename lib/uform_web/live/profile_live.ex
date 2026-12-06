@@ -686,7 +686,7 @@ defmodule UformWeb.ProfileLive do
             goal_groups={@goal_groups}
             goal_error?={@goal_error?}
             current_goal={current_goal(@profile)}
-            levels={@known_levels || known_levels(@params)}
+            levels={@known_levels || answered_levels(@params)}
             describe_form={@describe_form}
             proposal={@proposal}
             proposal_picked?={@proposal_picked?}
@@ -967,7 +967,7 @@ defmodule UformWeb.ProfileLive do
 
   # The learner's own levels by skill key, from the answers on the skills
   # step: the goal preview's in create mode (`@known_levels` in edit mode).
-  defp known_levels(params) do
+  defp answered_levels(params) do
     for %{"skill_key" => key, "level" => level} <- params["skills"],
         {level, ""} <- [Integer.parse(to_string(level))],
         into: %{},

@@ -2302,13 +2302,8 @@ defmodule UformWeb.UformComponents do
         <%!-- A phone label is for the eye only: screen readers get the short one. --%>
         <span id="chaos-state" class="min-w-0 truncate whitespace-nowrap">
           <span class="sr-only sm:not-sr-only shell:sr-only">Chaos: </span>
-          <%= if @phone do %>
-            <span class="max-sm:hidden">{@short}</span>
-            <span class="sm:hidden" aria-hidden="true">{@phone}</span>
-            <span class="sr-only sm:hidden">{@short}</span>
-          <% else %>
-            {@short}
-          <% end %>
+          <span class={@phone && "max-sm:sr-only"}>{@short}</span>
+          <span :if={@phone} class="sm:hidden" aria-hidden="true">{@phone}</span>
         </span>
         <.icon
           name="hero-chevron-down-mini"

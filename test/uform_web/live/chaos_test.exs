@@ -148,9 +148,8 @@ defmodule UformWeb.ChaosTest do
             {"malformed_json", "malformed JSON", "JSON"}
           ] do
         choose(view, fault)
-        assert has_element?(view, "#chaos-state .max-sm\\:hidden", short)
+        assert has_element?(view, "#chaos-state .max-sm\\:sr-only", short)
         assert has_element?(view, "#chaos-state .sm\\:hidden[aria-hidden=true]", phone)
-        assert has_element?(view, "#chaos-state .sr-only.sm\\:hidden", short)
       end
 
       choose(view, "timeout")

@@ -15,10 +15,11 @@ defmodule UformWeb.TodayLive do
   The notice appears under the control that caused it, so nothing above it
   moves. It belongs to the path version it was written on: a replan (from
   another tab) makes a new version with new steps, so a re-read drops the
-  notice, whose Next, finish date and Undo would describe the old one. Mark done, Skip and Undo replace the step the buttons belong to,
-  so the server moves focus to what comes next (the `"focus"` event, which
-  `app.js` handles once the page is patched): Undo after Mark done or Skip,
-  Mark done after Undo.
+  notice, whose Next, finish date and Undo would describe the old one.
+  Mark done, Skip and Undo replace the step the buttons belong to, so the
+  server moves focus to what comes next (the `"focus"` event, which `app.js`
+  handles once the page is patched): Undo after Mark done or Skip, Mark done
+  after Undo.
 
   Each outcome is announced once. The visible notice is not a live region:
   a notice with Undo is read through Undo's `aria-describedby` when focus
@@ -406,13 +407,14 @@ defmodule UformWeb.TodayLive do
   end
 
   # A notice written on another path version (a replan elsewhere). If focus
-  # was on its Undo, it goes to Mark done rather than the page's body.
+  # was on its Undo, it goes to Mark done (when there is one) rather than the
+  # page's body.
   defp drop_stale_notice(%{assigns: %{notice: %{path_id: id} = notice}} = socket) do
     cond do
       id == path_id(socket) ->
         socket
 
-      notice.undo ->
+      notice.undo && socket.assigns.status == :ready ->
         socket |> assign(notice: nil) |> push_event("focus", %{to: "#mark-done", if_lost: true})
 
       true ->

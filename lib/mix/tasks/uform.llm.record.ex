@@ -13,8 +13,9 @@ defmodule Mix.Tasks.Uform.Llm.Record do
   through `Uform.LLM.Usage.record/1`. Each answer must pass its request's
   `parse`. `--check` makes the calls and prints the results but writes
   nothing. `--only readiness_questions` sends that kind's sample alone, so
-  the other recordings stay as they are. The hand-written `priv/llm_fixtures/<kind>.json` files, which the
-  offline adapter serves, are left alone.
+  the other recordings stay as they are. The hand-written
+  `priv/llm_fixtures/<kind>.json` files, which the offline adapter serves,
+  are left alone.
 
   Exits 1 when there is no key or any kind failed. A failed call is not retried.
   """
@@ -32,14 +33,18 @@ defmodule Mix.Tasks.Uform.Llm.Record do
       OptionParser.parse(args, strict: [check: :boolean, only: :string])
 
     if invalid != [], do: Mix.raise("Unknown or malformed option: #{inspect(invalid)}")
-    only = only_kind(opts[:only])
+    samples = Samples.all()
+    only = only_kind(opts[:only], samples)
 
     Mix.Task.run("app.start")
 
     case Application.get_env(:uform, :llm, [])[:api_key] do
       key when is_binary(key) and key != "" ->
-        samples = Enum.filter(Samples.all(), &(only in [nil, &1.kind]))
-        results = Enum.map(samples, &record(&1, check?: opts[:check] == true))
+        results =
+          for request <- samples,
+              only in [nil, request.kind],
+              do: record(request, check?: opts[:check] == true)
+
         if Enum.any?(results, &(&1 != :ok)), do: exit({:shutdown, 1})
 
       _ ->
@@ -49,10 +54,10 @@ defmodule Mix.Tasks.Uform.Llm.Record do
   end
 
   # A kind is matched against the samples' own, never made into an atom.
-  defp only_kind(nil), do: nil
+  defp only_kind(nil, _samples), do: nil
 
-  defp only_kind(name) do
-    kinds = Enum.map(Samples.all(), & &1.kind)
+  defp only_kind(name, samples) do
+    kinds = Enum.map(samples, & &1.kind)
 
     Enum.find(kinds, &(Atom.to_string(&1) == name)) ||
       Mix.raise("Unknown kind #{inspect(name)}; one of: #{Enum.join(kinds, ", ")}")

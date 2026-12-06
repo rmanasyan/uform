@@ -325,12 +325,10 @@ defmodule UformWeb.PlanText do
   defp diff_names(items, names),
     do: for(%{"key" => key} <- List.wrap(items), do: skill_name(names, key))
 
-  defp level_targets(changed, names),
-    do:
-      for(
-        %{"key" => key, "to" => to} <- changed,
+  defp level_targets(changed, names) do
+    for %{"key" => key, "to" => to} <- changed,
         do: "#{skill_name(names, key)} to #{Format.level_name(to)}"
-      )
+  end
 
   defp change_sentence(minutes, days) do
     case {study_phrase(minutes), finish_phrase(days)} do

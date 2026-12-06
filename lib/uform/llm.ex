@@ -232,8 +232,14 @@ defmodule Uform.LLM do
   defp metadata(request, {:ok, %Response{} = r}),
     do: %{kind: request.kind, outcome: :ok, reason: nil, model: r.model}
 
+  # The same model as the call's row, so the metrics drop exactly the chaos rows.
   defp metadata(request, {:error, %Error{} = e}),
-    do: %{kind: request.kind, outcome: :error, reason: e.reason, model: e.model}
+    do: %{
+      kind: request.kind,
+      outcome: :error,
+      reason: e.reason,
+      model: model_for(e.detail, e.model)
+    }
 
   defp now_ms, do: System.monotonic_time(:millisecond)
 

@@ -70,8 +70,8 @@ defmodule Uform.Paths.LearningPath do
   level changed paired up. Steps are told apart by skill and target level, so
   a replan that moves Ecto's target from 2 to 3 stores Ecto in both groups;
   here it is one `changed` entry, `%{"key", "from", "to"}`, and in neither
-  of the others. Each version holds one pending step per skill, so a key
-  appears at most once in each group.
+  of the others. A version normally holds one pending step per skill; if a
+  restored skip left two, the later removed one is the `from`.
 
   ## Examples
 
@@ -89,8 +89,8 @@ defmodule Uform.Paths.LearningPath do
 
     changed =
       for %{"key" => key, "to" => to} <- added,
-          is_map_key(removed_to, key),
-          do: %{"key" => key, "from" => Map.fetch!(removed_to, key), "to" => to}
+          {:ok, from} <- [Map.fetch(removed_to, key)],
+          do: %{"key" => key, "from" => from, "to" => to}
 
     keys = MapSet.new(changed, & &1["key"])
 
