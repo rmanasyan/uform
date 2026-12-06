@@ -91,6 +91,28 @@ defmodule UformWeb.ChaosTest do
       # it fades like the account menu, on the motion token reduced motion zeroes
       assert has_element?(view, "#chaos-options[class~='duration-(--motion-fast)']")
       refute has_element?(view, "#chaos-options[class~='transition-all']")
+
+      # it turns visible at once on opening, so a Tab right after Enter lands
+      # in the options; only closing waits for the fade before hiding it
+      assert has_element?(
+               view,
+               "#chaos-options[class~='transition-[opacity,translate,visibility]']"
+             )
+
+      assert has_element?(
+               view,
+               "#chaos-options[class~='peer-aria-expanded:transition-[opacity,translate]']"
+             )
+    end
+
+    test "beside the tabs the chip keeps one width for every fault", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      # as wide as "malformed JSON", so switching faults moves nothing on camera
+      for fault <- ~w(none malformed_json) do
+        choose(view, fault)
+        assert has_element?(view, "#chaos-toggle[class~='shell:min-w-44']")
+      end
     end
 
     test "beside the tabs the account button folds to its avatar", %{conn: conn} do

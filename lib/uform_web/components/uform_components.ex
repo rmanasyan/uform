@@ -2252,6 +2252,9 @@ defmodule UformWeb.UformComponents do
       phx-window-keydown={escape_chaos()}
       phx-key="escape"
     >
+      <%!-- Beside the tabs (`shell:`) the chip is as wide as its widest label,
+           "malformed JSON" (175 px), so switching faults never moves its
+           edge; the chevron keeps to the right end. --%>
       <button
         id="chaos-toggle"
         type="button"
@@ -2262,7 +2265,7 @@ defmodule UformWeb.UformComponents do
         class={[
           "peer press group flex h-9 w-full max-w-20 min-w-0 items-center gap-1 rounded-control border border-line-strong bg-surface px-2",
           "text-sm font-medium text-ink transition-[background-color,transform] duration-(--motion-fast) ease-out-soft",
-          "max-sm:h-11 max-sm:text-xs sm:max-w-56 sm:gap-1.5 sm:px-2.5",
+          "max-sm:h-11 max-sm:text-xs sm:max-w-56 sm:gap-1.5 sm:px-2.5 shell:min-w-44",
           "hover:bg-sunk aria-expanded:bg-sunk"
         ]}
       >
@@ -2272,19 +2275,22 @@ defmodule UformWeb.UformComponents do
         </span>
         <.icon
           name="hero-chevron-down-mini"
-          class="size-4 shrink-0 text-ink-muted transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-180 max-sm:hidden"
+          class="ml-auto size-4 shrink-0 text-ink-muted transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-180 max-sm:hidden"
         />
       </button>
       <%!-- Shown by a rule on the chip's state (`peer-aria-expanded:`), so it
-           must stay the chip's later sibling. It fades and slides in like
-           the account menu, and fades out on `ease-in-soft`; `invisible`
-           waits for the fade, and reduced motion zeroes the token. --%>
+           must stay the chip's later sibling. It turns visible at once on
+           opening (the open state leaves `visibility` out of its transition,
+           so a Tab right after Enter lands in it) and fades and slides in
+           like the account menu; closing fades on `ease-in-soft` and
+           `invisible` waits for the fade. Reduced motion zeroes the token. --%>
       <div
         id="chaos-options"
         class={[
           "z-50 rounded-card bg-surface p-3 shadow-float",
           "invisible -translate-y-1 opacity-0 transition-[opacity,translate,visibility] duration-(--motion-fast) ease-in-soft",
           "peer-aria-expanded:visible peer-aria-expanded:translate-y-0 peer-aria-expanded:opacity-100 peer-aria-expanded:ease-out-soft",
+          "peer-aria-expanded:transition-[opacity,translate]",
           "max-sm:fixed max-sm:inset-x-4 max-sm:top-16 sm:absolute sm:right-0 sm:mt-2 sm:w-72"
         ]}
       >
