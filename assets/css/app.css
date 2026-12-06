@@ -140,9 +140,8 @@
   --radius-card: 0.625rem;
   --radius-sheet: 0.75rem;
 
-  /* No shadow under a panel: panels sit on hairlines. A raised thumb gets a
-     hairline ring; only floating things (sheets, menus, toasts) cast a shadow. */
-  --shadow-raise: 0 0 0 1px var(--color-line);
+  /* No shadow under a panel: panels sit on hairlines; only floating things
+     (sheets, menus, toasts) cast a shadow. */
   /* A chosen option (pace, level, day): a second, inner pixel of amber on its
      1px edge, so the choice reads by its edge as well as its fill. */
   --shadow-selected: inset 0 0 0 1px var(--color-primary);

@@ -17,7 +17,8 @@ defmodule UformWeb.UformComponents do
   use Gettext, backend: UformWeb.Gettext
   use UformWeb, :verified_routes
 
-  import UformWeb.CoreComponents, only: [button: 1, icon: 1, error: 1, translate_error: 1]
+  import UformWeb.CoreComponents,
+    only: [button: 1, icon: 1, error: 1, spinner: 1, translate_error: 1]
 
   alias Phoenix.LiveView.JS
   alias UformWeb.CoreComponents
@@ -345,8 +346,8 @@ defmodule UformWeb.UformComponents do
     <span
       id={@id}
       class={[
-        "inline-flex max-w-full items-center gap-2 rounded-chip border py-1 pr-1 pl-2.5 text-sm",
-        @action == [] && "pr-2.5",
+        "inline-flex max-w-full items-center gap-2 rounded-chip border py-1 pl-2.5 text-sm",
+        if(@action == [], do: "pr-2.5", else: "pr-1"),
         @tone == "default" && "border-line bg-surface text-ink",
         @tone == "known" && "border-current/20 bg-primary-soft text-primary-soft-ink",
         @tone == "gap" && "border-line-strong bg-surface text-ink",
@@ -358,8 +359,7 @@ defmodule UformWeb.UformComponents do
       <span class={["truncate font-medium", @tone == "excluded" && "line-through"]}>{@name}</span>
       <span :if={@level} class="inline-flex items-center gap-1 text-xs">
         <.level_bars level={@level} />
-        <span class="sr-only">{gettext("level")} {@level}</span>
-        <span aria-hidden="true">{Format.level_name(@level)}</span>
+        <span>{Format.level_name(@level)}</span>
       </span>
       <.origin_tag origin={@origin} />
       {render_slot(@action)}
@@ -1291,7 +1291,7 @@ defmodule UformWeb.UformComponents do
 
   slot :item, required: true do
     attr :id, :string
-    attr :state, :atom
+    attr :state, :atom, values: [:done, :current, :pending, :skipped, :active, :superseded]
   end
 
   def timeline(assigns) do
@@ -1389,10 +1389,7 @@ defmodule UformWeb.UformComponents do
         ]}
       >
         <span class="inline-flex items-center gap-1.5 font-medium">
-          <.icon
-            name="hero-arrow-path-mini"
-            class="hidden size-3.5 shrink-0 motion-safe:animate-spin phx-click-loading:inline-block"
-          />
+          <.spinner class="size-3.5 phx-click-loading:inline-block" />
           {render_slot(opt)}
         </span>
         <.reading :if={opt[:detail]} text={opt.detail} class="max-w-full truncate text-xs" />
@@ -1819,10 +1816,7 @@ defmodule UformWeb.UformComponents do
       {@rest}
     >
       <.icon name="hero-x-mark-mini" class="size-4 phx-click-loading:hidden" />
-      <.icon
-        name="hero-arrow-path-mini"
-        class="hidden size-4 motion-safe:animate-spin phx-click-loading:inline-block"
-      />
+      <.spinner />
     </button>
     """
   end

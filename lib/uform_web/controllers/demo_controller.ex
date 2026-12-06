@@ -1,6 +1,8 @@
 defmodule UformWeb.DemoController do
   use UformWeb, :controller
 
+  require Logger
+
   alias Uform.Accounts
   alias Uform.Accounts.Scope
   alias Uform.Demo
@@ -22,7 +24,9 @@ defmodule UformWeb.DemoController do
       {:ok, guest} ->
         UserAuth.log_in_user(conn, guest, %{"remember_me" => "true"})
 
-      _ ->
+      {:error, reason} ->
+        Logger.warning("Could not start the demo: #{inspect(reason)}")
+
         conn
         |> put_flash(:error, "Could not start the demo. Please try again.")
         |> redirect(to: ~p"/")

@@ -36,8 +36,9 @@ defmodule UformWeb.Layouts do
   own link to it with `aria-current="page"`, and Settings passes
   `:settings`, which marks the account menu's Settings row the same way.
   `width` is `"narrow"` for forms and `"default"` for everything else.
-  `"wide"` is for a screen that earns a wider column; none does today,
-  since a wider column moves the bar's edge between tabs.
+  `"wide"` is for a page that earns a wider column: the landing page and
+  the dev style guide. No app screen does, since a wider column would move
+  the bar's edge between tabs.
 
   The top bar and the page share one column, so the wordmark, the tabs and
   the page title start on the same edge (docs/design.md, Page rules):

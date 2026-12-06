@@ -114,18 +114,37 @@ defmodule UformWeb.CoreComponents do
     if rest[:href] || rest[:navigate] || rest[:patch] do
       ~H"""
       <.link class={@classes} {@rest}>
-        <.icon name="hero-arrow-path-mini" class={spinner_class()} />
+        <.spinner />
         {render_slot(@inner_block)}
       </.link>
       """
     else
       ~H"""
       <button class={@classes} {@rest}>
-        <.icon name="hero-arrow-path-mini" class={spinner_class()} />
+        <.spinner />
         {render_slot(@inner_block)}
       </button>
       """
     end
+  end
+
+  @doc """
+  The turning arrow a control shows while it waits on the server, hidden
+  otherwise. By default it shows while LiveView marks its control loading:
+  a clicked control (`phx-click-loading`), or the button that submits a
+  form (`phx-submit-loading` on a submit button, whether its type is
+  written or not). `class` gives its size and loading variants in place of
+  the default ones. It spins only without reduced motion.
+  """
+  attr :class, :any, default: nil, doc: "replaces the default size and loading variants"
+
+  def spinner(assigns) do
+    ~H"""
+    <.icon
+      name="hero-arrow-path-mini"
+      class={["hidden shrink-0 motion-safe:animate-spin", @class || spinner_class()]}
+    />
+    """
   end
 
   @doc """
@@ -165,13 +184,14 @@ defmodule UformWeb.CoreComponents do
 
   # Loading reads as loading, not as disabled: the control keeps its full
   # colour, takes a progress cursor and shows a turning arrow before its
-  # label (a clicked control, or a form's submit button while it posts;
-  # LiveView locks the form's other buttons meanwhile). app.js mirrors the
-  # loading classes onto aria-busy.
+  # label (a clicked control, or the button that submits a form while it
+  # posts: LiveView marks only the submitter and the form, so the form's
+  # other buttons stay still; a button with no type is a submit button).
+  # app.js mirrors the loading classes onto aria-busy.
   defp spinner_class do
     [
-      "hidden size-4 shrink-0 motion-safe:animate-spin",
-      "phx-click-loading:inline-block [.phx-submit-loading[type=submit]_&]:inline-block"
+      "size-4 phx-click-loading:inline-block",
+      "[button.phx-submit-loading:not([type=button])_&]:inline-block"
     ]
   end
 
@@ -372,7 +392,7 @@ defmodule UformWeb.CoreComponents do
           id={@id}
           name={@name}
           class={[
-            @class || [control_class(), "h-auto min-h-28 py-2.5 max-sm:h-auto"],
+            @class || [control_class("min-h-28 py-2.5"), "h-auto"],
             @errors != [] && (@error_class || control_error_class())
           ]}
           aria-invalid={@errors != [] && "true"}
@@ -433,11 +453,13 @@ defmodule UformWeb.CoreComponents do
   # over it and lifts the well to the surface. An error turns the edge and
   # the ring danger; it keys off aria-invalid, a variant, so it outranks the
   # base edge and its hover in the cascade.
-  # 40 px beside a 40 px button; 44 px and 16 px text on phones.
+  # 40 px beside a 40 px button; 44 px and 16 px text on phones. `height`
+  # replaces those heights (a textarea grows with its text).
   @doc false
-  def control_class do
+  def control_class(height \\ "h-10 max-sm:h-11") do
     [
-      "block h-10 w-full rounded-control border border-line-strong bg-sunk px-3 max-sm:h-11",
+      "block w-full rounded-control border border-line-strong bg-sunk px-3",
+      height,
       "text-base text-ink placeholder:text-ink-faint sm:text-sm",
       "transition-[border-color,background-color] duration-(--motion-fast) ease-out-soft",
       "hover:border-ink-faint focus:bg-surface focus-visible:-outline-offset-1",
@@ -556,7 +578,7 @@ defmodule UformWeb.CoreComponents do
           <tr>
             <th
               :for={col <- @col}
-              class="py-2 pr-4 font-medium whitespace-nowrap first:pl-0 last:pr-0"
+              class="py-2 pr-4 font-medium whitespace-nowrap last:pr-0"
             >
               {col[:label]}
             </th>

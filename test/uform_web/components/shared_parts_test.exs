@@ -1,8 +1,9 @@
 defmodule UformWeb.SharedPartsTest do
   @moduledoc """
-  The parts the screens share instead of copying (M3.5 fix wave, S12 and
-  S13): the text link, the ledger rows' skeleton, and one error id format,
-  which every input type honours `inline_errors` with.
+  The parts the screens share instead of copying (M3.5 fix wave, S12, S13
+  and N2): the text link, the ledger rows' skeleton, one error id format,
+  which every input type honours `inline_errors` with, and a skill chip
+  that reads its level as the word it shows.
   """
   use ExUnit.Case, async: true
 
@@ -37,6 +38,16 @@ defmodule UformWeb.SharedPartsTest do
     assert rows |> LazyHTML.query(".size-7") |> Enum.empty?()
     assert rows |> LazyHTML.query(".w-20") |> Enum.count() == 3
     assert doc(&UformComponents.skeleton_rows/1, count: 0) |> Enum.empty?()
+  end
+
+  test "skill_chip/1 says its level as the word it shows" do
+    text =
+      doc(&UformComponents.skill_chip/1, name: "React.js", level: 4)
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
+
+    assert text == "React.js expert"
   end
 
   test "error_id/2 is the id a field points at" do

@@ -258,12 +258,11 @@ defmodule UformWeb.GapsLive do
   # Once `key` is back in the plan: its row's remove button, or, when what you
   # know already covers it, the next Add back.
   defp after_include(%{assigns: assigns}, key) do
-    case {find_gap(assigns, key), assigns} do
-      {%Requirement{}, _assigns} -> "#remove-#{key}"
-      {nil, %{status: :ready, removed: [next | _]}} -> "#include-#{next.key}"
-      _none -> "#add-skill"
-    end
+    if find_gap(assigns, key), do: "#remove-#{key}", else: next_add_back(assigns)
   end
+
+  defp next_add_back(%{status: :ready, removed: [next | _]}), do: "#include-#{next.key}"
+  defp next_add_back(_assigns), do: "#add-skill"
 
   defp exclude(%{current_scope: scope} = assigns, key) do
     with {:ok, _goal_skill} <- Profiles.exclude_goal_skill(scope, key),

@@ -4,8 +4,9 @@ defmodule UformWeb.Plugs.ContentSecurityPolicy do
 
   The nonce is assigned as `:csp_nonce`, so any inline script we allow opts
   in explicitly with `nonce={@csp_nonce}`. Today only LiveDashboard has one;
-  the root layout has none since the app went light only (D9). Everything else must be served from our origin.
-  Inline `style` attributes stay allowed for computed widths (progress bars).
+  the root layout has none since the app went light only (D9). Everything
+  else must be served from our origin. Inline `style` attributes stay
+  allowed for computed widths (progress bars).
   """
   @behaviour Plug
 

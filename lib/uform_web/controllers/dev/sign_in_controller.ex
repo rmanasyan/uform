@@ -8,6 +8,8 @@ defmodule UformWeb.Dev.SignInController do
   """
   use UformWeb, :controller
 
+  require Logger
+
   alias Uform.Accounts.Scope
   alias Uform.Demo
   alias UformWeb.{LocalDate, UserAuth}
@@ -23,7 +25,9 @@ defmodule UformWeb.Dev.SignInController do
         |> put_session(:user_return_to, safe_to(params["to"]))
         |> UserAuth.log_in_user(guest, %{"remember_me" => "true"})
 
-      {:error, _reason} ->
+      {:error, reason} ->
+        Logger.warning("Dev sign-in could not start the demo: #{inspect(reason)}")
+
         conn
         |> put_flash(:error, "Could not start the demo.")
         |> redirect(to: ~p"/")

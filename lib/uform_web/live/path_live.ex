@@ -359,11 +359,15 @@ defmodule UformWeb.PathLive do
   attr :origins, :map, required: true
 
   defp steps(assigns) do
+    next_step_id = next_step_id(assigns.progress)
+
+    # each row's number and card state, worked out once
+    rows =
+      for {step, number} <- Enum.with_index(assigns.planned, 1),
+          do: {step, number, step_state(step, next_step_id)}
+
     assigns =
-      assign(assigns,
-        next_step_id: next_step_id(assigns.progress),
-        experience: PlanText.experience_factor(assigns.planned)
-      )
+      assign(assigns, rows: rows, experience: PlanText.experience_factor(assigns.planned))
 
     ~H"""
     <section aria-labelledby="steps-title">
@@ -381,21 +385,18 @@ defmodule UformWeb.PathLive do
       </p>
       <.panel class="mt-3 overflow-hidden">
         <ol id="steps" class="divide-y divide-line">
-          <li :for={{step, number} <- Enum.with_index(@planned, 1)}>
+          <li :for={{step, number, state} <- @rows}>
             <.path_step
               id={"step-#{step.id}"}
               step={step}
               names={@names}
-              state={step_state(step, @next_step_id)}
+              state={state}
               remaining={@progress.step_remaining[step.id]}
               position={number}
               origin={@origins[step.skill_key]}
-              fold={step_state(step, @next_step_id) != :current}
+              fold={state != :current}
               frame={false}
-              class={[
-                "px-4 py-3.5 sm:px-5",
-                step_state(step, @next_step_id) == :current && "bg-sun-soft"
-              ]}
+              class={["px-4 py-3.5 sm:px-5", state == :current && "bg-sun-soft"]}
             >
               <:actions :if={step.status == :pending}>
                 <.button

@@ -54,16 +54,20 @@ window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
 // A control that waits on the server says so: LiveView marks it with a
-// loading class (a clicked control, or every control of a form that posts),
-// and this mirrors that class onto aria-busy for assistive tech. The class
-// also shows the button's turning arrow (core_components.ex).
-const loadingClasses = ["phx-click-loading", "phx-submit-loading"]
+// loading class (a clicked control, or the button that submits a form), and
+// this mirrors that class onto aria-busy for assistive tech. The class also
+// shows the button's turning arrow (core_components.ex). Only the submit
+// button of a posting form is busy: a form submitted without one marks every
+// control, and the other buttons are only locked, not working.
+const busy = el =>
+  el.classList.contains("phx-click-loading") ||
+  (el.classList.contains("phx-submit-loading") && el instanceof HTMLButtonElement && el.type === "submit")
 new MutationObserver(records => {
   for (const {target} of records) {
     if (!(target instanceof HTMLElement) || !target.matches("button, a, [role=button]")) continue
-    const busy = loadingClasses.some(name => target.classList.contains(name))
-    if (busy && target.getAttribute("aria-busy") !== "true") target.setAttribute("aria-busy", "true")
-    if (!busy && target.hasAttribute("aria-busy")) target.removeAttribute("aria-busy")
+    const isBusy = busy(target)
+    if (isBusy && target.getAttribute("aria-busy") !== "true") target.setAttribute("aria-busy", "true")
+    if (!isBusy && target.hasAttribute("aria-busy")) target.removeAttribute("aria-busy")
   }
 }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ["class"]})
 
@@ -76,9 +80,14 @@ new MutationObserver(records => {
 // would otherwise land on <body> once the sheet is gone.
 // `if_lost: true` moves focus only when nothing has it (the control that
 // had it is gone), and `keep_scroll: true` leaves the page where it is.
+// A selector that doesn't parse moves nothing (querySelector would throw
+// inside the frame callback).
+const find = selector => {
+  try { return document.querySelector(selector) } catch { return null }
+}
 window.addEventListener("phx:focus", ({detail}) => {
   requestAnimationFrame(() => {
-    const target = detail && document.querySelector(detail.to)
+    const target = detail && find(detail.to)
     const lost = !document.activeElement || document.activeElement === document.body
     if (target && (!detail.if_lost || lost)) target.focus({preventScroll: !!detail.keep_scroll})
   })

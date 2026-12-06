@@ -109,12 +109,10 @@ defmodule UformWeb.UserLive.Login do
                 data-source="login_form_magic_email"
               />
               <.input
+                field={f[:password]}
                 id="user_password"
-                name="user[password]"
-                value=""
                 type="password"
                 label="Password"
-                errors={@password_errors}
                 autocomplete="current-password"
                 spellcheck="false"
                 phx-mounted={@focus == :password && JS.focus()}
@@ -222,16 +220,20 @@ defmodule UformWeb.UserLive.Login do
     {:ok,
      assign(socket,
        page_title: "Log in",
-       form: to_form(%{"email" => email}, as: "user"),
+       # the password is never echoed back; a failed login's message is its error
+       form:
+         to_form(%{"email" => email, "password" => ""},
+           as: "user",
+           errors: password_errors(notice)
+         ),
        trigger_submit: false,
        notice: notice,
        password_open: password_route?,
-       password_errors: password_errors(notice),
        focus: focus(notice, user, password_route?)
      )}
   end
 
-  defp password_errors({:password_error, message}), do: [message]
+  defp password_errors({:password_error, message}), do: [password: {message, []}]
   defp password_errors(_notice), do: []
 
   # Where focus starts: the password after a failed password login or when

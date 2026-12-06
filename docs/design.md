@@ -80,7 +80,7 @@ Tailwind's default palette is off (`--color-*: initial`): only these colours exi
 
 **Radius, one per nesting level:** `rounded-chip` 4 (new: tags and chips), `rounded-control` 6 (buttons, inputs), `rounded-card` 10 (panels), `rounded-sheet` 12 (floating sheets). No `rounded-full` on a status label.
 
-**Elevation:** `shadow-raise` is a 1px hairline ring, for a selected thumb on a track. `shadow-selected` is a second, inner pixel of `primary` on a chosen option's edge (pace, level, day). `shadow-float` is a hairline ring plus a soft drop in `shade`, for sheets, menus and toasts only.
+**Elevation:** `shadow-selected` is a second, inner pixel of `primary` on a chosen option's edge (pace, level, day). `shadow-float` is a hairline ring plus a soft drop in `shade`, for sheets, menus and toasts only. Nothing else casts a shadow.
 
 **Breakpoint:** `shell:` (60rem, `--breakpoint-shell`) is where the bottom tab bar gives way to the top bar's section tabs.
 
