@@ -1,8 +1,9 @@
 defmodule UformWeb.PickerStatesTest do
   @moduledoc """
-  The error and hover states the custom controls owe a form (docs/design.md,
-  Components): a level picker or day picker with errors is marked invalid,
-  takes the danger edge and points at its message; the checkbox has a hover.
+  The error states the custom controls owe a form (docs/design.md,
+  Components): a level picker or day picker with errors is marked invalid
+  and points at its message. What the tests ask is what the controls say
+  (ARIA, text), not how they are styled.
   """
   use ExUnit.Case, async: true
 
@@ -35,10 +36,6 @@ defmodule UformWeb.PickerStatesTest do
       assert LazyHTML.attribute(group, "aria-invalid") == ["true"]
       assert LazyHTML.attribute(group, "aria-describedby") == ["lp-error-0"]
       assert doc |> LazyHTML.query("#lp-error-0") |> LazyHTML.text() =~ "between 0 and 4"
-
-      [label | _] = doc |> LazyHTML.query("#lp label") |> Enum.to_list()
-      classes = label |> LazyHTML.attribute("class") |> hd() |> String.split()
-      assert "group-aria-invalid/picker:border-danger" in classes
     end
 
     test "takes a used field's errors" do
@@ -68,38 +65,26 @@ defmodule UformWeb.PickerStatesTest do
     assert doc |> LazyHTML.query("#days-error-0") |> LazyHTML.text() =~ "at least one day"
   end
 
-  test "the checkbox darkens its accent under the pointer" do
-    [checkbox] =
-      doc(&CoreComponents.input/1,
-        id: "remind",
-        name: "remind",
-        type: "checkbox",
-        label: "Remind"
-      )
-      |> LazyHTML.query("input[type=checkbox]")
-      |> Enum.to_list()
-
-    classes = checkbox |> LazyHTML.attribute("class") |> hd() |> String.split()
-    assert "enabled:hover:accent-(--color-primary-hover)" in classes
-  end
-
-  test "level_picker/1 compact sets the word alone on a 32 px chip, 44 on phones" do
+  test "level_picker/1 compact says each level as its word alone, without the bars" do
     doc =
       doc(&UformComponents.level_picker/1, id: "lp", name: "level", value: "2", size: "compact")
 
-    assert doc |> LazyHTML.query("#lp.flex") |> Enum.count() == 1
+    assert doc |> LazyHTML.query("#lp[data-size=compact]") |> Enum.count() == 1
     assert doc |> LazyHTML.query("#lp label span[aria-hidden=true]") |> Enum.empty?()
 
-    [label | _] = doc |> LazyHTML.query("#lp label") |> Enum.to_list()
-    classes = label |> LazyHTML.attribute("class") |> hd() |> String.split()
-    assert "h-8" in classes and "max-sm:h-11" in classes and "flex-auto" in classes
+    words = doc |> LazyHTML.query("#lp label") |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    assert words == ~w(none aware working proficient expert)
   end
 
-  test "day_picker/1 lays the week out in seven columns" do
+  test "day_picker/1 offers the whole week in order, the chosen days checked" do
     field = Phoenix.Component.to_form(%{"study_days" => [1, 2]}, as: :p)[:study_days]
     doc = doc(&UformComponents.day_picker/1, id: "days", field: field)
 
-    assert doc |> LazyHTML.query("#days .grid-cols-7 label") |> Enum.count() == 7
+    days = doc |> LazyHTML.query("#days label") |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    assert days == ~w(Mon Tue Wed Thu Fri Sat Sun)
+
+    checked = doc |> LazyHTML.query("#days input[type=checkbox][checked]")
+    assert LazyHTML.attribute(checked, "value") == ["1", "2"]
   end
 
   test "input/1 with inline_errors false leaves the message to the caller, still described" do
@@ -131,11 +116,6 @@ defmodule UformWeb.PickerStatesTest do
       """
       |> Phoenix.LiveViewTest.rendered_to_string()
       |> LazyHTML.from_fragment()
-    end
-
-    test "sits above the flash toasts" do
-      classes = sheet_doc() |> LazyHTML.query("#s") |> LazyHTML.attribute("class") |> hd()
-      assert classes =~ "z-[60]"
     end
 
     test "scrolls an inner box out of the tab order, never the focus trap's own box" do

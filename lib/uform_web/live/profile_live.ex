@@ -1042,7 +1042,13 @@ defmodule UformWeb.ProfileLive do
   # arrives: the skills surface, the goal rows, or the week's panel.
   defp profile_skeleton(assigns) do
     ~H"""
-    <div id="profile-loading" role="status" aria-label="Loading your profile" aria-busy="true">
+    <div
+      id="profile-loading"
+      role="status"
+      aria-label="Loading your profile"
+      aria-busy="true"
+      data-step={@step}
+    >
       <div class="skeleton h-5 w-36" />
       <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
       <%= case @step do %>

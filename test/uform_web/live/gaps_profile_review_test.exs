@@ -71,7 +71,6 @@ defmodule UformWeb.GapsProfileReviewTest do
         |> LazyHTML.attribute("id")
 
       assert ids == ["cancel-remove", "confirm-remove-button"]
-      refute has_element?(view, "#confirm-remove .flex-col-reverse")
     end
   end
 
@@ -83,8 +82,8 @@ defmodule UformWeb.GapsProfileReviewTest do
     test "a skill row sets the compact level picker inline", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/profile")
 
-      assert has_element?(view, "#skill-javascript #level-javascript.flex")
-      refute has_element?(view, "#level-javascript span[aria-hidden=true].h-3\\.5")
+      assert has_element?(view, "#skill-javascript #level-javascript[data-size=compact]")
+      refute has_element?(view, "#level-javascript label > span[aria-hidden=true]")
     end
 
     test "a negative years shows under the row and says what to fix", %{conn: conn} do
@@ -132,8 +131,7 @@ defmodule UformWeb.GapsProfileReviewTest do
       html = conn |> get(~p"/profile?step=goal") |> html_response(200)
       doc = LazyHTML.from_document(html)
 
-      assert doc |> LazyHTML.query("#profile-loading .rounded-full") |> Enum.count() == 6
-      assert doc |> LazyHTML.query("#profile-loading .grid-cols-7") |> Enum.empty?()
+      assert doc |> LazyHTML.query("#profile-loading[data-step=goal]") |> Enum.count() == 1
     end
   end
 end

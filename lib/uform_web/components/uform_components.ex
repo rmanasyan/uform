@@ -213,6 +213,7 @@ defmodule UformWeb.UformComponents do
       aria-label={@label || gettext("Level")}
       aria-invalid={@indexed_errors != [] && "true"}
       aria-describedby={described_by(@indexed_errors)}
+      data-size={@size}
       class={[
         "group/picker",
         if(@size == "compact", do: "flex gap-0.5 sm:gap-1", else: "grid gap-1"),
