@@ -1,0 +1,135 @@
+defmodule UformWeb.Exports.IcsTest do
+  use ExUnit.Case, async: true
+  use ExUnitProperties
+
+  alias Uform.Paths.{LearningPath, PathStep, Progress}
+  alias Uform.Planning.Schedule
+  alias UformWeb.Exports.Ics
+
+  @stamp ~U[2026-12-06 12:00:00Z]
+  @url "https://uform.mnsn.pro/today"
+
+  defp progress(sessions, name \\ "Elixir") do
+    schedule =
+      sessions &&
+        %Schedule{
+          sessions: sessions,
+          finish_on: sessions |> List.last() |> Map.fetch!(:date),
+          total_minutes: Enum.sum_by(sessions, & &1.minutes),
+          daily_minutes: 60,
+          pace: :steady
+        }
+
+    %Progress{
+      path: %LearningPath{
+        profile_id: "p1",
+        version: 1,
+        steps: [%PathStep{skill_key: "elixir", name: name, position: 1}]
+      },
+      next_step: nil,
+      done_count: 0,
+      step_count: 1,
+      remaining_minutes: 0,
+      paces: %{
+        sprint: {:error, :no_study_time},
+        steady: if(schedule, do: {:ok, schedule}, else: {:error, :no_study_time}),
+        gentle: {:error, :no_study_time}
+      },
+      selected: :steady,
+      missed_this_week: 0,
+      logged_today: 0,
+      step_remaining: %{}
+    }
+  end
+
+  defp session(date, minutes), do: %{date: date, step_key: "elixir", minutes: minutes}
+  defp render(progress), do: Ics.from_progress(progress, stamp: @stamp, url: @url)
+  defp count(ics, text), do: ics |> String.split(text) |> length() |> Kernel.-(1)
+
+  test "one event per session, with the calendar headers and CRLF endings" do
+    ics = render(progress([session(~D[2026-12-08], 20), session(~D[2026-12-09], 30)]))
+
+    assert count(ics, "BEGIN:VEVENT") == 2
+
+    assert String.starts_with?(
+             ics,
+             "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//uform//plan//EN\r\n"
+           )
+
+    assert ics =~ "CALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:uform\r\n"
+    assert String.ends_with?(ics, "END:VCALENDAR\r\n")
+    refute ics =~ ~r/[^\r]\n/
+  end
+
+  test "a 20 minute session starts at 08:30 and describes itself" do
+    ics = render(progress([session(~D[2026-12-08], 20)]))
+
+    assert ics =~ "DTSTART:20261208T083000\r\n"
+    assert ics =~ "DTEND:20261208T085000\r\n"
+    assert ics =~ "DTSTAMP:20261206T120000Z\r\n"
+    assert ics =~ "SUMMARY:Elixir (uform)\r\n"
+    assert ics =~ "DESCRIPTION:20 min on Elixir. Open https://uform.mnsn.pro/today\r\n"
+    assert ics =~ "UID:uform-p1-20261208-0@uform.mnsn.pro\r\n"
+  end
+
+  test "the start option moves the day" do
+    ics =
+      Ics.from_progress(progress([session(~D[2026-12-08], 20)]),
+        start: ~T[18:00:00],
+        stamp: @stamp
+      )
+
+    assert ics =~ "DTSTART:20261208T180000\r\n"
+  end
+
+  test "sessions on one day run back to back and keep distinct UIDs" do
+    ics = render(progress([session(~D[2026-12-08], 20), session(~D[2026-12-08], 30)]))
+
+    assert ics =~ "DTEND:20261208T085000\r\n"
+    assert ics =~ "DTSTART:20261208T085000\r\n"
+    assert ics =~ "DTEND:20261208T092000\r\n"
+    assert ics =~ "UID:uform-p1-20261208-0@"
+    assert ics =~ "UID:uform-p1-20261208-1@"
+  end
+
+  test "UIDs are stable across calls" do
+    progress = progress([session(~D[2026-12-08], 20), session(~D[2026-12-09], 20)])
+    uids = fn ics -> Regex.scan(~r/^UID:.*$/m, ics) end
+
+    assert uids.(Ics.from_progress(progress, stamp: @stamp)) ==
+             uids.(Ics.from_progress(progress, stamp: ~U[2027-01-01 00:00:00Z]))
+  end
+
+  test "no schedule gives a calendar with no events" do
+    ics = render(progress(nil))
+
+    assert count(ics, "BEGIN:VEVENT") == 0
+    assert ics =~ "BEGIN:VCALENDAR"
+  end
+
+  test "escapes and folds a hostile name" do
+    ics = render(progress([session(~D[2026-12-08], 20)], "A, B; C\\D\nE"))
+    assert ics =~ "SUMMARY:A\\, B\; C\\\\D\\nE (uform)\r\n"
+  end
+
+  defp unfold(ics), do: String.replace(ics, "\r\n ", "")
+
+  defp unescape(text),
+    do: Regex.replace(~r/\\(.)/s, text, fn _, c -> if c == "n", do: "\n", else: c end)
+
+  property "any name stays within 75 octets per line, valid UTF-8, and round-trips" do
+    check all(name <- StreamData.string(:printable, min_length: 1)) do
+      ics = render(progress([session(~D[2026-12-08], 20)], name))
+
+      for line <- String.split(ics, "\r\n") do
+        assert byte_size(line) <= 75
+        assert String.valid?(line)
+      end
+
+      [summary] = Regex.run(~r/^SUMMARY:([^\r\n]*)\r\n/m, unfold(ics), capture: :all_but_first)
+
+      assert unescape(String.replace_suffix(summary, " (uform)", "")) ==
+               String.replace(name, ["\r\n", "\r"], "\n")
+    end
+  end
+end
