@@ -12,7 +12,9 @@ defmodule UformWeb.ProfileLive do
   The answers are held as string-keyed attrs (`@params`), the shape
   `Uform.Profiles.save_profile/2` takes; `@form` is always rebuilt from them.
   In edit mode an "Unsaved changes" bar holds the step's save button while
-  the step's answers differ from the saved profile.
+  the step's answers differ from the saved profile. With no path yet (a
+  build whose plan failed) the goal step's Save stays live at rest, so
+  saving the same goal plans it: the "No path yet" state sends you there.
 
   A step change replaces the step's controls, so focus moves to the new
   step's head; a failed build or save focuses the first invalid field; and a
@@ -450,6 +452,12 @@ defmodule UformWeb.ProfileLive do
 
   defp unsaved?(_assigns), do: false
 
+  # Edit mode with no path yet (a build whose plan failed, or a path that was
+  # never planned): saving the goal, even the same one, plans it, so the goal
+  # step's Save stays live at rest. The "No path yet" empty state sends you here.
+  defp replannable?(%{loaded?: true, mode: :edit, step: :goal, path_version: nil}), do: true
+  defp replannable?(_assigns), do: false
+
   defp submit_event(:create, :availability), do: "build"
   defp submit_event(:create, _step), do: "next"
   defp submit_event(:edit, step), do: "save_#{step}"
@@ -467,7 +475,7 @@ defmodule UformWeb.ProfileLive do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :unsaved?, unsaved?(assigns))
+    assigns = assign(assigns, unsaved?: unsaved?(assigns), replannable?: replannable?(assigns))
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} active={:profile}>
@@ -511,6 +519,7 @@ defmodule UformWeb.ProfileLive do
             goal_error?={@goal_error?}
             other_goal={other_goal(@profile, @saved_goal_key)}
             unsaved?={@unsaved?}
+            replannable?={@replannable?}
           />
         <% @step == :availability -> %>
           <.availability_step mode={@mode} form={@form} unsaved?={@unsaved?} />
@@ -792,6 +801,7 @@ defmodule UformWeb.ProfileLive do
   attr :goal_error?, :boolean, required: true
   attr :other_goal, :string, default: nil
   attr :unsaved?, :boolean, default: false
+  attr :replannable?, :boolean, default: false
 
   # The goals as rows of one surface per kind, each a radio with its skill
   # count in the measured face; the chosen row takes the bright-amber tint.
@@ -854,7 +864,7 @@ defmodule UformWeb.ProfileLive do
         </div>
       </fieldset>
 
-      <.step_actions mode={@mode} step={:goal} unsaved?={@unsaved?} />
+      <.step_actions mode={@mode} step={:goal} unsaved?={@unsaved?} replannable?={@replannable?} />
     </.form>
     """
   end
@@ -952,11 +962,13 @@ defmodule UformWeb.ProfileLive do
   attr :mode, :atom, required: true
   attr :step, :atom, required: true
   attr :unsaved?, :boolean, default: false
+  attr :replannable?, :boolean, default: false
 
   # Edit mode: while the step has unsaved answers, its save button sits in a
   # bar that sticks to the bottom (above the tab bar on phones). Saving from
   # the bar keeps your place: the button returns to the form's end disabled,
   # so focus can't follow it there, and the step's head takes focus instead.
+  # With no path yet, the goal step's Save stays live at rest: saving plans it.
   defp step_actions(%{mode: :edit} = assigns) do
     ~H"""
     <div
@@ -974,10 +986,18 @@ defmodule UformWeb.ProfileLive do
     </div>
     <%!-- At rest there is nothing to save: the button stays (so the bar's
          button, the same control, has its place to return to), quiet and
-         disabled, with the reason beside it. --%>
+         disabled, with the reason beside it; with no path yet it stays live,
+         since saving the goal plans it. --%>
     <div :if={!@unsaved?} class="flex items-center justify-end gap-3">
-      <p class="text-sm text-ink-muted">No unsaved changes.</p>
-      <.button type="submit" id={"save-#{@step}"} disabled>
+      <p class="text-sm text-ink-muted">
+        {if @replannable?, do: "Save to plan your path.", else: "No unsaved changes."}
+      </p>
+      <.button
+        type="submit"
+        id={"save-#{@step}"}
+        disabled={!@replannable?}
+        phx-disable-with={@replannable? && "Saving…"}
+      >
         Save
       </.button>
     </div>
