@@ -13,6 +13,12 @@ defmodule UformWeb.ProfileLive do
   `Uform.Profiles.save_profile/2` takes; `@form` is always rebuilt from them.
   In edit mode an "Unsaved changes" bar holds the step's save button while
   the step's answers differ from the saved profile.
+
+  A step change replaces the step's controls, so focus moves to the new
+  step's head; a failed build or save focuses the first invalid field; and a
+  removed skill's focus moves to the next row's remove button (or the
+  search): the `"focus"` event, which `assets/js/app.js` handles once the
+  page is patched.
   """
   use UformWeb, :live_view
 
@@ -47,7 +53,15 @@ defmodule UformWeb.ProfileLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    socket = assign(socket, page_title: "Profile", step: :skills, loaded?: false)
+    socket =
+      assign(socket,
+        page_title: "Profile",
+        step: :skills,
+        loaded?: false,
+        patched?: false,
+        focus_invalid?: false
+      )
+
     {:ok, if(connected?(socket), do: load(socket), else: socket)}
   end
 
@@ -64,9 +78,27 @@ defmodule UformWeb.ProfileLive do
     |> assign_path_version()
   end
 
+  # The first params set the step. A failed build sends you to the step to
+  # fix and focuses its first invalid field; any other change of step moves
+  # focus to the new step's head, since the old step's controls are gone.
   @impl true
-  def handle_params(params, _uri, socket),
-    do: {:noreply, assign(socket, step: parse_step(params["step"]))}
+  def handle_params(params, _uri, socket) do
+    step = parse_step(params["step"])
+
+    socket =
+      cond do
+        socket.assigns.focus_invalid? -> focus_first_invalid(socket)
+        socket.assigns.patched? and step != socket.assigns.step -> focus_head(socket, step)
+        true -> socket
+      end
+
+    {:noreply, assign(socket, step: step, patched?: true, focus_invalid?: false)}
+  end
+
+  defp focus_head(socket, step), do: push_event(socket, "focus", %{to: "##{step}-title"})
+
+  defp focus_first_invalid(socket),
+    do: push_event(socket, "focus", %{to: ":is(input, select, textarea)[aria-invalid=true]"})
 
   @impl true
   def handle_event("search", %{"q" => query}, socket) when is_binary(query),
@@ -256,11 +288,31 @@ defmodule UformWeb.ProfileLive do
 
   defp remove_skill(socket, key) do
     params = socket.assigns.params
+    keys = picked(socket)
     skills = Enum.reject(params["skills"], &(&1["skill_key"] == key))
 
     socket
     |> assign_form(%{params | "skills" => skills})
     |> assign_search(socket.assigns.query)
+    |> focus_after_remove(keys, key)
+  end
+
+  # The removed row took its remove button: focus the next row's (or, after
+  # the last row, the one before), else the search.
+  defp focus_after_remove(socket, keys, key) do
+    case Enum.split_while(keys, &(&1 != key)) do
+      {_before, [^key, next | _]} ->
+        push_event(socket, "focus", %{to: "#remove-skill-#{next}"})
+
+      {[_ | _] = before, [^key]} ->
+        push_event(socket, "focus", %{to: "#remove-skill-#{List.last(before)}"})
+
+      {[], [^key]} ->
+        push_event(socket, "focus", %{to: "#skill-search"})
+
+      {_keys, []} ->
+        socket
+    end
   end
 
   ## Saving
@@ -272,10 +324,12 @@ defmodule UformWeb.ProfileLive do
 
     cond do
       not changeset.valid? ->
-        push_patch(socket, to: step_path(error_step(changeset)))
+        socket |> assign(focus_invalid?: true) |> push_patch(to: step_path(error_step(changeset)))
 
       is_nil(socket.assigns.goal_key) ->
-        socket |> assign(goal_error?: true) |> push_patch(to: step_path(:goal))
+        socket
+        |> assign(goal_error?: true, focus_invalid?: true)
+        |> push_patch(to: step_path(:goal))
 
       true ->
         create_path(socket)
@@ -291,7 +345,7 @@ defmodule UformWeb.ProfileLive do
       push_navigate(socket, to: ~p"/path")
     else
       {:error, %Ecto.Changeset{data: %Profile{}} = changeset} ->
-        push_patch(socket, to: step_path(error_step(changeset)))
+        socket |> assign(focus_invalid?: true) |> push_patch(to: step_path(error_step(changeset)))
 
       {:error, _reason} ->
         socket
@@ -317,12 +371,18 @@ defmodule UformWeb.ProfileLive do
     %{current_scope: scope, params: params} = socket.assigns
 
     case Profiles.save_profile(scope, Map.take(params, fields)) do
-      {:ok, _profile} -> socket |> reload_profile() |> on_saved.()
-      {:error, _changeset} -> put_flash(socket, :error, "Not saved. Fix the fields marked below.")
+      {:ok, _profile} ->
+        socket |> reload_profile() |> on_saved.()
+
+      {:error, _changeset} ->
+        socket
+        |> put_flash(:error, "Not saved. Fix the fields marked below.")
+        |> focus_first_invalid()
     end
   end
 
-  defp save_goal(%{assigns: %{goal_key: nil}} = socket), do: assign(socket, goal_error?: true)
+  defp save_goal(%{assigns: %{goal_key: nil}} = socket),
+    do: socket |> assign(goal_error?: true) |> focus_first_invalid()
 
   # The same template keeps the goal (and any skills added to it) as it is.
   defp save_goal(%{assigns: %{goal_key: key, saved_goal_key: key}} = socket), do: replan(socket)
@@ -404,6 +464,9 @@ defmodule UformWeb.ProfileLive do
             do: "Three short steps, then uform plans your path.",
             else: "Changing your skills or goal updates your path."}
         </:subtitle>
+        <:subtitle :if={!@loaded?}>
+          <span class="skeleton inline-block h-4 w-72 max-w-full align-middle" aria-hidden="true" />
+        </:subtitle>
         <:actions :if={@loaded? && @path_version}>
           <.button navigate={~p"/path"} id="see-path" size="sm">See your path</.button>
         </:actions>
@@ -413,9 +476,7 @@ defmodule UformWeb.ProfileLive do
 
       <%= cond do %>
         <% !@loaded? -> %>
-          <.panel id="profile-loading" class="p-5 sm:p-6">
-            <.skeleton lines={6} label="Loading your profile" />
-          </.panel>
+          <.profile_skeleton />
         <% @step == :skills -> %>
           <.skills_step
             mode={@mode}
@@ -446,36 +507,38 @@ defmodule UformWeb.ProfileLive do
 
   attr :step, :atom, required: true
 
+  # The three steps as links, each with its number in the measured face on
+  # the path's step marker: the current one on the bright amber.
   defp stepper(assigns) do
     assigns = assign(assigns, :items, Enum.with_index(@steps, 1))
 
     ~H"""
-    <nav aria-label="Profile steps" class="mb-6">
-      <ol class="flex items-center gap-1.5 sm:gap-2">
+    <nav aria-label="Profile steps" class="mb-8">
+      <ol class="flex items-center gap-2">
         <li
           :for={{{id, label}, n} <- @items}
-          class="flex min-w-0 flex-1 items-center gap-1.5 last:flex-none sm:gap-2"
+          class="flex min-w-0 flex-1 items-center gap-2 last:flex-none"
         >
           <.link
             patch={step_path(id)}
             id={"step-#{id}"}
             aria-current={@step == id && "step"}
             class={[
-              "group flex shrink-0 items-center gap-2 rounded-control py-1.5 pr-1.5 text-sm font-medium",
-              "text-ink-muted transition-colors duration-(--motion-fast) hover:text-ink",
+              "group flex shrink-0 items-center gap-2 rounded-control py-1 pr-1.5 text-sm font-medium max-sm:min-h-11",
+              "text-ink-muted transition-[color] duration-(--motion-fast) ease-out-soft hover:text-ink",
               "aria-[current=step]:text-ink"
             ]}
           >
             <span class={[
-              "flex size-7 items-center justify-center rounded-full bg-sunk font-display text-sm font-bold tabular-nums",
-              "transition-colors duration-(--motion-base) ease-out-soft",
-              "group-aria-[current=step]:bg-sun group-aria-[current=step]:text-sun-ink"
+              "flex size-7 items-center justify-center rounded-chip border font-mono text-sm tabular-nums",
+              "border-line-strong transition-[background-color,border-color,color] duration-(--motion-fast) ease-out-soft",
+              "group-aria-[current=step]:border-sun group-aria-[current=step]:bg-sun group-aria-[current=step]:text-sun-ink"
             ]}>
               {n}
             </span>
             {label}
           </.link>
-          <span :if={n < length(@items)} class="h-px min-w-2 flex-1 bg-line" aria-hidden="true" />
+          <span :if={n < length(@items)} class="h-px min-w-3 flex-1 bg-line" aria-hidden="true" />
         </li>
       </ol>
     </nav>
@@ -491,99 +554,113 @@ defmodule UformWeb.ProfileLive do
   attr :picked?, :boolean, required: true
   attr :unsaved?, :boolean, default: false
 
+  # Your skills as one surface: the search heads it, the skills you picked
+  # are its rows, each with its level picker inline. The search and the
+  # rows are two forms, so the surface is drawn in two parts.
   defp skills_step(assigns) do
     ~H"""
-    <div class="space-y-4">
-      <.panel id="skill-finder" class="p-5 sm:p-6">
-        <h2 class="font-display text-lg font-semibold text-ink">Skills you have</h2>
-        <p class="mt-1 mb-4 text-sm text-ink-muted text-pretty">
-          Add the ones you use and say how well you know them. uform skips what carries over.
-        </p>
-        <.form
-          for={@search_form}
-          id="skill-search-form"
-          phx-change="search"
-          phx-submit="add_first"
-        >
-          <.input
-            field={@search_form[:q]}
-            id="skill-search"
-            type="search"
-            label="Find a skill"
-            placeholder="Elixir, SQL, Docker"
-            autocomplete="off"
-            phx-debounce="200"
-          />
-        </.form>
-        <ul :if={@results != []} id="skill-results" class="flex flex-wrap gap-2">
-          <li :for={{key, name} <- @results}>
-            <button
+    <div>
+      <h2 id="skills-title" tabindex="-1" class="w-fit rounded-chip text-lg text-ink">
+        Skills you have
+      </h2>
+      <p class="mt-1 text-sm text-ink-muted text-pretty">
+        Add the ones you use and say how well you know them. uform skips what carries over.
+      </p>
+
+      <.form
+        for={@search_form}
+        id="skill-search-form"
+        phx-change="search"
+        phx-submit="add_first"
+        class="mt-3 flow-root rounded-t-card border border-b-0 border-line bg-surface px-4 pt-4 sm:px-5"
+      >
+        <.input
+          field={@search_form[:q]}
+          id="skill-search"
+          type="search"
+          label="Find a skill"
+          placeholder="Elixir, SQL, Docker"
+          autocomplete="off"
+          phx-debounce="200"
+        />
+        <ul :if={@results != []} id="skill-results" class="-mt-1 flex flex-wrap gap-1.5 pb-4">
+          <li :for={{key, name} <- @results} class="max-w-full">
+            <.button
               type="button"
               id={"add-skill-#{key}"}
+              size="sm"
+              aria-label={"Add #{name}"}
               phx-click={JS.push("add_skill", value: %{key: key}) |> JS.focus(to: "#skill-search")}
-              class={[
-                "inline-flex items-center gap-1.5 rounded-full border border-line-strong/60 bg-surface py-1.5 pr-3 pl-2",
-                "text-sm font-medium text-ink transition-colors duration-(--motion-fast)",
-                "hover:border-primary hover:bg-primary-soft hover:text-primary-soft-ink"
-              ]}
+              class="max-w-full"
             >
-              <.icon name="hero-plus-mini" class="size-4" />
-              <span><span class="sr-only">Add</span> {name}</span>
-            </button>
+              <.icon name="hero-plus-mini" class="size-4 shrink-0" />
+              <span class="min-w-0 truncate">{name}</span>
+            </.button>
           </li>
         </ul>
         <p
           :if={@results == [] && String.trim(@query) != ""}
           id="no-skill-match"
           role="status"
-          class="text-sm text-ink-muted"
+          class="-mt-1 pb-4 text-sm text-ink-muted wrap-break-word"
         >
           No skill matches “{String.trim(@query)}”.
         </p>
-      </.panel>
+      </.form>
 
       <.form
         for={@form}
         id="skills-form"
         phx-change="validate"
         phx-submit={submit_event(@mode, :skills)}
-        class="space-y-4"
+        class="space-y-8"
       >
-        <ul :if={@picked?} id="picked-skills" class="space-y-3">
-          <.inputs_for :let={sf} field={@form[:skills]} skip_hidden skip_persistent_id>
-            <.skill_row form={sf} name={PlanText.skill_name(@names, sf[:skill_key].value)} />
-          </.inputs_for>
-        </ul>
-        <.empty_state
-          :if={!@picked?}
-          id="no-skills"
-          icon="hero-squares-plus"
-          title="No skills yet"
-        >
-          Search above and add the ones you use, even the ones you only know a little.
-        </.empty_state>
+        <div class="rounded-b-card border border-t-0 border-line bg-surface">
+          <ul :if={@picked?} id="picked-skills" class="divide-y divide-line border-t border-line">
+            <.inputs_for :let={sf} field={@form[:skills]} skip_hidden skip_persistent_id>
+              <.skill_row form={sf} name={PlanText.skill_name(@names, sf[:skill_key].value)} />
+            </.inputs_for>
+          </ul>
+          <div
+            :if={!@picked?}
+            id="no-skills"
+            class="flex items-start gap-3 border-t border-line px-4 py-4 sm:px-5"
+          >
+            <.icon name="hero-squares-plus" class="mt-0.5 size-5 shrink-0 text-ink-faint" />
+            <div class="min-w-0">
+              <p class="text-ink">No skills yet</p>
+              <p class="mt-0.5 text-sm text-ink-muted text-pretty">
+                Search above and add the ones you use, even the ones you only know a little.
+              </p>
+            </div>
+          </div>
+        </div>
 
-        <.panel id="about-you" class="p-5 sm:p-6">
-          <h2 class="mb-4 font-display text-lg font-semibold text-ink">About you</h2>
-          <.input
-            field={@form[:experience_years]}
-            value={whole(@form[:experience_years].value)}
-            id="experience-years"
-            type="number"
-            label="Years as a developer"
-            hint="Estimates take it into account."
-            min="0"
-            step="any"
-            inputmode="decimal"
-          />
-          <.input
-            field={@form[:display_name]}
-            id="display-name"
-            label="Your name"
-            hint="Optional."
-            autocomplete="nickname"
-          />
-        </.panel>
+        <section id="about-you" aria-labelledby="about-you-title">
+          <h2 id="about-you-title" class="text-lg text-ink">About you</h2>
+          <.panel class="mt-3 px-4 pt-4 sm:px-5">
+            <div class="grid gap-x-4 sm:grid-cols-2">
+              <.input
+                field={@form[:experience_years]}
+                value={whole(@form[:experience_years].value)}
+                id="experience-years"
+                type="number"
+                label="Years as a developer"
+                hint="Estimates take it into account."
+                min="0"
+                step="any"
+                inputmode="decimal"
+              />
+              <.input
+                field={@form[:display_name]}
+                id="display-name"
+                label="Your name"
+                hint="Optional."
+                autocomplete="nickname"
+              />
+            </div>
+          </.panel>
+        </section>
 
         <.step_actions mode={@mode} step={:skills} unsaved?={@unsaved?} />
       </.form>
@@ -594,14 +671,31 @@ defmodule UformWeb.ProfileLive do
   attr :form, Phoenix.HTML.Form, required: true
   attr :name, :string, required: true
 
+  # A skill as a dense row: its name, the years beside it and the remove
+  # button on one line, the level picker under them.
   defp skill_row(assigns) do
     assigns = assign(assigns, :key, assigns.form[:skill_key].value)
 
     ~H"""
-    <li id={"skill-#{@key}"} class="rounded-card border border-line bg-surface p-4">
+    <li id={"skill-#{@key}"} class="px-4 py-3 sm:px-5">
       <input type="hidden" name={@form[:skill_key].name} value={@key} />
-      <div class="flex items-center justify-between gap-3">
-        <h3 class="truncate font-display text-base font-semibold text-ink">{@name}</h3>
+      <div class="flex items-center gap-3">
+        <h3 class="min-w-0 flex-1 text-base text-ink">{@name}</h3>
+        <div class="flex shrink-0 items-center gap-2">
+          <label for={"years-#{@key}"} class="text-sm text-ink-muted">Years</label>
+          <div class="w-16 [&>div]:mb-0">
+            <.input
+              field={@form[:years]}
+              value={whole(@form[:years].value)}
+              id={"years-#{@key}"}
+              type="number"
+              aria-label={"Years using #{@name}"}
+              min="0"
+              step="any"
+              inputmode="decimal"
+            />
+          </div>
+        </div>
         <.remove_button
           id={"remove-skill-#{@key}"}
           label={"Remove #{@name}"}
@@ -609,28 +703,13 @@ defmodule UformWeb.ProfileLive do
           phx-value-key={@key}
         />
       </div>
-      <div class="mt-3 -mb-4 grid gap-x-4 sm:grid-cols-[minmax(0,1fr)_6.5rem]">
-        <.field label="Level" class="mb-4">
-          <.level_picker
-            id={"level-#{@key}"}
-            field={@form[:level]}
-            label={"How well you know #{@name}"}
-            size="sm"
-          />
-        </.field>
-        <div class="w-32 sm:w-auto">
-          <.input
-            field={@form[:years]}
-            value={whole(@form[:years].value)}
-            id={"years-#{@key}"}
-            type="number"
-            label="Years"
-            aria-label={"Years using #{@name}"}
-            min="0"
-            step="any"
-            inputmode="decimal"
-          />
-        </div>
+      <div class="mt-2.5">
+        <.level_picker
+          id={"level-#{@key}"}
+          field={@form[:level]}
+          label={"How well you know #{@name}"}
+          size="sm"
+        />
       </div>
     </li>
     """
@@ -648,6 +727,8 @@ defmodule UformWeb.ProfileLive do
   attr :other_goal, :string, default: nil
   attr :unsaved?, :boolean, default: false
 
+  # The goals as rows of one surface per kind, each a radio with its skill
+  # count in the measured face; the chosen row takes the bright-amber tint.
   defp goal_step(assigns) do
     ~H"""
     <.form
@@ -655,30 +736,36 @@ defmodule UformWeb.ProfileLive do
       id="goal-form"
       phx-change="pick_goal"
       phx-submit={submit_event(@mode, :goal)}
-      class="space-y-6"
+      class="space-y-8"
     >
-      <p class="text-sm text-ink-muted text-pretty">
-        Pick a role, project or stack. uform works out the skills it takes and skips what you know.
-      </p>
-      <div :if={@goal_error?} id="goal-error" role="alert">
-        <.error>Pick a goal to continue.</.error>
+      <div>
+        <h2 id="goal-title" tabindex="-1" class="w-fit rounded-chip text-lg text-ink">Your goal</h2>
+        <p class="mt-1 text-sm text-ink-muted text-pretty">
+          Pick a role, project or stack. uform works out the skills it takes and skips what you know.
+        </p>
+        <div :if={@goal_error?} id="goal-error" role="alert">
+          <.error id="goal-error-message">Pick a goal to continue.</.error>
+        </div>
+        <p
+          :if={@other_goal}
+          id="current-goal"
+          class="mt-3 rounded-card bg-sunk px-4 py-3 text-sm text-ink-muted wrap-break-word"
+        >
+          Your goal now is <span class="font-medium text-ink">{@other_goal}</span>.
+          Picking one below replaces it.
+        </p>
       </div>
-      <.panel :if={@other_goal} id="current-goal" tone="sunk" class="p-4 text-sm text-ink-muted">
-        Your goal now is <span class="font-medium text-ink">{@other_goal}</span>.
-        Picking one below replaces it.
-      </.panel>
 
       <fieldset :for={{label, templates} <- @goal_groups}>
-        <legend class="mb-2 font-display text-lg font-semibold text-ink">{label}</legend>
-        <div class="grid gap-2 sm:grid-cols-2">
+        <legend class="text-base font-medium text-ink">{label}</legend>
+        <div class="mt-2 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
           <label
             :for={template <- templates}
             for={"goal-#{template.key}"}
             class={[
-              "group flex cursor-pointer items-start gap-3 rounded-card border border-line bg-surface p-4",
-              "transition-colors duration-(--motion-fast) hover:border-line-strong",
-              "has-checked:border-primary has-checked:bg-primary-soft",
-              "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary"
+              "group flex min-h-12 cursor-pointer items-center gap-3 px-4 py-3 sm:px-5",
+              "transition-[background-color] duration-(--motion-fast) ease-out-soft",
+              "hover:bg-sunk has-checked:bg-sun-soft"
             ]}
           >
             <input
@@ -687,20 +774,16 @@ defmodule UformWeb.ProfileLive do
               name={@goal_form[:goal].name}
               value={template.key}
               checked={@goal_key == template.key}
-              class="sr-only"
+              aria-invalid={@goal_error? && "true"}
+              aria-describedby={@goal_error? && "goal-error-message"}
+              class="size-4 shrink-0 cursor-pointer accent-(--color-primary)"
             />
-            <span class="min-w-0 flex-1">
-              <span class="block font-medium text-ink group-has-checked:text-primary-soft-ink">
-                {template.title}
-              </span>
-              <span class="mt-0.5 block text-sm text-ink-muted group-has-checked:text-primary-soft-ink">
-                {skill_count(template.targets)}
-              </span>
+            <span class="min-w-0 flex-1 text-ink group-has-checked:text-sun-soft-ink">
+              {template.title}
             </span>
-            <.icon
-              name="hero-check-circle-mini"
-              class="size-5 shrink-0 text-primary opacity-0 transition-opacity duration-(--motion-fast) group-has-checked:opacity-100"
-            />
+            <span class="shrink-0 text-sm text-ink-muted group-has-checked:text-sun-soft-ink">
+              <.reading text={to_string(length(template.targets))} /> {skills_word(template.targets)}
+            </span>
           </label>
         </div>
       </fieldset>
@@ -710,8 +793,8 @@ defmodule UformWeb.ProfileLive do
     """
   end
 
-  defp skill_count([_one]), do: "1 skill"
-  defp skill_count(targets), do: "#{length(targets)} skills"
+  defp skills_word([_one]), do: "skill"
+  defp skills_word(_targets), do: "skills"
 
   attr :mode, :atom, required: true
   attr :form, Phoenix.HTML.Form, required: true
@@ -724,50 +807,58 @@ defmodule UformWeb.ProfileLive do
       id="availability-form"
       phx-change="validate"
       phx-submit={submit_event(@mode, :availability)}
-      class="space-y-4"
+      class="space-y-8"
     >
-      <.panel id="your-week" class="p-5 sm:p-6">
-        <h2 class="font-display text-lg font-semibold text-ink">Your week</h2>
-        <p class="mt-1 mb-4 text-sm text-ink-muted text-pretty">
+      <section id="your-week" aria-labelledby="availability-title">
+        <h2 id="availability-title" tabindex="-1" class="w-fit rounded-chip text-lg text-ink">
+          Your week
+        </h2>
+        <p class="mt-1 text-sm text-ink-muted text-pretty">
           uform fits short sessions into the time you have.
         </p>
-        <div class="grid gap-x-4 sm:grid-cols-2">
-          <.input
-            field={@form[:weekly_minutes]}
-            id="weekly-minutes"
-            type="select"
-            label="Time per week"
-            options={minute_options(:weekly, @form[:weekly_minutes].value)}
-          />
-          <.input
-            field={@form[:session_minutes]}
-            id="session-minutes"
-            type="select"
-            label="Session length"
-            options={minute_options(:session, @form[:session_minutes].value)}
-          />
-        </div>
-        <.field label="Study days" hint="Your weekly time is spread across these days.">
-          <.day_picker id="study-days" field={@form[:study_days]} />
-        </.field>
-        <div class="grid gap-x-4 sm:grid-cols-2">
-          <.input
-            field={@form[:pace]}
-            id="pace"
-            type="select"
-            label="Pace"
-            hint="Change it any time."
-            options={Enum.map([:sprint, :steady, :gentle], &{Format.pace(&1), Atom.to_string(&1)})}
-          />
-          <.input
-            field={@form[:deadline]}
-            id="deadline"
-            type="date"
-            label="Deadline"
-            hint="Optional."
-          />
-        </div>
-      </.panel>
+        <.panel class="mt-3 px-4 pt-4 sm:px-5">
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <.input
+              field={@form[:weekly_minutes]}
+              id="weekly-minutes"
+              type="select"
+              label="Time per week"
+              options={minute_options(:weekly, @form[:weekly_minutes].value)}
+            />
+            <.input
+              field={@form[:session_minutes]}
+              id="session-minutes"
+              type="select"
+              label="Session length"
+              options={minute_options(:session, @form[:session_minutes].value)}
+            />
+          </div>
+          <.field
+            label="Study days"
+            hint="Your weekly time is spread across these days."
+            class="mb-4"
+          >
+            <.day_picker id="study-days" field={@form[:study_days]} />
+          </.field>
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <.input
+              field={@form[:pace]}
+              id="pace"
+              type="select"
+              label="Pace"
+              hint="Change it any time."
+              options={Enum.map([:sprint, :steady, :gentle], &{Format.pace(&1), Atom.to_string(&1)})}
+            />
+            <.input
+              field={@form[:deadline]}
+              id="deadline"
+              type="date"
+              label="Deadline"
+              hint="Optional."
+            />
+          </div>
+        </.panel>
+      </section>
 
       <.step_actions mode={@mode} step={:availability} unsaved?={@unsaved?} />
     </.form>
@@ -804,7 +895,7 @@ defmodule UformWeb.ProfileLive do
       :if={@unsaved?}
       id="unsaved-changes"
       class={[
-        "sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 md:bottom-4",
+        "sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 shell:bottom-4",
         "flex items-center justify-between gap-3 rounded-card border border-line bg-surface py-2 pr-2 pl-4 shadow-float"
       ]}
     >
@@ -853,13 +944,40 @@ defmodule UformWeb.ProfileLive do
         :if={@step == :availability}
         type="submit"
         variant="primary"
-        size="lg"
         id="build-path"
         phx-disable-with="Building your path…"
         class="w-full sm:w-auto"
       >
         Build my path
       </.button>
+    </div>
+    """
+  end
+
+  # The skills step's shape while the socket connects: the head, the search
+  # heading the surface, and three rows with their level pickers.
+  defp profile_skeleton(assigns) do
+    ~H"""
+    <div id="profile-loading" role="status" aria-label="Loading your profile" aria-busy="true">
+      <div class="skeleton h-5 w-36" />
+      <div class="skeleton mt-2 h-3.5 w-80 max-w-full" />
+      <div class="mt-3 rounded-card border border-line bg-surface">
+        <div class="px-4 py-4 sm:px-5">
+          <div class="skeleton h-3.5 w-20" />
+          <div class="skeleton mt-2.5 h-10 w-full max-sm:h-11" />
+        </div>
+        <div class="divide-y divide-line border-t border-line">
+          <div :for={_ <- 1..3} class="px-4 py-3 sm:px-5">
+            <div class="flex items-center gap-3">
+              <div class="skeleton h-4 w-28" />
+              <div class="skeleton ml-auto h-10 w-24 max-sm:h-11" />
+            </div>
+            <div class="mt-2.5 grid grid-cols-5 gap-1">
+              <div :for={_ <- 1..5} class="skeleton h-11" />
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
     """
   end

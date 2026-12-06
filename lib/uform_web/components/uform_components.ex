@@ -160,6 +160,10 @@ defmodule UformWeb.UformComponents do
 
   Pass `field` from a form, or `name` and `value`. `min` hides the lower
   levels (targets start at 1).
+
+  A `field` with errors (once used) marks the group `aria-invalid`, turns
+  every option's edge danger and shows what to fix under the options, tied
+  to the group by `aria-describedby`; `errors` gives them without a field.
   """
   attr :id, :string, required: true
   attr :field, Phoenix.HTML.FormField, default: nil
@@ -169,6 +173,7 @@ defmodule UformWeb.UformComponents do
   attr :min, :integer, default: 0
   attr :size, :string, default: "md", values: ~w(sm md)
   attr :disabled, :boolean, default: false
+  attr :errors, :list, default: nil, doc: "messages to show; taken from `field` when nil"
   attr :rest, :global
 
   def level_picker(assigns) do
@@ -183,14 +188,25 @@ defmodule UformWeb.UformComponents do
           assigns
       end
 
-    assigns = assign(assigns, current: to_level(assigns.value), option_classes: @option_classes)
+    assigns =
+      assign(assigns,
+        current: to_level(assigns.value),
+        option_classes: @option_classes,
+        indexed_errors: indexed_errors(assigns.id, assigns.errors || field_errors(assigns.field))
+      )
 
     ~H"""
     <div
       id={@id}
       role="radiogroup"
       aria-label={@label || gettext("Level")}
-      class={["grid gap-1", @min == 0 && "grid-cols-5", @min == 1 && "grid-cols-4"]}
+      aria-invalid={@indexed_errors != [] && "true"}
+      aria-describedby={described_by(@indexed_errors)}
+      class={[
+        "group/picker grid gap-1",
+        @min == 0 && "grid-cols-5",
+        @min == 1 && "grid-cols-4"
+      ]}
       {@rest}
     >
       <label
@@ -201,6 +217,7 @@ defmodule UformWeb.UformComponents do
           "hover:bg-sunk hover:text-ink active:translate-y-px",
           "has-checked:border-primary has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-selected",
           "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary",
+          "group-aria-invalid/picker:border-danger group-aria-invalid/picker:has-focus-visible:outline-danger",
           "has-disabled:cursor-not-allowed has-disabled:opacity-55 has-disabled:active:translate-none",
           @size == "md" && "min-h-14 px-1 py-2",
           @size == "sm" && "min-h-11 px-1 py-1.5"
@@ -219,8 +236,25 @@ defmodule UformWeb.UformComponents do
         <span class="text-xs font-medium">{Format.level_name(level)}</span>
       </label>
     </div>
+    <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
     """
   end
+
+  # A custom control's errors, once its field has been used (as input/1 does).
+  defp field_errors(%Phoenix.HTML.FormField{} = field) do
+    if Phoenix.Component.used_input?(field),
+      do: Enum.map(field.errors, &translate_error/1),
+      else: []
+  end
+
+  defp field_errors(_field), do: []
+
+  # Each message with the id its control points at (aria-describedby).
+  defp indexed_errors(id, errors),
+    do: for({msg, i} <- Enum.with_index(errors), do: {msg, "#{id}-error-#{i}"})
+
+  defp described_by([]), do: nil
+  defp described_by(indexed), do: Enum.map_join(indexed, " ", &elem(&1, 1))
 
   defp to_level(v) when is_integer(v), do: v
 
@@ -1310,21 +1344,22 @@ defmodule UformWeb.UformComponents do
   @doc """
   Picks study days (ISO 1 = Monday .. 7 = Sunday) as toggle chips backed by
   checkboxes, posting `name[]` values. A chosen day takes the amber edge,
-  the tint and a check mark.
+  the tint and a check mark. Once used, a field with errors marks every
+  day `aria-invalid` (a danger edge), described by the message under them.
   """
   attr :id, :string, required: true
   attr :field, Phoenix.HTML.FormField, required: true
 
   def day_picker(assigns) do
+    indexed = indexed_errors(assigns.id, field_errors(assigns.field))
+
     assigns =
       assign(assigns,
         option_classes: @option_classes,
         selected: Enum.map(assigns.field.value || [], &to_level/1),
-        errors:
-          if(Phoenix.Component.used_input?(assigns.field),
-            do: Enum.map(assigns.field.errors, &translate_error/1),
-            else: []
-          )
+        indexed_errors: indexed,
+        invalid: indexed != [] && "true",
+        described_by: described_by(indexed)
       )
 
     ~H"""
@@ -1338,7 +1373,8 @@ defmodule UformWeb.UformComponents do
             @option_classes,
             "hover:bg-sunk hover:text-ink active:translate-y-px",
             "has-checked:border-primary has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-selected",
-            "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary"
+            "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary",
+            "has-aria-invalid:border-danger has-aria-invalid:has-focus-visible:outline-danger"
           ]}
         >
           <input
@@ -1346,13 +1382,15 @@ defmodule UformWeb.UformComponents do
             name={@field.name <> "[]"}
             value={day}
             checked={day in @selected}
+            aria-invalid={@invalid}
+            aria-describedby={@described_by}
             class="sr-only"
           />
           <.icon name="hero-check-micro" class="hidden size-3.5 group-has-checked:inline-block" />
           {Format.weekday(day)}
         </label>
       </div>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
     </div>
     """
   end

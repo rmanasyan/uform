@@ -188,7 +188,7 @@ From `uform_components.ex` and `path_components.ex`:
 | `experience_note` | What years of experience do to every estimate ("−10% for experience"), said once for a list. |
 | `stat` | A figure (in the mono) and its label (remaining hours, finish date). |
 | `field` | A fieldset around a custom control (level picker, day picker). |
-| `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). |
+| `level_picker`, `level_bars`, `level_change` | Skill levels 0–4 (none, aware, working, proficient, expert). The picker and `day_picker` take the error state like an input: a used field with errors marks the group (or each day) `aria-invalid`, edges every option in danger and points `aria-describedby` at the message under them. |
 | `skill_chip`, `origin_tag`, `remove_button` | Skills: `known`, `gap`, `excluded`; origin `:added` shows "Added" (to the kit graph), `:user` "Custom". |
 | `estimate_bar` | Any explained duration: the signature (see Direction). |
 | `struck`, `transfer_phrase`, `why_skipped` | The signature's parts, for a ledger row that lays them out itself (Gaps): the struck baseline as a reading ("instead of 14 h"); the transfer, its saving in cool inside the amber phrase ("−13% from Docker"); a skipped step's reason with a leading transfer kept in those colours. `step_card` uses the same. |

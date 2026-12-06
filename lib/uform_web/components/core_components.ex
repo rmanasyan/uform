@@ -288,7 +288,10 @@ defmodule UformWeb.CoreComponents do
           aria-describedby={@describedby}
           class={
             @class ||
-              "size-5 shrink-0 cursor-pointer accent-(--color-primary) disabled:cursor-not-allowed"
+              [
+                "size-5 shrink-0 cursor-pointer accent-(--color-primary)",
+                "enabled:hover:accent-(--color-primary-hover) disabled:cursor-not-allowed"
+              ]
           }
           {@rest}
         />
