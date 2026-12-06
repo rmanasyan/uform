@@ -378,23 +378,13 @@ defmodule UformWeb.ProgressLive do
         id={"#{@id}-head"}
         class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11 max-sm:gap-x-7"
       >
-        <%= case @shown do %>
-          <% nil -> %>
-            <.ai_badge id={"#{@id}-badge"} status={:loading} />
-          <% %Result{status: :fallback, reason: reason} -> %>
-            <.ai_badge
-              id={"#{@id}-badge"}
-              status={if(@busy?, do: :loading, else: :fallback)}
-              reason={reason && CoachText.reason(reason)}
-              label={if(@busy?, do: nil, else: "Standard summary")}
-            />
-          <% %Result{status: status, reason: reason} -> %>
-            <.ai_badge
-              id={"#{@id}-badge"}
-              status={if(@busy?, do: :loading, else: status)}
-              reason={reason && CoachText.reason(reason)}
-            />
-        <% end %>
+        <%!-- nothing shown yet is always busy --%>
+        <.ai_badge
+          id={"#{@id}-badge"}
+          status={if(@busy?, do: :loading, else: @shown.status)}
+          reason={@shown && @shown.reason && CoachText.reason(@shown.reason)}
+          label={if(@standard? and not @busy?, do: "Standard summary")}
+        />
         <.ask_again
           :if={@retry?}
           id={"#{@id}-refresh"}

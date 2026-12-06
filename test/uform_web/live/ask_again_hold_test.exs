@@ -21,14 +21,9 @@ defmodule UformWeb.AskAgainHoldTest do
   setup :register_and_log_in_user
 
   setup do
-    previous = Application.get_env(:uform, :ask_again_hold_ms)
+    previous = Application.fetch_env!(:uform, :ask_again_hold_ms)
     Application.put_env(:uform, :ask_again_hold_ms, @hold)
-
-    on_exit(fn ->
-      if previous,
-        do: Application.put_env(:uform, :ask_again_hold_ms, previous),
-        else: Application.delete_env(:uform, :ask_again_hold_ms)
-    end)
+    on_exit(fn -> Application.put_env(:uform, :ask_again_hold_ms, previous) end)
   end
 
   # Presses Ask again and waits for the retry to settle: how long it stayed busy, in ms.

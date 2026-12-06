@@ -46,17 +46,21 @@ defmodule UformWeb.CoachCalls do
   `fun`, held so that it takes at least `ms`: by default `:ask_again_hold_ms`
   (about half a second). A retry that fails at once (a fault, a refused
   request) would otherwise show Ask again busy for a few milliseconds and the
-  same fallback again, as if the press did nothing. Run it in the task, never
-  in the LiveView.
+  same fallback again, as if the press did nothing. A call that raises (a
+  coach bug, whose fallback the caller shows) is held too. Run it in the
+  task, never in the LiveView.
   """
   @spec hold((-> result), non_neg_integer()) :: (-> result) when result: term()
   def hold(fun, ms \\ hold_ms()) when is_function(fun, 0) and is_integer(ms) and ms >= 0 do
     fn ->
       started = System.monotonic_time(:millisecond)
-      result = fun.()
-      left = ms - (System.monotonic_time(:millisecond) - started)
-      if left > 0, do: Process.sleep(left)
-      result
+
+      try do
+        fun.()
+      after
+        left = ms - (System.monotonic_time(:millisecond) - started)
+        if left > 0, do: Process.sleep(left)
+      end
     end
   end
 

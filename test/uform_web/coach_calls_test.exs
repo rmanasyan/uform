@@ -47,6 +47,21 @@ defmodule UformWeb.CoachCallsTest do
       assert micros >= 60_000
     end
 
+    test "a call that raises still takes the hold before it fails" do
+      held = CoachCalls.hold(fn -> raise "coach bug" end, 60)
+
+      {micros, :raised} =
+        :timer.tc(fn ->
+          try do
+            held.()
+          rescue
+            RuntimeError -> :raised
+          end
+        end)
+
+      assert micros >= 60_000
+    end
+
     test "a hold of 0 runs the call as it is" do
       assert CoachCalls.hold(fn -> :answer end, 0).() == :answer
     end
