@@ -493,6 +493,23 @@ defmodule UformWeb.Dev.StyleguideLive do
               </:item>
             </.timeline>
             <.diff_list diff={@diff} names={@names} />
+            <.timeline id="sg-versions">
+              <:item id="v3" state={:active}>
+                <p class="text-ink">
+                  Version <span class="font-mono tabular-nums">3</span>
+                  <.tag tone="cool" class="ml-1">active</.tag>
+                </p>
+                <p class="text-sm text-ink-muted">The version in force: a solid cool point</p>
+              </:item>
+              <:item id="v2" state={:superseded}>
+                <p class="text-ink">Version <span class="font-mono tabular-nums">2</span></p>
+                <p class="text-sm text-ink-muted">An earlier version: a hollow point</p>
+              </:item>
+              <:item id="v1" state={:superseded}>
+                <p class="text-ink">Version <span class="font-mono tabular-nums">1</span></p>
+                <p class="text-sm text-ink-muted">First plan</p>
+              </:item>
+            </.timeline>
           </div>
         </.guide_section>
 
