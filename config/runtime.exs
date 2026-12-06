@@ -13,6 +13,7 @@ end
 
 config :uform, :llm,
   api_key: env!("ANTHROPIC_API_KEY", :string?, nil),
+  workspace_id: env!("ANTHROPIC_WORKSPACE_ID", :string?, nil),
   model: env!("UFORM_LLM_MODEL", :string, "claude-opus-5-5"),
   daily_token_budget: env!("UFORM_LLM_DAILY_TOKENS", :integer!, 200_000),
   chaos_enabled: env!("UFORM_CHAOS", :string, "0") in ["1", "true"]

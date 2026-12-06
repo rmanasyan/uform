@@ -157,4 +157,88 @@ defmodule UformWeb.ProfileGoalAiTest do
     assert has_element?(view, "#goal-proposal [data-status=fallback]", "Matched by keywords")
     assert has_element?(view, "#goal-proposal [data-status=fallback]", "AI is unavailable")
   end
+
+  test "skills the learner already has are marked known", %{conn: conn} do
+    script_llm(self())
+    {:ok, view, _html} = live(conn, ~p"/profile")
+
+    view |> form("#skill-search-form", %{"q" => "elix"}) |> render_change()
+    view |> element("#add-skill-elixir") |> render_click()
+
+    view
+    |> form("#skills-form", %{"profile" => %{"skills" => %{"0" => %{"level" => "4"}}}})
+    |> render_change()
+
+    view |> form("#skills-form") |> render_submit()
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    render_async(view)
+
+    assert has_element?(view, "#proposal-skill-elixir[data-known=true]", "Already expert")
+    assert has_element?(view, "#proposal-skill-phoenix[data-known=false]")
+    assert has_element?(view, "#proposal-count", "5 to learn, 1 you already know")
+  end
+
+  test "a keyword match names its source once, not on every row", %{conn: conn} do
+    script_llm(self(), %{interpret_goal: fn _ -> error(:timeout) end})
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "I want to be an Elixir backend developer")
+    render_async(view)
+
+    assert has_element?(
+             view,
+             "#proposal-matched",
+             "Matched the template Elixir Backend Developer"
+           )
+
+    refute has_element?(view, "#proposal-skill-elixir", "Part of")
+  end
+
+  test "the button is busy while the coach works, and errors move focus", %{conn: conn} do
+    script_llm(self(), %{
+      interpret_goal: fn req ->
+        receive do
+          :release -> Fake.complete(req)
+        end
+      end
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+    assert has_element?(view, "#goal-proposal-live[aria-live=polite]")
+    refute has_element?(view, "#interpret-goal[aria-busy=true]")
+
+    describe_goal(view, "  ")
+    assert_push_event(view, "focus", %{to: "#goal-text"})
+
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    assert_receive {:llm_call, :interpret_goal, task_pid}
+    assert has_element?(view, "#interpret-goal[aria-busy=true]")
+
+    send(task_pid, :release)
+    render_async(view)
+    assert has_element?(view, "#interpret-goal[aria-busy=false]")
+  end
+
+  test "a template picked while the call runs is not overridden", %{conn: conn} do
+    script_llm(self(), %{
+      interpret_goal: fn req ->
+        receive do
+          :release -> Fake.complete(req)
+        end
+      end
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    assert_receive {:llm_call, :interpret_goal, task_pid}
+    view |> form("#goal-form", %{"goal" => "frontend-developer"}) |> render_change()
+
+    send(task_pid, :release)
+    render_async(view)
+
+    assert has_element?(view, "#goal-proposal-option")
+    refute has_element?(view, "#goal-proposal-option[checked]")
+    assert has_element?(view, "#goal-frontend-developer[checked]")
+  end
 end

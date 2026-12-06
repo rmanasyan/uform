@@ -9,6 +9,8 @@ defmodule Uform.LLM.Anthropic do
 
   @behaviour Uform.LLM
 
+  require Logger
+
   alias Uform.LLM.{Error, Request, Response}
 
   @version "2026-10-21"
@@ -21,7 +23,7 @@ defmodule Uform.LLM.Anthropic do
 
   @doc """
   Like `complete/1`, with `opts` overriding the `:llm` config keys (`api_key`,
-  `model`, `base_url`, `server_fallback`, `req_options`).
+  `model`, `base_url`, `server_fallback`, `workspace_id`, `req_options`).
   """
   @spec complete(Request.t(), keyword()) :: {:ok, Response.t()} | {:error, Error.t()}
   def complete(%Request{} = request, opts) do
@@ -40,7 +42,7 @@ defmodule Uform.LLM.Anthropic do
       [
         base_url: config[:base_url],
         json: body(request, config[:model], fallback?),
-        headers: headers(key, fallback?),
+        headers: headers(key, fallback?, config[:workspace_id]),
         receive_timeout: config[:receive_timeout_ms],
         # retry/3 reads the raw body to spot a spend cap, so it must not be gzipped
         compressed: false,
@@ -51,10 +53,18 @@ defmodule Uform.LLM.Anthropic do
       |> Req.merge(Keyword.get(config, :req_options, []))
 
     case Req.post(req, url: "/v1/messages") do
-      {:ok, %Req.Response{status: 200, body: %{} = body}} -> Response.from_api(body)
-      {:ok, %Req.Response{status: 200}} -> {:error, Error.new(:invalid_output)}
-      {:ok, %Req.Response{} = resp} -> {:error, http_error(resp)}
-      {:error, exception} -> {:error, transport_error(exception)}
+      {:ok, %Req.Response{status: 200, body: %{} = body}} ->
+        Response.from_api(body)
+
+      {:ok, %Req.Response{status: 200}} ->
+        {:error, Error.new(:invalid_output)}
+
+      {:ok, %Req.Response{} = resp} ->
+        log_failure(resp)
+        {:error, http_error(resp)}
+
+      {:error, exception} ->
+        {:error, transport_error(exception)}
     end
   end
 
@@ -73,9 +83,31 @@ defmodule Uform.LLM.Anthropic do
     if fallback?, do: Map.put(base, :fallbacks, "default"), else: base
   end
 
-  defp headers(key, fallback?) do
+  defp headers(key, fallback?, workspace_id) do
     base = [{"x-api-key", key}, {"anthropic-version", @version}]
-    if fallback?, do: base ++ [{"anthropic-beta", @beta}], else: base
+    base = if fallback?, do: base ++ [{"anthropic-beta", @beta}], else: base
+
+    # A key that isn't scoped to a workspace needs the workspace named.
+    if is_binary(workspace_id) and workspace_id != "",
+      do: base ++ [{"anthropic-workspace-id", workspace_id}],
+      else: base
+  end
+
+  # One warning per failed call: the status and the API's own error, never
+  # the request headers or the key.
+  defp log_failure(%Req.Response{status: status, body: body}) do
+    message =
+      case body do
+        %{"error" => %{"message" => message}} when is_binary(message) ->
+          String.slice(message, 0, 300)
+
+        _ ->
+          nil
+      end
+
+    Logger.warning(
+      "Anthropic API error: status=#{status} type=#{inspect(error_type(body))} message=#{inspect(message)}"
+    )
   end
 
   defp retry(_req, %Req.Response{status: status} = resp, config) when status in @retry_statuses do

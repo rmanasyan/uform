@@ -13,7 +13,7 @@ defmodule UformWeb.CoachText do
   def reason(:overloaded), do: "AI is overloaded"
   def reason(:unavailable), do: "AI is unavailable"
   def reason(:unauthorized), do: "AI key rejected"
-  def reason(:bad_request), do: "AI request rejected"
+  def reason(:bad_request), do: "AI unavailable"
   def reason(:invalid_output), do: "AI answer failed checks"
   def reason(:refused), do: "AI declined"
   def reason(:max_tokens), do: "AI answer was cut off"

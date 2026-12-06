@@ -7,6 +7,7 @@ defmodule UformWeb.CoachTextTest do
   test "names the reasons the learner is most likely to see" do
     assert CoachText.reason(:timeout) == "AI took too long"
     assert CoachText.reason(:circuit_open) == "AI paused after errors"
+    assert CoachText.reason(:bad_request) == "AI unavailable"
     assert CoachText.reason(:max_tokens) == "AI answer was cut off"
   end
 

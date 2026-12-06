@@ -332,3 +332,8 @@
   border-radius: var(--radius-control);
   animation: var(--animate-skeleton);
 }
+
+/* The same block on a tinted surface (coach output): the surface's own ink at 15%. */
+.skeleton-on-tint {
+  background-color: color-mix(in oklab, currentColor 15%, transparent);
+}

@@ -1196,7 +1196,7 @@ defmodule UformWeb.UformComponents do
           {@label || gettext("Saved answer")}
           <span :if={@reason} class="font-normal">({@reason})</span>
         <% :fallback -> %>
-          <.icon name="hero-shield-check-mini" class="size-3.5" />
+          <.icon name="hero-information-circle-mini" class="size-3.5" />
           {@label || gettext("Standard notes")}
           <span :if={@reason} class="font-normal">({@reason})</span>
         <% :loading -> %>

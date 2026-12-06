@@ -78,7 +78,13 @@ defmodule UformWeb.ProfileLive do
     socket
     |> PlanUpdates.subscribe()
     |> assign(loaded?: true, goal_error?: false, goal_groups: goal_groups())
-    |> assign(proposal: nil, proposal_text: "", proposal_picked?: false)
+    |> assign(
+      proposal: nil,
+      proposal_text: "",
+      proposal_picked?: false,
+      goal_picks: 0,
+      asked_at: 0
+    )
     |> assign_describe("", nil)
     |> assign_profile(profile)
     |> assign_goal(goal_key(profile))
@@ -136,7 +142,10 @@ defmodule UformWeb.ProfileLive do
 
   def handle_event("validate", params, socket), do: {:noreply, put_params(socket, params)}
 
-  def handle_event("pick_goal", params, socket), do: {:noreply, put_goal(socket, params)}
+  def handle_event("pick_goal", params, socket) do
+    socket = put_goal(socket, params)
+    {:noreply, update(socket, :goal_picks, &(&1 + 1))}
+  end
 
   def handle_event("describe_change", %{"describe" => %{"text" => text}}, socket)
       when is_binary(text),
@@ -329,24 +338,36 @@ defmodule UformWeb.ProfileLive do
         scope = socket.assigns.current_scope
 
         socket
-        |> assign(proposal: :loading, proposal_text: text, proposal_picked?: false)
+        |> assign(
+          proposal: :loading,
+          proposal_text: text,
+          proposal_picked?: false,
+          asked_at: socket.assigns.goal_picks
+        )
         |> assign_describe(text, nil)
         |> start_async(:interpret, fn -> Coach.interpret_goal(scope, text) end,
           supervisor: Uform.TaskSupervisor
         )
 
       {:error, reason} ->
-        socket |> assign(proposal: nil) |> assign_describe(text, describe_error(reason))
+        socket
+        |> assign(proposal: nil)
+        |> assign_describe(text, describe_error(reason))
+        |> push_event("focus", %{to: "#goal-text"})
     end
   end
 
   defp describe_error(:blank), do: "Say a little more: a role, a project or a stack."
   defp describe_error(:too_long), do: "Keep it under 500 characters."
 
-  # The answer arrives preselected when it has skills; with none the learner
-  # keeps whatever they had picked.
+  # The answer arrives preselected when it has skills and the learner hasn't
+  # picked another goal since asking; otherwise their choice stands.
   defp put_proposal(socket, %Result{value: nil} = result),
     do: assign(socket, proposal: result, proposal_picked?: false)
+
+  defp put_proposal(%{assigns: %{goal_picks: picks, asked_at: asked}} = socket, result)
+       when picks != asked,
+       do: assign(socket, proposal: result)
 
   defp put_proposal(socket, %Result{} = result) do
     socket
@@ -357,7 +378,13 @@ defmodule UformWeb.ProfileLive do
   # The proposal is spent once saved: the saved goal is the one picked now.
   defp clear_proposal(socket) do
     socket
-    |> assign(proposal: nil, proposal_text: "", proposal_picked?: false)
+    |> assign(
+      proposal: nil,
+      proposal_text: "",
+      proposal_picked?: false,
+      goal_picks: 0,
+      asked_at: 0
+    )
     |> assign_describe("", nil)
     |> assign_goal(socket.assigns.saved_goal_key)
   end
@@ -627,7 +654,8 @@ defmodule UformWeb.ProfileLive do
             goal_key={@goal_key}
             goal_groups={@goal_groups}
             goal_error?={@goal_error?}
-            other_goal={other_goal(@profile, @saved_goal_key)}
+            current_goal={current_goal(@profile)}
+            levels={known_levels(@params)}
             describe_form={@describe_form}
             proposal={@proposal}
             proposal_picked?={@proposal_picked?}
@@ -902,16 +930,25 @@ defmodule UformWeb.ProfileLive do
       else: []
   end
 
-  # The active goal's title when it didn't come from a template (typed or AI).
-  defp other_goal(%Profile{active_goal: %{title: title}}, nil), do: title
-  defp other_goal(_profile, _saved_goal_key), do: nil
+  # The active goal's title, whether it came from a template, the AI or typed words.
+  defp current_goal(%Profile{active_goal: %{title: title}}), do: title
+  defp current_goal(_profile), do: nil
+
+  # The learner's own levels by skill key, from the answers on the skills step.
+  defp known_levels(params) do
+    for %{"skill_key" => key, "level" => level} <- params["skills"],
+        {level, ""} <- [Integer.parse(to_string(level))],
+        into: %{},
+        do: {key, level}
+  end
 
   attr :mode, :atom, required: true
   attr :goal_form, Phoenix.HTML.Form, required: true
   attr :goal_key, :string, default: nil
   attr :goal_groups, :list, required: true
   attr :goal_error?, :boolean, required: true
-  attr :other_goal, :string, default: nil
+  attr :current_goal, :string, default: nil
+  attr :levels, :map, default: %{}
   attr :describe_form, Phoenix.HTML.Form, required: true
   attr :proposal, :any, default: nil, doc: "nil, :loading or a `Uform.Coach.Result`"
   attr :proposal_picked?, :boolean, default: false
@@ -929,17 +966,17 @@ defmodule UformWeb.ProfileLive do
       <div>
         <h2 id="goal-title" tabindex="-1" class="w-fit rounded-chip text-lg text-ink">Your goal</h2>
         <p class="mt-1 text-sm text-ink-muted text-pretty">
-          Pick a role, project or stack. uform works out the skills it takes and skips what you know.
+          Describe it in your own words, or pick one below.
         </p>
         <div :if={@goal_error?} id="goal-error" role="alert">
           <.error id="goal-error-message">Pick a goal to continue.</.error>
         </div>
         <p
-          :if={@other_goal}
+          :if={@current_goal}
           id="current-goal"
           class="mt-3 rounded-card bg-sunk px-4 py-3 text-sm text-ink-muted wrap-break-word"
         >
-          Your goal now is <span class="font-medium text-ink">{@other_goal}</span>.
+          Your goal now is <span class="font-medium text-ink">{@current_goal}</span>.
           Picking one below replaces it.
         </p>
       </div>
@@ -956,10 +993,20 @@ defmodule UformWeb.ProfileLive do
           type="textarea"
           label="Describe your goal"
           hint="A role, a project or a stack, in your own words."
-          maxlength="500"
-          rows="3"
+          rows="2"
         />
-        <.button type="submit" id="interpret-goal">Find the skills</.button>
+        <.button
+          type="submit"
+          id="interpret-goal"
+          aria-busy={to_string(@proposal == :loading)}
+          class={@proposal == :loading && "cursor-progress opacity-70"}
+        >
+          <.icon
+            :if={@proposal == :loading}
+            name="hero-arrow-path-mini"
+            class="size-4 shrink-0 motion-safe:animate-spin"
+          /> Find the skills
+        </.button>
       </.form>
 
       <.form
@@ -969,14 +1016,17 @@ defmodule UformWeb.ProfileLive do
         phx-submit={submit_event(@mode, :goal)}
         class="space-y-8"
       >
-        <.goal_proposal
-          :if={@proposal}
-          mode={@mode}
-          proposal={@proposal}
-          picked?={@proposal_picked?}
-          names={@names}
-          field_name={@goal_form[:goal].name}
-        />
+        <div id="goal-proposal-live" aria-live="polite">
+          <.goal_proposal
+            :if={@proposal}
+            mode={@mode}
+            proposal={@proposal}
+            picked?={@proposal_picked?}
+            names={@names}
+            levels={@levels}
+            field_name={@goal_form[:goal].name}
+          />
+        </div>
 
         <fieldset :for={{label, templates} <- @goal_groups}>
           <legend class="text-base font-medium text-ink">{label}</legend>
@@ -1021,6 +1071,7 @@ defmodule UformWeb.ProfileLive do
   attr :proposal, :any, required: true
   attr :picked?, :boolean, required: true
   attr :names, :map, required: true
+  attr :levels, :map, default: %{}
   attr :field_name, :string, required: true
 
   @kind_names %{role: "Role", project: "Project", stack: "Stack"}
@@ -1029,10 +1080,16 @@ defmodule UformWeb.ProfileLive do
   # AI's or the keyword match), or "No match" with nothing to choose.
   defp goal_proposal(%{proposal: :loading} = assigns) do
     ~H"""
-    <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
-      <.ai_badge status={:loading} label="Reading your goal" />
-      <div class="mt-3 -mx-4 sm:-mx-5">
-        <.skeleton_rows count={3} marker={false} aside={nil} />
+    <div id="goal-proposal" class="rounded-card bg-ai-soft text-ai-soft-ink">
+      <div class="flex min-h-12 items-center gap-3 px-4 py-3 sm:px-5">
+        <.ai_badge status={:loading} label="Reading your goal" />
+        <div class="skeleton skeleton-on-tint h-4 w-40 max-w-full" />
+      </div>
+      <div class="space-y-4 px-4 pt-1 pb-5 sm:px-5" aria-hidden="true">
+        <div :for={_ <- 1..5} data-skeleton="row">
+          <div class="skeleton skeleton-on-tint h-4 w-44 max-w-full" />
+          <div class="skeleton skeleton-on-tint mt-2 h-3.5 w-64 max-w-full" />
+        </div>
       </div>
     </div>
     """
@@ -1041,11 +1098,7 @@ defmodule UformWeb.ProfileLive do
   defp goal_proposal(%{proposal: %Result{value: nil}} = assigns) do
     ~H"""
     <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
-      <.ai_badge
-        status={:fallback}
-        label="No match"
-        reason={CoachText.reason(@proposal.reason)}
-      />
+      <.ai_badge status={:fallback} label="No match" reason={CoachText.reason(@proposal.reason)} />
       <p class="mt-3 text-sm text-pretty">
         uform couldn't match that to the catalog. Try other words, or pick a goal below.
       </p>
@@ -1054,18 +1107,36 @@ defmodule UformWeb.ProfileLive do
   end
 
   defp goal_proposal(%{proposal: %Result{value: value}} = assigns) do
+    rows =
+      Enum.map(value.skills, fn skill ->
+        current = Map.get(assigns.levels, skill.key, 0)
+        {skill, current, current >= skill.target_level}
+      end)
+
+    to_learn = Enum.count(rows, fn {_skill, _current, known?} -> not known? end)
+    keywords? = assigns.proposal.status != :ai
+
     assigns =
       assign(assigns,
         value: value,
+        rows: rows,
+        to_learn: to_learn,
+        known: length(rows) - to_learn,
+        keywords?: keywords?,
         kind: Map.fetch!(@kind_names, value.kind),
-        reason: assigns.proposal.reason && CoachText.reason(assigns.proposal.reason)
+        reason: assigns.proposal.reason && CoachText.reason(assigns.proposal.reason),
+        matched: keywords? && keyword_source(value)
       )
 
     ~H"""
-    <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
+    <div id="goal-proposal" class="overflow-hidden rounded-card bg-ai-soft text-ai-soft-ink">
       <label
         for="goal-proposal-option"
-        class="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-2"
+        class={[
+          "flex min-h-12 cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5",
+          "transition-[background-color] duration-(--motion-fast) ease-out-soft",
+          "has-checked:bg-sun-soft has-checked:text-sun-soft-ink"
+        ]}
       >
         <input
           type="radio"
@@ -1083,29 +1154,60 @@ defmodule UformWeb.ProfileLive do
           <.ai_badge status={:fallback} label="Matched by keywords" reason={@reason} />
         <% end %>
       </label>
-      <ul class="mt-3 divide-y divide-current/15 border-t border-current/15">
-        <li :for={skill <- @value.skills} id={"proposal-skill-#{skill.key}"} class="py-2.5 text-sm">
-          <p>
-            <span class="font-medium">{Map.get(@names, skill.key, skill.key)}</span>
-            to {Format.level_name(skill.target_level)}
-          </p>
-          <p :if={skill.why not in [nil, ""]} class="mt-0.5 text-pretty opacity-80">{skill.why}</p>
-        </li>
-      </ul>
-      <p
-        :if={@value.unknown_terms != []}
-        id="proposal-unknown"
-        class="mt-3 text-sm text-pretty wrap-break-word"
-      >
-        Not in the catalog: {unknown_terms(@value.unknown_terms)}.
-        <%= if @mode == :edit do %>
-          Add them on <.link navigate={~p"/gaps"} class="underline">Gaps</.link> as your own skills.
-        <% else %>
-          Add them on Gaps after you build your path.
-        <% end %>
-      </p>
+      <div class="px-4 pt-3 pb-4 sm:px-5">
+        <p :if={@matched} id="proposal-matched" class="text-sm text-pretty wrap-break-word">
+          {@matched}
+        </p>
+        <p id="proposal-count" class={["text-sm", @matched && "mt-1"]}>
+          {@to_learn} to learn<span :if={@known > 0}>, {@known} you already know</span>.
+        </p>
+        <ul class="mt-3 divide-y divide-current/15 border-t border-current/15">
+          <li
+            :for={{skill, current, known?} <- @rows}
+            id={"proposal-skill-#{skill.key}"}
+            data-known={to_string(known?)}
+            class="py-2.5 text-sm"
+          >
+            <p class="flex flex-wrap items-baseline gap-x-2">
+              <span class="font-medium">{Map.get(@names, skill.key, skill.key)}</span>
+              <%= if known? do %>
+                <span>Already {Format.level_name(current)}</span>
+              <% else %>
+                <span>
+                  {Format.level_name(current)}
+                  <.icon name="hero-arrow-long-right-mini" class="size-4 align-text-bottom" />
+                  <span class="sr-only">to</span>
+                  {Format.level_name(skill.target_level)}
+                </span>
+              <% end %>
+            </p>
+            <p :if={!@keywords? and skill.why not in [nil, ""]} class="mt-0.5 text-pretty">
+              {skill.why}
+            </p>
+          </li>
+        </ul>
+        <p
+          :if={@value.unknown_terms != []}
+          id="proposal-unknown"
+          class="mt-3 text-sm text-pretty wrap-break-word"
+        >
+          Not in the catalog: {unknown_terms(@value.unknown_terms)}.
+          <%= if @mode == :edit do %>
+            Add them on <.link navigate={~p"/gaps"} class="underline">Gaps</.link> as your own skills.
+          <% else %>
+            Add them on Gaps after you build your path.
+          <% end %>
+        </p>
+      </div>
     </div>
     """
+  end
+
+  # Said once in the head instead of on every row.
+  defp keyword_source(%{title: title}) do
+    if Enum.any?(Catalog.dev().goal_templates, &(&1.title == title)),
+      do: "Matched the template #{title}.",
+      else: "Matched the skills named in your goal."
   end
 
   defp unknown_terms([term]), do: term

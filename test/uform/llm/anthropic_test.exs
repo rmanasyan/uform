@@ -1,6 +1,8 @@
 defmodule Uform.LLM.AnthropicTest do
   use ExUnit.Case, async: true
 
+  @moduletag :capture_log
+
   alias Uform.LLM.{Anthropic, Error, Request}
 
   setup {Req.Test, :verify_on_exit!}
@@ -83,6 +85,43 @@ defmodule Uform.LLM.AnthropicTest do
     end)
 
     assert {:ok, _} = Anthropic.complete(request(), opts(server_fallback: false))
+  end
+
+  test "sends the workspace header only when a workspace id is set" do
+    Req.Test.expect(Anthropic, fn conn ->
+      assert Plug.Conn.get_req_header(conn, "anthropic-workspace-id") == ["wrkspc_1"]
+      Req.Test.json(conn, ok_body())
+    end)
+
+    assert {:ok, _} = Anthropic.complete(request(), opts(workspace_id: "wrkspc_1"))
+
+    for id <- [nil, ""] do
+      Req.Test.expect(Anthropic, fn conn ->
+        assert Plug.Conn.get_req_header(conn, "anthropic-workspace-id") == []
+        Req.Test.json(conn, ok_body())
+      end)
+
+      assert {:ok, _} = Anthropic.complete(request(), opts(workspace_id: id))
+    end
+  end
+
+  test "a 400 logs the API's message but not the key" do
+    Req.Test.expect(Anthropic, fn conn ->
+      Req.Test.json(Plug.Conn.put_status(conn, 400), %{
+        "type" => "error",
+        "error" => %{"type" => "invalid_request_error", "message" => "needs a workspace"}
+      })
+    end)
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {:error, %Error{reason: :bad_request}} = Anthropic.complete(request(), opts())
+      end)
+
+    assert log =~ "status=400"
+    assert log =~ "invalid_request_error"
+    assert log =~ "needs a workspace"
+    refute log =~ "test-key"
   end
 
   test "retries 429 once and succeeds" do
