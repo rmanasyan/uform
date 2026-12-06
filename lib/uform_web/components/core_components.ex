@@ -358,21 +358,33 @@ defmodule UformWeb.CoreComponents do
     <div class="mb-4">
       <label for={@id} class="block">
         <.label_text :if={@label} label={@label} hint={@hint} />
-        <select
-          id={@id}
-          name={@name}
-          class={[
-            @class || [control_class(), "pr-8"],
-            @errors != [] && (@error_class || control_error_class())
-          ]}
-          aria-invalid={@errors != [] && "true"}
-          aria-describedby={@describedby}
-          multiple={@multiple}
-          {@rest}
-        >
-          <option :if={@prompt} value="">{@prompt}</option>
-          {Form.options_for_select(@options, @value)}
-        </select>
+        <%!-- A single select drops the browser's arrow for the header chips'
+             chevron (hero-chevron-down-mini in ink-muted), inset as far as
+             the text, so it never crowds the edge. A multiple select is a
+             list box and keeps its own look. --%>
+        <span class="relative block">
+          <select
+            id={@id}
+            name={@name}
+            class={[
+              @class || control_class(),
+              !@multiple && "peer appearance-none pr-9",
+              @errors != [] && (@error_class || control_error_class())
+            ]}
+            aria-invalid={@errors != [] && "true"}
+            aria-describedby={@describedby}
+            multiple={@multiple}
+            {@rest}
+          >
+            <option :if={@prompt} value="">{@prompt}</option>
+            {Form.options_for_select(@options, @value)}
+          </select>
+          <.icon
+            :if={!@multiple}
+            name="hero-chevron-down-mini"
+            class="pointer-events-none absolute inset-y-0 right-3 my-auto size-4 text-ink-muted peer-disabled:opacity-55"
+          />
+        </span>
       </label>
       <.error :for={{msg, error_id} <- @indexed_errors} :if={@inline_errors} id={error_id}>
         {msg}

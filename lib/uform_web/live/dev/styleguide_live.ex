@@ -220,6 +220,15 @@ defmodule UformWeb.Dev.StyleguideLive do
                 options={[Sprint: "sprint", Steady: "steady", Gentle: "gentle"]}
               />
               <.input
+                id="sg-pace-off"
+                name="pace_off"
+                type="select"
+                value="steady"
+                label="Disabled select"
+                options={[Sprint: "sprint", Steady: "steady", Gentle: "gentle"]}
+                disabled
+              />
+              <.input
                 field={@form[:note]}
                 type="textarea"
                 label="A note for the coach"

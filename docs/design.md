@@ -170,7 +170,7 @@ Every public component keeps its name, attrs, slots and values; new attrs defaul
   - Ghost: text only, on a transparent 1px edge. Danger: `bg-danger text-danger-ink`.
   - Every variant keeps a 1px border, so all four are the same size.
   - One primary per screen.
-- **Inputs:** `bg-sunk` inside a 1px `border-line-strong` at `rounded-control`, 40px beside a 40px button (44px and 16px text on phones), with the placeholder in `ink-faint`. The edge never changes width: hover darkens it to `ink-faint`, focus draws the ring inset and lifts the well to `bg-surface`.
+- **Inputs:** `bg-sunk` inside a 1px `border-line-strong` at `rounded-control`, 40px beside a 40px button (44px and 16px text on phones), with the placeholder in `ink-faint`. The edge never changes width: hover darkens it to `ink-faint`, focus draws the ring inset and lifts the well to `bg-surface`. A select drops the browser's arrow for the header chips' chevron (`hero-chevron-down-mini` in `ink-muted`), 12px in like its text; a date field's calendar button is the solid mini calendar in the same ink (a mask in `app.css`).
 - **Chosen options** (pace, level, day): a `line-strong` edge at rest; chosen takes `border-primary`, `bg-sun-soft text-sun-soft-ink` and `shadow-selected`, so the choice reads by its edge as well as its colour. A chosen day also shows a check.
 - **Chips and tags:** the label face, a step smaller, sentence case, inside a 1px line (the tone's own ink at 20%) at `rounded-chip`, tinted by meaning (`primary-soft`, `cool-soft`, `ok-soft`, `danger-soft`, `warn-soft`). A chip carries state only.
 - **Links:** `.link` (in `app.css`): `text-primary`, underlined in `line-strong`; the line turns amber on hover.
