@@ -326,8 +326,7 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   A skill as a chip: its name, optional level, where it comes from
-  (`origin` `:added` is "added to the kit graph", `:user` a custom skill,
-  `:ai` added by the coach) and an optional action such as remove.
+  (`origin`, see `origin_tag/1`) and an optional action such as remove.
 
   Tones: `default`, `known` (you have it: amber, the person's), `gap` (to
   learn) and `excluded` (removed from the plan, dashed and struck through).
@@ -367,17 +366,22 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  @doc "Says where a skill comes from, when it isn't the kit graph."
+  @doc """
+  Says where a skill comes from when a learner can act on it: "Custom" for
+  a skill they added (`:user`), "AI" for one the coach added (`:ai`).
+  Skills from the kit graph (`:kit`) and those uform added to it
+  (`:added`) carry no tag: "Added" is provenance a learner can't act on,
+  and it would read beside the verbs Add and Remove.
+  """
   attr :origin, :atom, required: true
 
-  def origin_tag(%{origin: origin} = assigns) when origin in [:kit, nil], do: ~H""
+  def origin_tag(%{origin: origin} = assigns) when origin in [:kit, :added, nil], do: ~H""
 
   def origin_tag(assigns) do
     ~H"""
     <span
       class={[
         "rounded-chip border px-1 text-xs leading-4 font-medium whitespace-nowrap",
-        @origin == :added && "border-current/20 bg-cool-soft text-cool-soft-ink",
         @origin == :user && "border-line bg-sunk text-ink-muted",
         @origin == :ai && "border-current/20 bg-ai-soft text-ai-soft-ink"
       ]}
@@ -388,11 +392,9 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  defp origin_label(:added), do: gettext("Added")
   defp origin_label(:user), do: gettext("Custom")
   defp origin_label(:ai), do: gettext("AI")
 
-  defp origin_title(:added), do: gettext("Added to the kit graph by uform")
   defp origin_title(:user), do: gettext("A skill you added")
   defp origin_title(:ai), do: gettext("Added by the coach")
 
@@ -1486,6 +1488,31 @@ defmodule UformWeb.UformComponents do
       </div>
       <.error :for={{msg, error_id} <- @indexed_errors} id={error_id}>{msg}</.error>
     </div>
+    """
+  end
+
+  ## The demo
+
+  @doc """
+  "Try the demo": a form that posts to `/demo`, which creates a guest
+  seeded as Alex and logs it in. It carries the browser's local date
+  (`data-local-date`, which `app.js` fills on submit), so the guest's plan
+  starts on the visitor's today.
+  """
+  attr :id, :string, required: true, doc: "the form's id"
+  attr :button_id, :string, required: true
+  attr :variant, :string, default: "secondary"
+  attr :size, :string, default: "md"
+  attr :class, :any, default: nil
+
+  def demo_form(assigns) do
+    ~H"""
+    <.form for={%{}} id={@id} action={~p"/demo"} method="post" class={@class}>
+      <input type="hidden" name="today" value="" data-local-date />
+      <.button id={@button_id} type="submit" variant={@variant} size={@size}>
+        {gettext("Try the demo")}
+      </.button>
+    </.form>
     """
   end
 

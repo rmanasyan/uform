@@ -59,7 +59,7 @@ defmodule UformWeb.UserSessionControllerTest do
         })
 
       assert redirected_to(conn) == "/foo/bar"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Welcome back!"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Logged in."
     end
 
     test "redirects to login page with invalid credentials", %{conn: conn, user: user} do
@@ -68,7 +68,9 @@ defmodule UformWeb.UserSessionControllerTest do
           "user" => %{"email" => user.email, "password" => "invalid_password"}
         })
 
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "Invalid email or password"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+               "That email and password don't match."
+
       assert redirected_to(conn) == ~p"/users/log-in"
     end
   end
@@ -105,7 +107,7 @@ defmodule UformWeb.UserSessionControllerTest do
 
       assert get_session(conn, :user_token)
       assert redirected_to(conn) == ~p"/today"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "User confirmed successfully."
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Email confirmed. You're logged in."
 
       assert Accounts.get_user!(user.id).confirmed_at
 
@@ -124,7 +126,7 @@ defmodule UformWeb.UserSessionControllerTest do
         })
 
       assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
-               "The link is invalid or it has expired."
+               "That link has expired or was already used. Ask for a new one below."
 
       assert redirected_to(conn) == ~p"/users/log-in"
     end
@@ -143,7 +145,7 @@ defmodule UformWeb.UserSessionControllerTest do
       conn = post(conn, ~p"/users/update-password", password_params())
 
       assert redirected_to(conn) == ~p"/users/settings"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Password updated successfully"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Password saved."
       new_token = get_session(conn, :user_token)
       assert new_token != old_token
       refute Accounts.get_user_by_session_token(old_token)
@@ -176,7 +178,10 @@ defmodule UformWeb.UserSessionControllerTest do
         |> post(~p"/users/update-password", %{"user" => %{"password" => "short"}})
 
       assert redirected_to(conn) == ~p"/users/settings"
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "could not be updated"
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+               "Couldn't save your password. Try again."
+
       refute Repo.get!(User, user.id).hashed_password
     end
 
@@ -189,7 +194,7 @@ defmodule UformWeb.UserSessionControllerTest do
         |> post(~p"/users/update-password", password_params())
 
       assert redirected_to(conn) == ~p"/users/log-in"
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "re-authenticate"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "Log in again to continue."
       refute Repo.get!(User, user.id).hashed_password
     end
   end
@@ -199,14 +204,14 @@ defmodule UformWeb.UserSessionControllerTest do
       conn = conn |> log_in_user(user) |> delete(~p"/users/log-out")
       assert redirected_to(conn) == ~p"/"
       refute get_session(conn, :user_token)
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Logged out successfully"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Logged out."
     end
 
     test "succeeds even if the user is not logged in", %{conn: conn} do
       conn = delete(conn, ~p"/users/log-out")
       assert redirected_to(conn) == ~p"/"
       refute get_session(conn, :user_token)
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Logged out successfully"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Logged out."
     end
   end
 end

@@ -8,9 +8,20 @@ defmodule UformWeb.UserLive.RegistrationTest do
     test "renders registration page", %{conn: conn} do
       {:ok, lv, html} = live(conn, ~p"/users/register")
 
-      assert html =~ "Register"
+      assert html =~ "Have an account?"
       assert html =~ "Log in"
       assert page_title(lv) =~ "Sign up"
+    end
+
+    test "offers the demo to a visitor not ready to sign up", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+
+      assert has_element?(
+               lv,
+               "#sign-up-demo-form[action='/demo'][method='post'] #sign-up-try-demo"
+             )
+
+      assert has_element?(lv, "#sign-up-demo-form input[name='today'][data-local-date]")
     end
 
     test "redirects if already logged in", %{conn: conn} do
@@ -31,7 +42,7 @@ defmodule UformWeb.UserLive.RegistrationTest do
         |> element("#registration_form")
         |> render_change(user: %{"email" => "with spaces"})
 
-      assert result =~ "Register"
+      assert result =~ "Have an account?"
       assert result =~ "must have the @ sign and no spaces"
     end
   end
@@ -48,7 +59,7 @@ defmodule UformWeb.UserLive.RegistrationTest do
         |> follow_redirect(conn, ~p"/users/log-in")
 
       assert html =~
-               ~r/An email was sent to .*, please access it to confirm your account/
+               ~r/uform sent a link to .*\./
     end
 
     test "renders errors for duplicated email", %{conn: conn} do

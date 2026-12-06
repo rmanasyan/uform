@@ -25,7 +25,7 @@ defmodule UformWeb.UserLive.SettingsLayoutTest do
 
       assert has_element?(view, "#email-settings h2", "Email")
       assert has_element?(view, "#password-settings h2", "Password")
-      assert has_element?(view, "#update-email", "Change Email")
+      assert has_element?(view, "#update-email", "Change email")
       assert primaries(view) == 0
     end
 

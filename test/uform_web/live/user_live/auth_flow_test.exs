@@ -21,7 +21,7 @@ defmodule UformWeb.UserLive.AuthFlowTest do
         |> render_submit()
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert has_element?(login, "#link-sent", "An email was sent to #{email}")
+      assert has_element?(login, "#link-sent", "uform sent a link to #{email}.")
       assert has_element?(login, "#link-sent", "Open the link on this device")
       refute has_element?(login, "#flash-info")
       assert has_element?(login, ~s|#login_form_magic_email[value="#{email}"]|)
@@ -38,7 +38,7 @@ defmodule UformWeb.UserLive.AuthFlowTest do
         |> render_submit()
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert has_element?(login, "#link-sent", "If your email is in our system")
+      assert has_element?(login, "#link-sent", "If that address has an account")
       refute has_element?(login, "#flash-info")
       assert has_element?(login, ~s|#login_form_magic_email[value="#{user.email}"]|)
     end
@@ -79,7 +79,7 @@ defmodule UformWeb.UserLive.AuthFlowTest do
                ~s|#user_password[aria-invalid="true"][aria-describedby="user_password-error-0"]|
              )
 
-      assert has_element?(login, "#user_password-error-0", "Invalid email or password")
+      assert has_element?(login, "#user_password-error-0", "That email and password don't match.")
       assert has_element?(login, "#user_password[phx-mounted]")
       refute has_element?(login, "#login_form_magic_email[phx-mounted]")
       refute has_element?(login, "#flash-error")

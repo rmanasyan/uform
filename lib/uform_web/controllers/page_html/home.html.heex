@@ -23,10 +23,7 @@
             Open today's session
           </.button>
         <% else %>
-          <.form for={%{}} id="demo-form" action={~p"/demo"} method="post">
-            <input type="hidden" name="today" value="" data-local-date />
-            <.button id="try-demo" type="submit" variant="primary" size="lg">Try the demo</.button>
-          </.form>
+          <.demo_form id="demo-form" button_id="try-demo" variant="primary" size="lg" />
           <.button id="hero-sign-up" size="lg" navigate={~p"/users/register"}>Sign up</.button>
         <% end %>
       </div>
@@ -308,12 +305,7 @@
           Open today's session
         </.button>
       <% else %>
-        <.form for={%{}} id="close-demo-form" action={~p"/demo"} method="post">
-          <input type="hidden" name="today" value="" data-local-date />
-          <.button id="close-try-demo" type="submit" variant="primary" size="lg">
-            Try the demo
-          </.button>
-        </.form>
+        <.demo_form id="close-demo-form" button_id="close-try-demo" variant="primary" size="lg" />
         <p class="text-sm text-ink-muted">No email needed.</p>
       <% end %>
     </div>

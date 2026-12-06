@@ -75,12 +75,14 @@ defmodule UformWeb.ReviewComponentsTest do
     end
   end
 
-  test "origin tags are in sentence case" do
+  test "origin tags are in sentence case, and skills uform added carry none" do
     text = fn origin ->
       html(&UformComponents.origin_tag/1, origin: origin) |> LazyHTML.text() |> String.trim()
     end
 
-    assert text.(:added) == "Added"
     assert text.(:user) == "Custom"
+    assert text.(:ai) == "AI"
+    assert text.(:added) == ""
+    assert text.(:kit) == ""
   end
 end

@@ -91,7 +91,7 @@ defmodule UformWeb.UserLive.Confirmation do
     else
       {:ok,
        socket
-       |> put_flash(:error, "Magic link is invalid or it has expired.")
+       |> put_flash(:error, "That link has expired or was already used. Ask for a new one below.")
        |> push_navigate(to: ~p"/users/log-in")}
     end
   end

@@ -28,7 +28,7 @@ defmodule UformWeb.DemoController do
         Logger.warning("Could not start the demo: #{inspect(reason)}")
 
         conn
-        |> put_flash(:error, "Could not start the demo. Please try again.")
+        |> put_flash(:error, "Couldn't start the demo. Try again.")
         |> redirect(to: ~p"/")
     end
   end

@@ -153,9 +153,7 @@ defmodule UformWeb.GapsLive do
     socket =
       assign(socket,
         names: PlanText.names(graph),
-        # "Added" (to the kit graph by uform) is provenance a learner can't
-        # act on, beside the verbs Add and Remove; Gaps shows only "Custom".
-        origins: graph |> PlanText.origins() |> Map.reject(fn {_key, o} -> o == :added end)
+        origins: PlanText.origins(graph)
       )
 
     case Paths.preview(scope, today) do

@@ -20,15 +20,23 @@ defmodule UformWeb.UserLive.LoginTest do
       refute html =~ "→"
     end
 
+    test "offers the demo to a visitor without an account", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/log-in")
+
+      assert has_element?(lv, "#log-in-demo-form[action='/demo'][method='post'] #log-in-try-demo")
+      assert has_element?(lv, "#log-in-demo-form input[name='today'][data-local-date]")
+    end
+
     test "sends a signed-in guest to settings, where an email keeps their progress", %{
       conn: conn
     } do
       {:ok, guest} = Uform.Accounts.create_guest()
 
-      assert {:error, {:redirect, %{to: "/users/settings", flash: flash}}} =
+      assert {:error, {:redirect, %{to: "/users/settings"} = redirect}} =
                conn |> log_in_user(guest) |> live(~p"/users/log-in")
 
-      assert flash["info"] =~ "email"
+      # Settings' own lede tells a guest to add an email; no toast repeats it
+      assert Map.get(redirect, :flash, %{}) == %{}
     end
   end
 
@@ -43,7 +51,7 @@ defmodule UformWeb.UserLive.LoginTest do
         |> render_submit()
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert html =~ "If your email is in our system"
+      assert html =~ "If that address has an account"
 
       assert Uform.Repo.get_by!(Uform.Accounts.UserToken, user_id: user.id).context ==
                "login"
@@ -57,7 +65,7 @@ defmodule UformWeb.UserLive.LoginTest do
         |> render_submit()
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert html =~ "If your email is in our system"
+      assert html =~ "If that address has an account"
     end
   end
 
@@ -88,7 +96,10 @@ defmodule UformWeb.UserLive.LoginTest do
       render_submit(form, %{user: %{remember_me: true}})
 
       conn = follow_trigger_action(form, conn)
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "Invalid email or password"
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+               "That email and password don't match."
+
       assert redirected_to(conn) == ~p"/users/log-in"
     end
   end
@@ -97,13 +108,13 @@ defmodule UformWeb.UserLive.LoginTest do
     test "redirects to registration page when the Register button is clicked", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/log-in")
 
-      {:ok, _login_live, login_html} =
+      {:ok, register_live, _html} =
         lv
         |> element("main a", "Sign up")
         |> render_click()
         |> follow_redirect(conn, ~p"/users/register")
 
-      assert login_html =~ "Register"
+      assert has_element?(register_live, "#registration_form")
     end
   end
 
@@ -114,10 +125,12 @@ defmodule UformWeb.UserLive.LoginTest do
     end
 
     test "shows login page with email filled in", %{conn: conn, user: user} do
-      {:ok, _lv, html} = live(conn, ~p"/users/log-in")
+      {:ok, lv, html} = live(conn, ~p"/users/log-in")
 
-      assert html =~ "You need to reauthenticate"
-      refute html =~ "Register"
+      refute has_element?(lv, "#log-in-demo")
+
+      assert html =~ "Log in again to change your email or password."
+      refute has_element?(lv, "#to-register")
       assert html =~ "Log in with email"
 
       assert html =~

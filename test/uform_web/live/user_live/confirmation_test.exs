@@ -60,7 +60,7 @@ defmodule UformWeb.UserLive.ConfirmationTest do
       conn = follow_trigger_action(form, conn)
 
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~
-               "User confirmed successfully"
+               "Email confirmed. You're logged in."
 
       assert Accounts.get_user!(user.id).confirmed_at
       # we are logged in now
@@ -74,7 +74,7 @@ defmodule UformWeb.UserLive.ConfirmationTest do
         live(conn, ~p"/users/log-in/#{token}")
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert html =~ "Magic link is invalid or it has expired"
+      assert html =~ "That link has expired or was already used."
     end
 
     test "logs confirmed user in without changing confirmed_at", %{
@@ -94,7 +94,7 @@ defmodule UformWeb.UserLive.ConfirmationTest do
       conn = follow_trigger_action(form, conn)
 
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~
-               "Welcome back!"
+               "Logged in."
 
       assert Accounts.get_user!(user.id).confirmed_at == user.confirmed_at
 
@@ -105,7 +105,7 @@ defmodule UformWeb.UserLive.ConfirmationTest do
         live(conn, ~p"/users/log-in/#{token}")
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert html =~ "Magic link is invalid or it has expired"
+      assert html =~ "That link has expired or was already used."
     end
 
     test "raises error for invalid token", %{conn: conn} do
@@ -113,7 +113,7 @@ defmodule UformWeb.UserLive.ConfirmationTest do
         live(conn, ~p"/users/log-in/invalid-token")
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert html =~ "Magic link is invalid or it has expired"
+      assert html =~ "That link has expired or was already used."
     end
   end
 end

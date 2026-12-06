@@ -13,7 +13,7 @@ defmodule UformWeb.UserLive.Settings do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} width="narrow" active={:settings}>
       <.header>
-        Account Settings
+        Settings
         <:subtitle :if={@guest}>
           You're trying the demo. Add your email to keep your path and progress.
         </:subtitle>
@@ -49,7 +49,7 @@ defmodule UformWeb.UserLive.Settings do
               phx-disable-with="Sending…"
               class="max-sm:w-full"
             >
-              {if @guest, do: "Add email", else: "Change Email"}
+              {if @guest, do: "Add email", else: "Change email"}
             </.button>
           </.form>
         </.panel>
@@ -93,7 +93,7 @@ defmodule UformWeb.UserLive.Settings do
               phx-debounce="blur"
             />
             <.button id="update-password" phx-disable-with="Saving…" class="max-sm:w-full">
-              Save Password
+              Save password
             </.button>
           </.form>
         </.panel>
@@ -107,10 +107,14 @@ defmodule UformWeb.UserLive.Settings do
     socket =
       case Accounts.update_user_email(socket.assigns.current_scope.user, token) do
         {:ok, _user} ->
-          put_flash(socket, :info, "Email changed successfully.")
+          put_flash(socket, :info, "Email changed.")
 
         {:error, _} ->
-          put_flash(socket, :error, "Email change link is invalid or it has expired.")
+          put_flash(
+            socket,
+            :error,
+            "That link has expired or was already used. Change your email again for a new one."
+          )
       end
 
     {:ok, push_navigate(socket, to: ~p"/users/settings")}
@@ -158,7 +162,7 @@ defmodule UformWeb.UserLive.Settings do
           &url(~p"/users/settings/confirm-email/#{&1}")
         )
 
-        info = "A link to confirm your email change has been sent to the new address."
+        info = "Check your new address for the link that confirms the change."
         {:noreply, socket |> put_flash(:info, info)}
 
       changeset ->

@@ -17,7 +17,7 @@ defmodule UformWeb.UserLive.Login do
         Log in
         <:subtitle>
           <%= if @current_scope do %>
-            You need to reauthenticate to change your email or password.
+            Log in again to change your email or password.
           <% else %>
             No account yet?
             <.text_link id="to-register" navigate={~p"/users/register"}>Sign up</.text_link>
@@ -64,7 +64,7 @@ defmodule UformWeb.UserLive.Login do
           {elem(@notice, 1)} Open the link on this device to log in here.
         </.toast>
 
-        <section id="password-login" class="mt-8 border-t border-line pt-4">
+        <section id="password-login" class="mt-6 border-t border-line pt-6">
           <h2 id="password-login-title" class="text-base">
             <button
               id="password-login-toggle"
@@ -127,6 +127,13 @@ defmodule UformWeb.UserLive.Login do
               </div>
             </.form>
           </div>
+        </section>
+
+        <section :if={!@current_scope} id="log-in-demo" class="mt-6 border-t border-line pt-6">
+          <p class="text-sm text-ink-muted text-pretty">
+            Just looking? Try uform on a sample learner's plan. No email needed.
+          </p>
+          <.demo_form id="log-in-demo-form" button_id="log-in-try-demo" class="mt-3" />
         </section>
 
         <div
@@ -197,16 +204,10 @@ defmodule UformWeb.UserLive.Login do
   defp floating_flash(flash, nil), do: flash
 
   # A guest has no email or password to log in again with: Settings is where
-  # they add an email to keep their progress.
+  # they add an email to keep their progress, and its lede says so.
   @impl true
   def mount(_params, _session, %{assigns: %{current_scope: %{user: %User{guest: true}}}} = socket) do
-    {:ok,
-     socket
-     |> put_flash(
-       :info,
-       "You're using the demo as a guest. Add your email here to keep your progress."
-     )
-     |> redirect(to: ~p"/users/settings")}
+    {:ok, redirect(socket, to: ~p"/users/settings")}
   end
 
   def mount(_params, _session, socket) do
@@ -257,8 +258,8 @@ defmodule UformWeb.UserLive.Login do
       )
     end
 
-    info =
-      "If your email is in our system, you will receive instructions for logging in shortly."
+    # never says whether the address has an account
+    info = "If that address has an account, a link is on its way."
 
     {:noreply,
      socket

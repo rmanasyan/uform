@@ -164,6 +164,9 @@ defmodule UformWeb.Dev.StyleguideLive do
             <.button variant="primary" size="lg">Try the demo</.button>
             <.button size="sm" href="#sg-buttons">A link as a button</.button>
           </.guide_row>
+          <.guide_row title="Try the demo: a form that posts to /demo">
+            <.demo_form id="sg-demo-form" button_id="sg-try-demo" />
+          </.guide_row>
         </.guide_section>
 
         <.guide_section id="sg-forms" title="Form controls">

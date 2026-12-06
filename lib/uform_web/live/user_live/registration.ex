@@ -11,8 +11,7 @@ defmodule UformWeb.UserLive.Registration do
       <.header>
         Sign up
         <:subtitle>
-          Registered before?
-          <.text_link id="to-log-in" navigate={~p"/users/log-in"}>Log in</.text_link>
+          Have an account? <.text_link id="to-log-in" navigate={~p"/users/log-in"}>Log in</.text_link>
         </:subtitle>
       </.header>
 
@@ -45,6 +44,13 @@ defmodule UformWeb.UserLive.Registration do
             Sign up
           </.button>
         </.form>
+
+        <section id="sign-up-demo" class="mt-6 border-t border-line pt-6">
+          <p class="text-sm text-ink-muted text-pretty">
+            Just looking? Try uform on a sample learner's plan. No email needed.
+          </p>
+          <.demo_form id="sign-up-demo-form" button_id="sign-up-try-demo" class="mt-3" />
+        </section>
       </div>
     </Layouts.app>
     """
@@ -75,10 +81,7 @@ defmodule UformWeb.UserLive.Registration do
 
         {:noreply,
          socket
-         |> put_flash(
-           :info,
-           "An email was sent to #{user.email}, please access it to confirm your account."
-         )
+         |> put_flash(:info, "uform sent a link to #{user.email}.")
          |> put_flash(:email, user.email)
          |> push_navigate(to: ~p"/users/log-in")}
 
