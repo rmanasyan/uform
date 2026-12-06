@@ -14,7 +14,7 @@ defmodule Uform.Coach.TransferNotes do
   use Ecto.Schema
   import Ecto.Changeset
 
-  alias Uform.Coach.{DocLinks, Text}
+  alias Uform.Coach.{DocLinks, Schema, Text}
 
   @actions [:keep, :shorten, :skip]
   @max_text 280
@@ -56,49 +56,37 @@ defmodule Uform.Coach.TransferNotes do
 
   @doc """
   The JSON schema the model's answer must fit. `from` is one of `known_keys`
-  or `"experience"`.
+  or `"experience"`. Properties go out in order (`Uform.Coach.Schema.object/1`):
+  what carries over, what differs and what to watch for before the call on
+  the estimate (`adjust`), then the micro-task and the links.
   """
   @spec json_schema([String.t()]) :: map()
   def json_schema(known_keys) when is_list(known_keys) do
     strings = %{"type" => "array", "items" => %{"type" => "string"}}
 
-    %{
-      "type" => "object",
-      "additionalProperties" => false,
-      "required" => ~w(carries_over differs pitfalls adjust micro_task doc_links),
-      "properties" => %{
-        "carries_over" => %{
-          "type" => "array",
-          "items" =>
-            object(%{
-              "from" => %{"type" => "string", "enum" => known_keys ++ ["experience"]},
-              "note" => %{"type" => "string"}
-            })
-        },
-        "differs" => strings,
-        "pitfalls" => strings,
-        "adjust" =>
-          object(%{
-            "action" => %{"type" => "string", "enum" => Enum.map(@actions, &Atom.to_string/1)},
-            "pct" => %{"type" => "integer"},
-            "reason" => %{"type" => "string"}
-          }),
-        "micro_task" => %{"type" => "string"},
-        "doc_links" => %{
-          "type" => "array",
-          "items" => object(%{"title" => %{"type" => "string"}, "url" => %{"type" => "string"}})
-        }
-      }
-    }
-  end
+    carry =
+      Schema.object([
+        {"from", %{"type" => "string", "enum" => known_keys ++ ["experience"]}},
+        {"note", %{"type" => "string"}}
+      ])
 
-  defp object(properties) do
-    %{
-      "type" => "object",
-      "additionalProperties" => false,
-      "required" => Map.keys(properties),
-      "properties" => properties
-    }
+    adjust =
+      Schema.object([
+        {"action", %{"type" => "string", "enum" => Enum.map(@actions, &Atom.to_string/1)}},
+        {"pct", %{"type" => "integer"}},
+        {"reason", %{"type" => "string"}}
+      ])
+
+    link = Schema.object([{"title", %{"type" => "string"}}, {"url", %{"type" => "string"}}])
+
+    Schema.object([
+      {"carries_over", %{"type" => "array", "items" => carry}},
+      {"differs", strings},
+      {"pitfalls", strings},
+      {"adjust", adjust},
+      {"micro_task", %{"type" => "string"}},
+      {"doc_links", %{"type" => "array", "items" => link}}
+    ])
   end
 
   @doc "Clamps and validates the decoded answer. `known_keys` are the skills `from` may name."
