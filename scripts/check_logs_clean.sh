@@ -29,8 +29,11 @@
 #             commit's author email (on the logs only its GitHub id is used)
 #   hostname  $LEAK_CHECK_HOSTNAME, else `scutil --get LocalHostName`, else
 #             `hostname`; skipped when shorter than 4 characters or localhost
-#   user      the basename of $HOME; as a bare word it's checked only when
-#             $HOME is under /Users/, because CI's user, `runner`, is an
+#   home      $LEAK_CHECK_HOME, else $HOME when it's under /Users/ (the Mac
+#             the logs were written on). CI's /home/runner isn't the owner's
+#             home and the logs mention it legitimately, so it's skipped.
+#   user      the home's basename; as a bare word it's checked only for a
+#             home under /Users/, because a user like `runner` can be an
 #             ordinary word
 #
 # The logs are JSON, so most patterns run on a decoded copy of each file:
@@ -82,12 +85,15 @@ case $(lower "$host") in localhost | localhost.*) host= ;; esac
 [ ${#host} -ge 4 ] || host=
 host_re=$(ere "$host")
 
-user=${HOME:-}
-user=${user%/}
+home=${LEAK_CHECK_HOME:-}
+if [ -z "$home" ]; then
+  case ${HOME:-} in /Users/*) home=$HOME ;; esac
+fi
+user=${home%/}
 user=${user##*/}
 case $user in '' | . | .. | *[!A-Za-z0-9._-]*) user= ;; esac
 user_re=$(ere "$user")
-case ${HOME:-} in /Users/*) bare_user=$user ;; *) bare_user= ;; esac
+case $home in /Users/*) bare_user=$user ;; *) bare_user= ;; esac
 
 github_id=
 case $email in

@@ -300,7 +300,8 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
       {"HOME", @home},
       {"LEAK_CHECK_NAME", @name},
       {"LEAK_CHECK_EMAIL", @email},
-      {"LEAK_CHECK_HOSTNAME", @hostname}
+      {"LEAK_CHECK_HOSTNAME", @hostname},
+      {"LEAK_CHECK_HOME", @home}
     ]
 
     assert {"", 0} =

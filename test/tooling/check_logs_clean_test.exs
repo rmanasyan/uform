@@ -12,6 +12,7 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
   # A fake owner, passed in through the environment.
   @env [
     {"HOME", "/Users/adaq"},
+    {"LEAK_CHECK_HOME", "/Users/adaq"},
     {"LEAK_CHECK_NAME", "Ada Quill"},
     {"LEAK_CHECK_EMAIL", "4242424+adaq@users.noreply.github.com"},
     {"LEAK_CHECK_HOSTNAME", "Adas-MacBook-Pro"}
@@ -211,13 +212,39 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
     {out, status} =
       System.cmd("sh", [@script, "--tracked"],
         cd: dir,
-        env: @git_env ++ @env,
+        # The owner's home from $HOME this time, not LEAK_CHECK_HOME.
+        env: @git_env ++ List.keystore(@env, "LEAK_CHECK_HOME", 0, {"LEAK_CHECK_HOME", nil}),
         stderr_to_stdout: true
       )
 
     assert status == 1
     assert out =~ "notes.md:1: home-path\n"
     assert out =~ "notes.md:1: owner-name\n"
+  end
+
+  describe "the home on CI" do
+    setup %{dir: dir} do
+      path = Path.join(dir, "ci.jsonl")
+      File.write!(path, ~s({"t":"checked out to /home/runner/work/x in -home-runner-work"}\n))
+
+      env =
+        @env
+        |> List.keystore("HOME", 0, {"HOME", "/home/runner"})
+        |> List.keystore("LEAK_CHECK_HOME", 0, {"LEAK_CHECK_HOME", nil})
+
+      %{path: path, env: env}
+    end
+
+    test "is skipped: the runner's home isn't the owner's", %{path: path, env: env} do
+      assert {"", 0} = System.cmd("sh", [@script, path], env: env, stderr_to_stdout: true)
+    end
+
+    test "is checked when LEAK_CHECK_HOME names it", %{path: path, env: env} do
+      env = List.keystore(env, "LEAK_CHECK_HOME", 0, {"LEAK_CHECK_HOME", "/home/runner"})
+
+      assert {out, 1} = System.cmd("sh", [@script, path], env: env, stderr_to_stdout: true)
+      assert out == "#{path}:1: home-path\n"
+    end
   end
 
   test "passes the repo as committed" do
