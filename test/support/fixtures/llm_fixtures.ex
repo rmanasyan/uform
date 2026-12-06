@@ -20,6 +20,20 @@ defmodule Uform.LLMFixtures do
     response
   end
 
+  @doc """
+  The `:transfer_notes` response with the answer's top-level fields replaced
+  by `changes` (string keys), for a test that needs to tell two answers apart.
+  """
+  @spec notes_response(%{optional(String.t()) => term()}) :: Response.t()
+  def notes_response(changes) do
+    body = :transfer_notes |> Fake.fixture_path() |> File.read!() |> Jason.decode!()
+    [block | rest] = body["content"]
+    text = block["text"] |> Jason.decode!() |> Map.merge(changes) |> Jason.encode!()
+
+    {:ok, response} = Response.from_api(%{body | "content" => [%{block | "text" => text} | rest]})
+    response
+  end
+
   @doc "`{:error, %Uform.LLM.Error{}}` for `reason`, as an adapter returns it."
   @spec error(Error.reason()) :: {:error, Error.t()}
   def error(reason), do: {:error, Error.new(reason)}

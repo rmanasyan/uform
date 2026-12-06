@@ -28,13 +28,24 @@ defmodule UformWeb.TodayLive do
   with the rest, so a reload keeps it), the line above "I missed yesterday"
   says so. The button still acts: a press records nothing new
   (`Uform.Paths.log_missed/2` is idempotent) and says where the plan stands.
+
+  The coach's transfer notes for the current step sit in `#coach-notes`, in
+  the session panel under the step's actions and notice. `@notes` maps a
+  step id to its `Uform.Coach.Result` (or `:loading` while the call runs).
+  Each load asks for the current step's notes once: a stored answer is shown
+  as it is, otherwise one `start_async` call goes out, and a reload mid-call
+  or a second press of "Ask again" starts nothing. An answer is stored under
+  the id it was asked for, so one that arrives after Mark done never shows on
+  the next step; it is cached on its own step for later.
   """
   use UformWeb, :live_view
 
   import UformWeb.PathComponents
 
+  alias Uform.Coach
+  alias Uform.Coach.Result
   alias Uform.Paths
-  alias Uform.Paths.Progress
+  alias Uform.Paths.{PathStep, Progress}
   alias Uform.Planning.Schedule
   alias Uform.Profiles
   alias UformWeb.{PlanText, PlanUpdates}
@@ -47,7 +58,8 @@ defmodule UformWeb.TodayLive do
         status: :loading,
         progress: nil,
         notice: nil,
-        missed_yesterday?: false
+        missed_yesterday?: false,
+        notes: %{}
       )
 
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
@@ -110,10 +122,42 @@ defmodule UformWeb.TodayLive do
     end
   end
 
+  # Asks the coach again, for the current step only and not while it is
+  # already asking: a second press changes nothing.
+  def handle_event(
+        "refresh_notes",
+        %{"id" => id},
+        %{assigns: %{status: :ready, progress: %Progress{next_step: %PathStep{id: id}}}} = socket
+      )
+      when is_binary(id) do
+    case socket.assigns.notes do
+      %{^id => :loading} -> {:noreply, socket}
+      _notes -> {:noreply, start_notes(socket, id)}
+    end
+  end
+
+  def handle_event("refresh_notes", _params, socket), do: {:noreply, socket}
+
   # Malformed params (no step id), or a step action with nothing loaded,
   # change nothing; the flash says so.
   def handle_event(event, _params, socket) when event in ~w(done skip log),
     do: {:noreply, refuse(socket, "That step isn't on your path.")}
+
+  @impl true
+  def handle_async({:notes, id}, {:ok, {:ok, %Result{} = result}}, socket),
+    do: {:noreply, update(socket, :notes, &Map.put(&1, id, result))}
+
+  # the step is gone (replanned away): nothing to show for it
+  def handle_async({:notes, id}, {:ok, {:error, :not_found}}, socket),
+    do: {:noreply, update(socket, :notes, &Map.delete(&1, id))}
+
+  # a crashed task (a coach bug) still shows the standard notes
+  def handle_async({:notes, id}, {:exit, _reason}, socket) do
+    case Coach.transfer_notes_fallback(socket.assigns.current_scope, id, :unavailable) do
+      {:ok, %Result{} = result} -> {:noreply, update(socket, :notes, &Map.put(&1, id, result))}
+      {:error, :not_found} -> {:noreply, update(socket, :notes, &Map.delete(&1, id))}
+    end
+  end
 
   @impl true
   def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, load(socket)}
@@ -127,9 +171,34 @@ defmodule UformWeb.TodayLive do
     socket = assign(socket, missed_yesterday?: Paths.missed_on?(scope, Date.add(today, -1)))
 
     case Paths.progress(scope, today) do
-      {:ok, progress} -> assign_progress(socket, progress)
+      {:ok, progress} -> socket |> assign_progress(progress) |> ensure_notes()
       {:error, missing} -> assign(socket, status: missing, progress: nil)
     end
+  end
+
+  # The current step's notes: kept if already known (or being asked for),
+  # else the stored ones, else one call.
+  defp ensure_notes(
+         %{assigns: %{progress: %Progress{next_step: %PathStep{id: id} = step}, notes: notes}} =
+           socket
+       ) do
+    cond do
+      is_map_key(notes, id) -> socket
+      cached = Coach.cached_notes(step) -> assign(socket, notes: Map.put(notes, id, cached))
+      true -> start_notes(socket, id)
+    end
+  end
+
+  defp ensure_notes(socket), do: socket
+
+  defp start_notes(socket, id) do
+    scope = socket.assigns.current_scope
+
+    socket
+    |> update(:notes, &Map.put(&1, id, :loading))
+    |> start_async({:notes, id}, fn -> Coach.transfer_notes(scope, id) end,
+      supervisor: Uform.TaskSupervisor
+    )
   end
 
   defp assign_progress(socket, progress) do
@@ -396,6 +465,7 @@ defmodule UformWeb.TodayLive do
             names={@names}
             origins={@origins}
             today={@today}
+            notes={@notes[@progress.next_step.id]}
             notice={@notice}
             missed_yesterday?={@missed_yesterday?}
           />
@@ -421,6 +491,7 @@ defmodule UformWeb.TodayLive do
   attr :names, :map, required: true
   attr :origins, :map, required: true
   attr :today, Date, required: true
+  attr :notes, :any, default: nil, doc: "the current step's `Result`, or `:loading`"
   attr :notice, :map, default: nil
   attr :missed_yesterday?, :boolean, default: false
 
@@ -475,6 +546,14 @@ defmodule UformWeb.TodayLive do
         </:actions>
       </.path_step>
       <.notice_toast :if={@notice && @notice.at == :step} notice={@notice} inset class="sm:px-6" />
+      <.coach_notes
+        :if={@notes}
+        id="coach-notes"
+        result={@notes}
+        step_id={@step.id}
+        names={@names}
+        class="border-t border-line px-4 py-4 sm:px-6"
+      />
       <%!-- The line comes first, in the DOM and on screen, and always holds a
            sentence, so pressing the button never moves it: on phones the
            line keeps two lines' height on its own row, from sm the button

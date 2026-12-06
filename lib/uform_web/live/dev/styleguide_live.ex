@@ -7,6 +7,8 @@ defmodule UformWeb.Dev.StyleguideLive do
   """
   use UformWeb, :live_view
 
+  alias Uform.Coach.{Result, TransferNotes}
+
   # {role, [{token, class}]}, in the order docs/design.md lists them.
   @tokens [
     {"Surfaces", [{"canvas", "bg-canvas"}, {"surface", "bg-surface"}, {"sunk", "bg-sunk"}]},
@@ -63,6 +65,7 @@ defmodule UformWeb.Dev.StyleguideLive do
        tokens: @tokens,
        today: Date.utc_today(),
        pace: "steady",
+       note_names: %{"reactjs" => "React.js"},
        form: form,
        sheet_open?: false,
        diff: @sample_diff,
@@ -438,6 +441,38 @@ defmodule UformWeb.Dev.StyleguideLive do
           </.panel>
         </.guide_section>
 
+        <.guide_section id="sg-coach-notes" title="Coach notes">
+          <div class="grid max-w-5xl gap-6 md:grid-cols-2">
+            <.coach_notes
+              id="sg-notes-loading"
+              result={:loading}
+              step_id="sg-1"
+              class="rounded-card p-4"
+            />
+            <.coach_notes
+              id="sg-notes-ai"
+              result={sample_notes(:ai, nil)}
+              step_id="sg-2"
+              names={@note_names}
+              class="rounded-card p-4"
+            />
+            <.coach_notes
+              id="sg-notes-cached"
+              result={sample_notes(:cached, :timeout)}
+              step_id="sg-3"
+              names={@note_names}
+              class="rounded-card p-4"
+            />
+            <.coach_notes
+              id="sg-notes-fallback"
+              result={sample_notes(:fallback, :overloaded)}
+              step_id="sg-4"
+              names={@note_names}
+              class="rounded-card p-4"
+            />
+          </div>
+        </.guide_section>
+
         <.guide_section id="sg-budget" title="Budget, progress and figures">
           <div class="grid max-w-4xl gap-x-12 gap-y-8 md:grid-cols-2">
             <.budget_meter
@@ -623,5 +658,32 @@ defmodule UformWeb.Dev.StyleguideLive do
       <div class="flex flex-wrap items-center gap-3">{render_slot(@inner_block)}</div>
     </div>
     """
+  end
+
+  # A saved answer's shape, for the coach-notes states.
+  defp sample_notes(status, reason) do
+    notes =
+      TransferNotes.load(%{
+        "carries_over" => [
+          %{
+            "from" => "reactjs",
+            "note" => "Components, props and state map onto function components and assigns."
+          },
+          %{"from" => "experience", "note" => "You already think in events and async updates."}
+        ],
+        "differs" => ["State lives on the server, not in the browser."],
+        "pitfalls" => ["Keeping UI-only state on the server when CSS would do."],
+        "adjust" => %{
+          "action" => "shorten",
+          "pct" => 20,
+          "reason" => "You can skim the first half."
+        },
+        "micro_task" => "Build a counter LiveView with one button.",
+        "doc_links" => [
+          %{"title" => "LiveView docs", "url" => "https://hexdocs.pm/phoenix_live_view"}
+        ]
+      })
+
+    %Result{status: status, value: notes, reason: reason}
   end
 end

@@ -33,6 +33,7 @@ defmodule UformWeb.PathComponents do
   attr :scale_minutes, :integer, default: nil, doc: "a row's bar scale: the list's longest"
   attr :class, :any, default: nil
   slot :actions
+  slot :inner_block, doc: "extra content under the step's text, e.g. coach notes"
 
   def path_step(assigns) do
     step = assigns.step
@@ -72,6 +73,7 @@ defmodule UformWeb.PathComponents do
       class={@class}
     >
       <:actions :if={@actions != []}>{render_slot(@actions)}</:actions>
+      {render_slot(@inner_block)}
     </.step_card>
     """
   end

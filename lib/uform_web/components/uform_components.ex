@@ -21,8 +21,8 @@ defmodule UformWeb.UformComponents do
     only: [button: 1, icon: 1, error: 1, spinner: 1, translate_error: 1]
 
   alias Phoenix.LiveView.JS
-  alias UformWeb.CoreComponents
-  alias UformWeb.Format
+  alias Uform.Coach.{DocLinks, Result}
+  alias UformWeb.{CoachText, CoreComponents, Format}
 
   ## Layout primitives
 
@@ -695,7 +695,9 @@ defmodule UformWeb.UformComponents do
   `frame` (default `true`) draws the step as its own card. Pass
   `frame={false}` for a row inside a surface that already frames it (a
   panel, or a list divided by lines); the caller then sets the padding and
-  the current row's tint (`bg-sun-soft`).
+  the current row's tint (`bg-sun-soft`). The `inner_block` draws under the
+  whole step, below its actions (coach notes); it brings its own top margin,
+  so an empty one leaves no gap.
   """
   attr :id, :string, required: true
   attr :position, :integer, default: nil
@@ -883,7 +885,6 @@ defmodule UformWeb.UformComponents do
             />
           </p>
           <.step_why :if={!@folded} note={@note} reasons={@reasons} />
-          {render_slot(@inner_block)}
           <div
             :if={@lead and @actions != []}
             class="mt-5 flex flex-wrap items-center gap-2"
@@ -928,6 +929,10 @@ defmodule UformWeb.UformComponents do
         </div>
         <div :if={@why} id={"#{@id}-why"} class="col-start-2 hidden pb-1">
           <.step_why note={@note} reasons={@reasons} />
+        </div>
+        <%!-- anything a screen adds under the whole step (coach notes) --%>
+        <div :if={@inner_block != []} class="col-start-2 min-w-0 sm:col-end-4">
+          {render_slot(@inner_block)}
         </div>
       </div>
     </article>
@@ -1206,6 +1211,130 @@ defmodule UformWeb.UformComponents do
     </span>
     """
   end
+
+  @doc """
+  The coach's transfer notes for one step, on the AI tint: a status badge
+  (`:ai`, `:cached`, `:fallback`, or `:loading` over skeleton rows while the
+  call runs), what carries over from skills the learner knows, what works
+  differently, what to watch out for, a short micro-task, the advisory
+  adjustment (`UformWeb.CoachText.adjust/1`), and the allow-listed links.
+
+  `result` is a `Uform.Coach.Result` holding `Uform.Coach.TransferNotes`, or
+  `:loading`. `names` maps skill keys to names. All text is the model's, so
+  it is escaped, and a link shows only if `Uform.Coach.DocLinks.allowed?/1`
+  says so, even when the notes were stored. "Ask again" sends
+  `refresh_notes` with the step's id and is disabled while loading. `class`
+  is the surface's spacing: the caller decides how it sits.
+  """
+  attr :id, :string, required: true
+  attr :result, :any, required: true, doc: "a `Uform.Coach.Result`, or `:loading`"
+  attr :step_id, :string, required: true
+  attr :names, :map, default: %{}
+  attr :class, :any, default: nil
+
+  def coach_notes(assigns) do
+    {status, reason, notes} =
+      case assigns.result do
+        :loading -> {:loading, nil, nil}
+        %Result{status: status, reason: reason, value: notes} -> {status, reason, notes}
+      end
+
+    assigns =
+      assign(assigns,
+        status: status,
+        reason: reason && CoachText.reason(reason),
+        notes: notes,
+        adjust: notes && CoachText.adjust(notes.adjust),
+        links: if(notes, do: Enum.filter(notes.doc_links, &DocLinks.allowed?(&1.url)), else: [])
+      )
+
+    ~H"""
+    <section
+      id={@id}
+      aria-label={gettext("Coach notes")}
+      data-step-id={@step_id}
+      class={["bg-ai-soft text-ai-soft-ink", @class]}
+    >
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} />
+        <.button
+          id={"#{@id}-refresh"}
+          variant="ghost"
+          size="sm"
+          phx-click="refresh_notes"
+          phx-value-id={@step_id}
+          disabled={@status == :loading}
+          class="-mr-3"
+        >
+          {gettext("Ask again")}
+        </.button>
+      </div>
+      <div :if={@status == :loading} class="mt-3 space-y-2.5" aria-hidden="true">
+        <div class="skeleton skeleton-on-tint h-4 w-full max-w-md" />
+        <div class="skeleton skeleton-on-tint h-4 w-full max-w-sm" />
+        <div class="skeleton skeleton-on-tint h-4 w-3/5 max-w-xs" />
+      </div>
+      <div :if={@notes} class="mt-3 space-y-4 text-sm">
+        <div :if={@notes.carries_over != []} id={"#{@id}-carries"}>
+          <h4 class="font-medium">{gettext("Carries over")}</h4>
+          <ul class="mt-1 space-y-1">
+            <li :for={item <- @notes.carries_over}>
+              <span class="font-medium">{gettext("from")} {from_name(item.from, @names)}:</span>
+              {item.note}
+            </li>
+          </ul>
+        </div>
+        <.notes_list
+          :if={@notes.differs != []}
+          id={"#{@id}-differs"}
+          title={gettext("Works differently")}
+          items={@notes.differs}
+        />
+        <.notes_list
+          :if={@notes.pitfalls != []}
+          id={"#{@id}-pitfalls"}
+          title={gettext("Watch out for")}
+          items={@notes.pitfalls}
+        />
+        <div :if={@notes.micro_task} id={"#{@id}-task"}>
+          <h4 class="font-medium">{gettext("Try this")}</h4>
+          <p class="mt-1">{@notes.micro_task}</p>
+        </div>
+        <p :if={@adjust} id={"#{@id}-adjust"} class="border-t border-current/15 pt-3">{@adjust}</p>
+        <ul :if={@links != []} id={"#{@id}-links"} class="flex flex-wrap gap-x-4 gap-y-1">
+          <li :for={link <- @links}>
+            <a
+              href={String.trim(link.url)}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-medium underline decoration-current/40 underline-offset-2 transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current"
+            >
+              {link.title}<span class="sr-only"> ({gettext("opens in a new tab")})</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :items, :list, required: true
+
+  defp notes_list(assigns) do
+    ~H"""
+    <div id={@id}>
+      <h4 class="font-medium">{@title}</h4>
+      <ul class="mt-1 list-disc space-y-1 pl-5">
+        <li :for={item <- @items}>{item}</li>
+      </ul>
+    </div>
+    """
+  end
+
+  defp from_name("experience", _names), do: gettext("your experience")
+  defp from_name(key, names), do: Map.get(names, key, key)
 
   ## Replans
 

@@ -17,11 +17,21 @@ defmodule UformWeb.PathLive do
   row's Skip (or, after the last one, to the skipped step's Restore), and
   restoring moves it to the restored row's Skip: the `"focus"` event, which
   `app.js` handles once the page is patched.
+
+  Each pending row has a "Show coach notes" toggle. Opening a step with no
+  notes yet asks the coach once (`start_async`, keyed by the step); a stored
+  answer shows without a call, and closing and reopening a row, or a reload
+  mid-call, asks nothing more. `@notes` maps a step id to its
+  `Uform.Coach.Result` (or `:loading`) and `@open_notes` is the set of open
+  rows. Ids from the page are checked against the loaded path's pending
+  steps; anything else changes nothing.
   """
   use UformWeb, :live_view
 
   import UformWeb.PathComponents
 
+  alias Uform.Coach
+  alias Uform.Coach.Result
   alias Uform.Paths
   alias Uform.Paths.{PathStep, Progress}
   alias Uform.Planning.Schedule
@@ -32,7 +42,14 @@ defmodule UformWeb.PathLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    socket = assign(socket, page_title: "Path", status: :loading)
+    socket =
+      assign(socket,
+        page_title: "Path",
+        status: :loading,
+        notes: %{},
+        open_notes: MapSet.new()
+      )
+
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
   end
 
@@ -104,6 +121,44 @@ defmodule UformWeb.PathLive do
   def handle_event("restore_step", _params, socket),
     do: {:noreply, put_flash(socket, :error, "That step can't be restored.")}
 
+  def handle_event("toggle_notes", %{"id" => id}, socket) when is_binary(id) do
+    case pending_step(socket.assigns, id) do
+      %PathStep{} = step -> {:noreply, toggle_notes(socket, step)}
+      nil -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("toggle_notes", _params, socket), do: {:noreply, socket}
+
+  # Asks again for an open row, unless it is already asking.
+  def handle_event("refresh_notes", %{"id" => id}, socket) when is_binary(id) do
+    open? = MapSet.member?(socket.assigns.open_notes, id)
+
+    case {open?, pending_step(socket.assigns, id), socket.assigns.notes} do
+      {true, %PathStep{}, %{^id => :loading}} -> {:noreply, socket}
+      {true, %PathStep{}, _notes} -> {:noreply, start_notes(socket, id)}
+      _unknown -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("refresh_notes", _params, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_async({:notes, id}, {:ok, {:ok, %Result{} = result}}, socket),
+    do: {:noreply, update(socket, :notes, &Map.put(&1, id, result))}
+
+  # the step is gone (replanned away): nothing to show for it
+  def handle_async({:notes, id}, {:ok, {:error, :not_found}}, socket),
+    do: {:noreply, update(socket, :notes, &Map.delete(&1, id))}
+
+  # a crashed task (a coach bug) still shows the standard notes
+  def handle_async({:notes, id}, {:exit, _reason}, socket) do
+    case Coach.transfer_notes_fallback(socket.assigns.current_scope, id, :unavailable) do
+      {:ok, %Result{} = result} -> {:noreply, update(socket, :notes, &Map.put(&1, id, result))}
+      {:error, :not_found} -> {:noreply, update(socket, :notes, &Map.delete(&1, id))}
+    end
+  end
+
   @impl true
   def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, load(socket)}
   def handle_info({:path_changed, _path_id}, socket), do: {:noreply, load(socket)}
@@ -134,6 +189,42 @@ defmodule UformWeb.PathLive do
       origins: PlanText.origins(graph),
       planned: planned,
       skipped: skipped
+    )
+  end
+
+  ## Coach notes
+
+  # A pending step of the loaded path, or nil: the only ids notes are asked for.
+  defp pending_step(%{status: :ready, progress: %Progress{path: path}}, id),
+    do: Enum.find(path.steps, &(&1.id == id and &1.status == :pending))
+
+  defp pending_step(_assigns, _id), do: nil
+
+  defp toggle_notes(socket, %PathStep{id: id} = step) do
+    %{open_notes: open, notes: notes} = socket.assigns
+
+    cond do
+      MapSet.member?(open, id) ->
+        assign(socket, open_notes: MapSet.delete(open, id))
+
+      is_map_key(notes, id) ->
+        assign(socket, open_notes: MapSet.put(open, id))
+
+      cached = Coach.cached_notes(step) ->
+        assign(socket, open_notes: MapSet.put(open, id), notes: Map.put(notes, id, cached))
+
+      true ->
+        socket |> assign(open_notes: MapSet.put(open, id)) |> start_notes(id)
+    end
+  end
+
+  defp start_notes(socket, id) do
+    scope = socket.assigns.current_scope
+
+    socket
+    |> update(:notes, &Map.put(&1, id, :loading))
+    |> start_async({:notes, id}, fn -> Coach.transfer_notes(scope, id) end,
+      supervisor: Uform.TaskSupervisor
     )
   end
 
@@ -212,6 +303,11 @@ defmodule UformWeb.PathLive do
 
   defp after_skip(_assigns, step), do: "#restore-#{step.id}"
 
+  defp notes_toggle_label(open_notes, step) do
+    verb = if MapSet.member?(open_notes, step.id), do: "Hide", else: "Show"
+    "#{verb} coach notes: #{step.name}"
+  end
+
   defp next_step_id(%Progress{next_step: nil}), do: nil
   defp next_step_id(%Progress{next_step: step}), do: step.id
 
@@ -257,7 +353,14 @@ defmodule UformWeb.PathLive do
         <% :ready -> %>
           <div class="space-y-10">
             <.plan_fit progress={@progress} deadline={@deadline} today={@today} />
-            <.steps planned={@planned} progress={@progress} names={@names} origins={@origins} />
+            <.steps
+              planned={@planned}
+              progress={@progress}
+              names={@names}
+              origins={@origins}
+              notes={@notes}
+              open_notes={@open_notes}
+            />
             <.skipped :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
           </div>
       <% end %>
@@ -357,6 +460,8 @@ defmodule UformWeb.PathLive do
   attr :progress, Progress, required: true
   attr :names, :map, required: true
   attr :origins, :map, required: true
+  attr :notes, :map, required: true, doc: "step id to its coach `Result`, or `:loading`"
+  attr :open_notes, :any, required: true, doc: "the ids of the rows with their notes open"
 
   defp steps(assigns) do
     next_step_id = next_step_id(assigns.progress)
@@ -412,6 +517,20 @@ defmodule UformWeb.PathLive do
             >
               <:actions :if={step.status == :pending}>
                 <.button
+                  id={"notes-toggle-#{step.id}"}
+                  variant="ghost"
+                  size="sm"
+                  phx-click="toggle_notes"
+                  phx-value-id={step.id}
+                  aria-expanded={to_string(MapSet.member?(@open_notes, step.id))}
+                  aria-controls={"notes-#{step.id}"}
+                  aria-label={notes_toggle_label(@open_notes, step)}
+                >
+                  {if MapSet.member?(@open_notes, step.id),
+                    do: "Hide coach notes",
+                    else: "Show coach notes"}
+                </.button>
+                <.button
                   id={"skip-#{step.id}"}
                   variant="ghost"
                   size="sm"
@@ -423,6 +542,14 @@ defmodule UformWeb.PathLive do
                   Skip, I know it
                 </.button>
               </:actions>
+              <.coach_notes
+                :if={step.status == :pending and MapSet.member?(@open_notes, step.id)}
+                id={"notes-#{step.id}"}
+                result={Map.get(@notes, step.id, :loading)}
+                step_id={step.id}
+                names={@names}
+                class="mt-3 rounded-card px-4 py-4"
+              />
             </.path_step>
           </li>
         </ol>

@@ -1,6 +1,7 @@
 defmodule Uform.Coach.CoachNotesTest do
   use Uform.DataCase, async: true
 
+  import Ecto.Query, only: [from: 2]
   import Mox
   import Uform.AccountsFixtures
   import Uform.ProfilesFixtures
@@ -48,6 +49,24 @@ defmodule Uform.Coach.CoachNotesTest do
 
     assert stored == TransferNotes.to_map(notes)
     assert {:ok, _, _} = DateTime.from_iso8601(at)
+  end
+
+  test "an answer for a step replanned away mid-call is still returned, uncached", %{
+    scope: scope,
+    path: path
+  } do
+    liveview = step(path, "liveview")
+
+    expect(Mock, :complete, fn _ ->
+      # the step goes away while the call is in flight (a replan)
+      Uform.Repo.delete_all(from s in Uform.Paths.PathStep, where: s.id == ^liveview.id)
+      {:ok, LLMFixtures.response(:transfer_notes)}
+    end)
+
+    assert {:ok, %Result{status: :ai, value: %TransferNotes{}}} =
+             Coach.transfer_notes(scope, liveview.id)
+
+    assert {:error, :not_found} = Paths.get_step(scope, liveview.id)
   end
 
   test "a failure with stored notes is :cached with the reason", %{scope: scope, path: path} do

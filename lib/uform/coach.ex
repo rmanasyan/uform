@@ -99,7 +99,7 @@ defmodule Uform.Coach do
 
   @doc """
   Writes the notes for one step of the active path. It always asks. An answer
-  is stored on the step (`coach`) and returned as `:ai`. A failure returns the
+  is stored on the step (`coach`, unless the step is gone by then) and returned as `:ai`. A failure returns the
   step's stored notes as `:cached` with the reason, else the standard notes as
   `:fallback`; fallbacks are never stored. Another user's step is `:not_found`.
   """
@@ -125,7 +125,9 @@ defmodule Uform.Coach do
             "at" => DateTime.utc_now() |> DateTime.to_iso8601()
           }
 
-          {:ok, _} = Paths.put_step_coach(scope, step.id, store)
+          # A step replanned away mid-call can't hold the notes; the paid
+          # answer is still returned, just not stored.
+          _ = Paths.put_step_coach(scope, step.id, store)
           {:ok, %Result{status: :ai, value: notes, model: model}}
 
         {:error, %Error{reason: reason}} ->
