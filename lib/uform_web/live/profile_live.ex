@@ -666,6 +666,7 @@ defmodule UformWeb.ProfileLive do
         <% @step == :availability -> %>
           <.availability_step mode={@mode} form={@form} unsaved?={@unsaved?} />
       <% end %>
+      <.chaos_panel :if={@chaos} chaos={@chaos} />
     </Layouts.app>
     """
   end

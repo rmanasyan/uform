@@ -1,0 +1,120 @@
+defmodule Uform.LLM.ChaosTest do
+  use ExUnit.Case, async: true
+
+  import Mox
+
+  alias Uform.Coach.{GoalInterpretation, TransferNotes}
+  alias Uform.LLM.{Chaos, Error, Fake, Mock, Request}
+  alias Uform.Skills.{Catalog, Graph}
+
+  setup :verify_on_exit!
+
+  @graph Graph.new(Catalog.dev())
+
+  defp user_id, do: Ecto.UUID.generate()
+
+  defp request(kind, user_id) do
+    %Request{kind: kind, system: "s", prompt: "p", schema: %{}, max_tokens: 10, user_id: user_id}
+  end
+
+  test "faults/0 lists every fault, :none first" do
+    assert Chaos.faults() ==
+             [:none, :timeout, :rate_limited, :overloaded, :malformed_json, :off_graph, :refusal]
+  end
+
+  test "a user's fault defaults to :none and can be set" do
+    id = user_id()
+    assert Chaos.fault(id) == :none
+    assert :ok = Chaos.put_fault(id, :refusal)
+    assert Chaos.fault(id) == :refusal
+    assert :ok = Chaos.put_fault(id, :none)
+    assert Chaos.fault(id) == :none
+  end
+
+  test ":none delegates to the configured adapter" do
+    id = user_id()
+
+    expect(Mock, :complete, fn %Request{kind: :interpret_goal} ->
+      Fake.complete(request(:interpret_goal, id))
+    end)
+
+    assert {:ok, %{json: %{"skills" => _}}} = Chaos.complete(request(:interpret_goal, id))
+  end
+
+  test "a request without a user delegates too" do
+    expect(Mock, :complete, fn _ -> {:error, Error.new(:unavailable)} end)
+    assert {:error, %Error{reason: :unavailable}} = Chaos.complete(request(:interpret_goal, nil))
+  end
+
+  test "each fault gives its error" do
+    id = user_id()
+
+    for {fault, reason} <- [
+          rate_limited: :rate_limited,
+          overloaded: :overloaded,
+          refusal: :refused,
+          malformed_json: :invalid_output
+        ] do
+      Chaos.put_fault(id, fault)
+      assert {:error, %Error{reason: ^reason}} = Chaos.complete(request(:transfer_notes, id))
+    end
+  end
+
+  test ":refusal carries the chaos category" do
+    id = user_id()
+    Chaos.put_fault(id, :refusal)
+
+    assert {:error, %Error{reason: :refused, detail: "chaos"}} =
+             Chaos.complete(request(:transfer_notes, id))
+  end
+
+  test ":timeout blocks until killed" do
+    id = user_id()
+    Chaos.put_fault(id, :timeout)
+    test = self()
+
+    pid =
+      spawn(fn ->
+        send(test, {:result, Chaos.complete(request(:transfer_notes, id))})
+      end)
+
+    ref = Process.monitor(pid)
+    refute_receive {:result, _}, 100
+    Process.exit(pid, :kill)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
+  end
+
+  test ":off_graph gives an interpret_goal answer the parse rejects" do
+    id = user_id()
+    Chaos.put_fault(id, :off_graph)
+    assert {:ok, response} = Chaos.complete(request(:interpret_goal, id))
+    assert Enum.all?(response.json["skills"], &(&1["key"] == "cobol-on-mars"))
+    assert {:error, _} = GoalInterpretation.parse(response.json, @graph)
+  end
+
+  test ":off_graph gives transfer notes the parse rejects" do
+    id = user_id()
+    Chaos.put_fault(id, :off_graph)
+    assert {:ok, response} = Chaos.complete(request(:transfer_notes, id))
+    assert Enum.all?(response.json["carries_over"], &(&1["from"] == "cobol-on-mars"))
+    assert {:error, _} = TransferNotes.parse(response.json, ["reactjs", "javascript"])
+  end
+
+  test ":off_graph on other kinds behaves as malformed JSON" do
+    id = user_id()
+    Chaos.put_fault(id, :off_graph)
+
+    assert {:error, %Error{reason: :invalid_output}} =
+             Chaos.complete(request(:explain_replan, id))
+  end
+
+  test "one user's fault leaves another user's call reaching the inner adapter" do
+    a = user_id()
+    b = user_id()
+    Chaos.put_fault(a, :overloaded)
+    expect(Mock, :complete, fn _ -> {:error, Error.new(:unavailable)} end)
+
+    assert {:error, %Error{reason: :overloaded}} = Chaos.complete(request(:transfer_notes, a))
+    assert {:error, %Error{reason: :unavailable}} = Chaos.complete(request(:transfer_notes, b))
+  end
+end

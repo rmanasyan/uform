@@ -363,6 +363,7 @@ defmodule UformWeb.PathLive do
             <.skipped :if={@skipped != []} skipped={@skipped} names={@names} origins={@origins} />
           </div>
       <% end %>
+      <.chaos_panel :if={@chaos} chaos={@chaos} />
     </Layouts.app>
     """
   end

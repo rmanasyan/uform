@@ -86,6 +86,7 @@ defmodule UformWeb.ProgressLive do
             <.versions versions={@versions} progress={@progress} names={@names} today={@today} />
           </div>
       <% end %>
+      <.chaos_panel :if={@chaos} chaos={@chaos} />
     </Layouts.app>
     """
   end

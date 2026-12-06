@@ -1,0 +1,116 @@
+defmodule UformWeb.ChaosTest do
+  @moduledoc """
+  The chaos panel (`UFORM_CHAOS=1`): choosing a fault makes the user's next AI
+  calls fail on purpose, and every coach block degrades visibly.
+  """
+  use UformWeb.ConnCase, async: false
+
+  import Phoenix.LiveViewTest
+  import Uform.LLMFixtures
+  import Uform.ProfilesFixtures
+
+  alias Uform.LLM.Chaos
+
+  setup :register_and_log_in_user
+
+  defp set_chaos(enabled?) do
+    previous = Application.get_env(:uform, :llm)
+    Application.put_env(:uform, :llm, Keyword.put(previous, :chaos_enabled, enabled?))
+    on_exit(fn -> Application.put_env(:uform, :llm, previous) end)
+  end
+
+  defp choose(view, fault) do
+    view |> form("#chaos-form", %{"fault" => fault}) |> render_change()
+  end
+
+  describe "with chaos on" do
+    setup %{scope: scope, user: user} do
+      set_chaos(true)
+      path_fixture(scope, Date.utc_today())
+      coach_notes_fixture(scope)
+      on_exit(fn -> Chaos.put_fault(user.id, :none) end)
+      :ok
+    end
+
+    test "the panel sets the user's fault", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+      assert has_element?(view, "#chaos-panel")
+      assert has_element?(view, "#chaos-none[checked]")
+
+      view |> element("#chaos-form") |> render_change(%{"fault" => "overloaded"})
+      assert Chaos.fault(user.id) == :overloaded
+      assert has_element?(view, "#chaos-overloaded[checked]")
+    end
+
+    test "the panel shows on every screen", %{conn: conn} do
+      for path <- [~p"/today", ~p"/path", ~p"/progress", ~p"/profile"] do
+        {:ok, view, _html} = live(conn, path)
+        assert has_element?(view, "#chaos-panel")
+      end
+    end
+
+    test "overloaded keeps cached notes and Mark done working", %{conn: conn, user: user} do
+      script_llm(self())
+      {:ok, view, _html} = live(conn, ~p"/today")
+      choose(view, "overloaded")
+      assert Chaos.fault(user.id) == :overloaded
+
+      view |> element("#coach-notes-refresh") |> render_click()
+      render_async(view, 1_500)
+      assert has_element?(view, "#coach-notes-badge", "AI is overloaded")
+
+      view |> element("#mark-done") |> render_click()
+      assert has_element?(view, "#notice")
+    end
+
+    test "off-graph answers fall back to keywords", %{conn: conn} do
+      script_llm(self())
+      {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+      choose(view, "off_graph")
+
+      view
+      |> form("#describe-goal-form", %{
+        "describe" => %{"text" => "Backend work in Elixir and Phoenix"}
+      })
+      |> render_submit()
+
+      render_async(view, 1_500)
+      assert has_element?(view, "#goal-proposal", "Matched by keywords")
+      assert has_element?(view, "#goal-proposal", "AI answer failed checks")
+    end
+
+    test "a refusal and a timeout say so", %{conn: conn} do
+      script_llm(self())
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      choose(view, "refusal")
+      view |> element("#coach-notes-refresh") |> render_click()
+      render_async(view, 1_500)
+      assert has_element?(view, "#coach-notes-badge", "AI declined")
+
+      choose(view, "timeout")
+      view |> element("#coach-notes-refresh") |> render_click()
+      render_async(view, 1_500)
+      assert has_element?(view, "#coach-notes-badge", "AI took too long")
+    end
+  end
+
+  describe "with chaos off" do
+    setup %{scope: scope} do
+      set_chaos(false)
+      path_fixture(scope, Date.utc_today())
+      coach_notes_fixture(scope)
+      :ok
+    end
+
+    test "there is no panel, and the event is ignored", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+      refute has_element?(view, "#chaos-panel")
+
+      render_click(view, "set_chaos", %{"fault" => "timeout"})
+      assert Chaos.fault(user.id) == :none
+      refute has_element?(view, "#chaos-panel")
+      assert has_element?(view, "#mark-done")
+    end
+  end
+end

@@ -44,6 +44,10 @@ defmodule Uform.LLM do
   @spec chaos_enabled?() :: boolean()
   def chaos_enabled?, do: config(:chaos_enabled) == true
 
+  @doc "The adapter a call goes to: `Uform.LLM.Chaos` when chaos is on, else the configured one."
+  @spec adapter() :: module()
+  def adapter, do: if(chaos_enabled?(), do: Uform.LLM.Chaos, else: config(:adapter))
+
   defp run(request) do
     cond do
       over_budget?() ->
@@ -72,7 +76,7 @@ defmodule Uform.LLM do
 
   defp call(request) do
     started = now_ms()
-    adapter = config(:adapter)
+    adapter = adapter()
 
     task =
       Task.Supervisor.async_nolink(Uform.TaskSupervisor, fn ->

@@ -19,6 +19,7 @@ defmodule Uform.Application do
         {DNSCluster, query: Application.get_env(:uform, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Uform.PubSub},
         {Task.Supervisor, name: Uform.TaskSupervisor},
+        Uform.LLM.Chaos,
         # Start to serve requests, typically the last entry
         UformWeb.Endpoint
       ]

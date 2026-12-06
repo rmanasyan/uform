@@ -476,6 +476,7 @@ defmodule UformWeb.TodayLive do
             next_up={@next_up}
           />
       <% end %>
+      <.chaos_panel :if={@chaos} chaos={@chaos} />
     </Layouts.app>
     """
   end

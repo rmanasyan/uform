@@ -568,6 +568,10 @@ defmodule UformWeb.Dev.StyleguideLive do
           </div>
         </.guide_section>
 
+        <.guide_section id="sg-chaos" title="Chaos panel">
+          <.chaos_panel chaos={%{fault: :overloaded}} />
+        </.guide_section>
+
         <.guide_section id="sg-feedback" title="Toasts, flash, empty and loading">
           <div class="grid gap-4 md:grid-cols-2">
             <.toast kind={:success} title="Marked SQL done">Next up: Elixir, 20 minutes.</.toast>

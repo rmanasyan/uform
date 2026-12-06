@@ -2200,4 +2200,55 @@ defmodule UformWeb.UformComponents do
     </button>
     """
   end
+
+  @chaos_options [
+    none: "Off",
+    timeout: "Timeout",
+    rate_limited: "Rate limit (429)",
+    overloaded: "Overloaded (529)",
+    malformed_json: "Malformed JSON",
+    off_graph: "Skill outside the catalog",
+    refusal: "Refusal"
+  ]
+
+  @doc """
+  The demo's chaos panel: one radio per fault `Uform.LLM.Chaos` can inject.
+  `chaos` is `%{fault: atom}`; the `UformWeb.ChaosHook` handles `set_chaos`.
+  Render it with `:if={@chaos}`.
+  """
+  attr :chaos, :map, required: true
+
+  def chaos_panel(assigns) do
+    assigns = assign(assigns, :options, @chaos_options)
+
+    ~H"""
+    <.panel id="chaos-panel" tone="sunk" class="mt-10 p-5">
+      <h2 class="font-display text-lg text-ink">Chaos</h2>
+      <p class="mt-1 text-sm text-ink-muted">
+        Make your AI calls fail on purpose. Each AI block falls back and the app keeps working.
+      </p>
+      <.form for={%{}} id="chaos-form" phx-change="set_chaos" class="mt-4 grid gap-1 sm:grid-cols-2">
+        <label
+          :for={{fault, label} <- @options}
+          for={"chaos-#{fault}"}
+          class={[
+            "flex min-h-11 cursor-pointer items-center gap-3 rounded-field px-3 py-2",
+            "transition-[background-color] duration-(--motion-fast) ease-out-soft",
+            "hover:bg-surface has-checked:bg-surface has-checked:text-ink"
+          ]}
+        >
+          <input
+            type="radio"
+            id={"chaos-#{fault}"}
+            name="fault"
+            value={fault}
+            checked={@chaos.fault == fault}
+            class="size-4 shrink-0 cursor-pointer accent-(--color-primary)"
+          />
+          <span class="text-sm">{label}</span>
+        </label>
+      </.form>
+    </.panel>
+    """
+  end
 end
