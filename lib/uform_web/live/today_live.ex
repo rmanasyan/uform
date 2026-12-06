@@ -1418,21 +1418,16 @@ defmodule UformWeb.TodayLive do
               </div>
               <div class="skeleton hidden h-9 w-24 sm:block" />
             </div>
-            <%!-- #session-card's shape on the coach's tint: the badge, the
-                 topic's two lines, the idea and the task --%>
+            <%!-- #session-card's loading shape on the coach's tint: the title
+                 with the badge at the row's end, the session line, then the
+                 card's own skeleton (lede, task, choices) and Log at the foot --%>
             <div id="today-loading-card" class="border-t border-line bg-ai-soft px-4 py-4 sm:px-6">
-              <div class="flex min-h-8 items-center max-sm:min-h-11">
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <div class="skeleton skeleton-on-tint h-5 w-56 max-w-full" />
+                <div class="skeleton skeleton-on-tint h-4 w-60 max-w-full basis-full sm:order-last" />
                 <div class="skeleton skeleton-on-tint h-5 w-24" />
               </div>
-              <div class="mt-2 space-y-2">
-                <div class="skeleton skeleton-on-tint h-5 w-56 max-w-full" />
-                <div class="skeleton skeleton-on-tint h-4 w-32" />
-              </div>
-              <div class="mt-3 space-y-4">
-                <div :for={widths <- [~w(w-20 w-full w-3/5), ~w(w-20 w-full w-4/5)]} class="space-y-2">
-                  <div :for={w <- widths} class={["skeleton skeleton-on-tint h-4 max-w-[60ch]", w]} />
-                </div>
-              </div>
+              <.session_card_skeleton id="today-loading-card-body" log />
             </div>
             <%!-- #missed's shape: the line (two lines' height on phones), then
              the button, on its own row on phones --%>

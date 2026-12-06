@@ -399,9 +399,10 @@ defmodule UformWeb.UformComponentsTest do
     test "shows topic, session, idea and task" do
       doc = card_html()
 
-      # the title leads, its badge at the row's end
+      # the title leads, its sentence right after it, the badge in the same
+      # row (at its end from sm, after the sentence on phones)
       assert text(doc, "#c-topic") == "Pattern matching"
-      assert count(doc, "#c-topic + #c-badge") == 1
+      assert count(doc, "#c-topic + #c-session + #c-badge") == 1
       # one sentence under it, its figures readings, no "A · B" string
       assert readings(doc, "#c-session") == ["2 of 7", "3 of 12"]
       assert text(doc, "#c-session") =~ ", for practice."

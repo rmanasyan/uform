@@ -445,6 +445,26 @@ defmodule UformWeb.TodayLiveTest do
     refute LazyHTML.query(document, "h1") |> LazyHTML.text() =~ Format.long_date(Date.utc_today())
   end
 
+  test "the skeleton draws the session card's loading shape, Log at its foot", %{
+    conn: conn,
+    scope: scope
+  } do
+    path_fixture(scope, Date.utc_today())
+    coach_notes_fixture(scope)
+
+    document = conn |> get(~p"/today") |> html_response(200) |> LazyHTML.from_document()
+
+    assert LazyHTML.query(document, "#today-loading-card") |> Enum.count() == 1
+
+    assert LazyHTML.query(document, "#today-loading-card .max-sm\\:h-11.h-10") |> Enum.count() >=
+             4
+
+    assert LazyHTML.query(document, "#today-loading-card-body-log") |> Enum.count() == 1
+
+    assert LazyHTML.query(document, "#today-loading-card #today-loading-card-body-log .w-28")
+           |> Enum.count() == 1
+  end
+
   defp save_profile(scope, attrs) do
     {:ok, _profile} = Profiles.save_profile(scope, attrs)
   end

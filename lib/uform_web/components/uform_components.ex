@@ -1764,19 +1764,25 @@ defmodule UformWeb.UformComponents do
       aria-busy={to_string(@loading?)}
       class={["bg-ai-soft text-ai-soft-ink", @class]}
     >
-      <%!-- the title leads; the badge sits at the row's end and, when a long
-           title leaves it no room, wraps under it on its left edge --%>
+      <%!-- the title leads, the session's sentence under it; the badge sits at
+           the row's end from sm (wrapping under the title on its left edge
+           when a long one leaves no room) and after the sentence on phones,
+           so the heading and its sentence stay together --%>
       <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 :if={@slot} id={"#{@id}-topic"} class="min-w-0 text-base font-medium text-pretty">
           {@heading}
         </h3>
         <div :if={!@slot} class="skeleton skeleton-on-tint h-5 w-56 max-w-full" aria-hidden="true" />
+        <.session_line :if={@slot} id={"#{@id}-session"} place={@place} />
+        <div
+          :if={!@slot}
+          class="skeleton skeleton-on-tint h-4 w-60 max-w-full basis-full sm:order-last"
+          aria-hidden="true"
+        />
         <.session_badge id={"#{@id}-badge"} badge={@badge} />
       </div>
-      <.session_line :if={@slot} id={"#{@id}-session"} place={@place} />
-      <div :if={!@slot} class="skeleton skeleton-on-tint mt-2 h-4 w-60 max-w-full" aria-hidden="true" />
       <%= if @loading? do %>
-        <.session_skeleton id={"#{@id}-skeleton"} />
+        <.session_card_skeleton id={"#{@id}-skeleton"} />
       <% else %>
         <p id={"#{@id}-idea"} class="mt-3 max-w-[60ch] text-base text-pretty">
           <.coach_text text={CoachText.sentence(@card.idea)} />
@@ -1938,7 +1944,7 @@ defmodule UformWeb.UformComponents do
 
   defp session_line(assigns) do
     ~H"""
-    <p id={@id} class="mt-0.5 text-sm text-pretty">
+    <p id={@id} class="basis-full text-sm text-pretty sm:order-last">
       {gettext("Session")} <.reading text={@place.session} /> {gettext("on topic")}
       <.reading text={@place.topic} />, {@place.kind}.
     </p>
@@ -2115,9 +2121,14 @@ defmodule UformWeb.UformComponents do
   # The card's body while it loads, in its shape: the idea (the lede, a step
   # larger), the task under its label, then the question and its choices in
   # one column.
+  # Public so Today's connect skeleton draws the same body, with its Log bar.
   attr :id, :string, required: true
 
-  defp session_skeleton(assigns) do
+  attr :log, :boolean,
+    default: false,
+    doc: "draws the Log bar at the foot, as the actions slot would"
+
+  def session_card_skeleton(assigns) do
     ~H"""
     <div id={@id} class="mt-3 max-w-[60ch]" aria-hidden="true">
       <div class="space-y-2">
@@ -2134,6 +2145,14 @@ defmodule UformWeb.UformComponents do
           <div :for={_ <- 1..3} class="skeleton skeleton-on-tint h-10 max-sm:h-11" />
         </div>
       </div>
+    </div>
+    <div
+      :if={@log}
+      id={"#{@id}-log"}
+      class="mt-4 flex flex-wrap items-center gap-2"
+      aria-hidden="true"
+    >
+      <div class="skeleton skeleton-on-tint h-10 w-28 max-sm:h-11 max-sm:w-full" />
     </div>
     """
   end

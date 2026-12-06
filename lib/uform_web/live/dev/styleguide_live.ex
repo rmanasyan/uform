@@ -99,8 +99,14 @@ defmodule UformWeb.Dev.StyleguideLive do
   # A fresh sample card answers when picked, as on Today; Reset clears it.
   def handle_event("pick_choice", %{"step" => id, "index" => index}, socket) do
     case Integer.parse(index) do
-      {n, ""} -> {:noreply, update(socket, :card_picks, &Map.put_new(&1, id, n))}
-      _ -> {:noreply, socket}
+      {n, ""} ->
+        {:noreply,
+         socket
+         |> update(:card_picks, &Map.put_new(&1, id, n))
+         |> push_event("focus", %{to: "##{id}-result"})}
+
+      _ ->
+        {:noreply, socket}
     end
   end
 
