@@ -1277,9 +1277,9 @@ defmodule UformWeb.UformComponents do
 
   `result` is a `Uform.Coach.Result` holding `Uform.Coach.TransferNotes`,
   `:loading` (the badge over a skeleton the size of the compact answer), or
-  `{:loading, result}`, asking again: the earlier notes stay, at full strength, with
-  `aria-busy` and the spinners carrying the busy state, and "Ask again" keeps its colour with a turning arrow so focus
-  stays on it. `minutes` is the step's estimate, for the suggestion's hours,
+  `{:loading, result}`, asking again: the earlier notes stay at full strength.
+  `aria-busy` and the spinners carry the busy state, and "Ask again" keeps its
+  colour with a turning arrow, so focus stays on it. `minutes` is the step's estimate, for the suggestion's hours,
   and `skip_label` the label of the screen's skip control. `names` maps skill
   keys to names. All text is the model's, so it is escaped, and a link shows
   only if `Uform.Coach.DocLinks.allowed?/1` says so, even when the notes were
@@ -1306,7 +1306,8 @@ defmodule UformWeb.UformComponents do
       data-step-id={@step_id}
       class={["bg-ai-soft text-ai-soft-ink", @class]}
     >
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <%!-- as tall as the row with "Ask again", so hiding it while loading moves nothing --%>
+      <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:min-h-11">
         <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} />
         <.button
           :if={@result != :loading}
@@ -1345,14 +1346,12 @@ defmodule UformWeb.UformComponents do
           <%!-- real blocks wrap to more lines on a phone --%>
           <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
         </div>
-        <div class="skeleton skeleton-on-tint h-4 w-36" />
+        <%!-- the "More from the coach" toggle's row --%>
+        <div class="flex min-h-8 items-center max-sm:min-h-11">
+          <div class="skeleton skeleton-on-tint h-4 w-36" />
+        </div>
       </div>
-      <div
-        :if={@notes}
-        class={[
-          "mt-3 max-w-[54ch] space-y-3 text-sm"
-        ]}
-      >
+      <div :if={@notes} class="mt-3 max-w-[54ch] space-y-3 text-sm">
         <p :if={@adjust} id={"#{@id}-adjust"} class="text-pretty">
           <.coach_text text={@adjust} />
         </p>

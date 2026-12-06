@@ -133,7 +133,7 @@ defmodule Uform.Coach.TransferNotesTest do
              TransferNotes.parse(json(%{"micro_task" => long, "pitfalls" => [words]}), @known)
 
     assert String.length(notes.micro_task) <= 280
-    assert String.ends_with?(notes.micro_task, "test it.…")
+    assert String.ends_with?(notes.micro_task, "test it.")
     assert hd(notes.pitfalls) =~ ~r/(scale|the|Deployment)…$/
   end
 

@@ -73,6 +73,15 @@ defmodule UformWeb.CoachTextTest do
       assert CoachText.sentence("Scale the Deployment…") == "Scale the Deployment…"
     end
 
+    test "a command or code span keeps its first letter" do
+      assert CoachText.sentence("kubectl apply -f deployment.yaml") ==
+               "kubectl apply -f deployment.yaml."
+
+      assert CoachText.sentence("`mix new calc` and open it") == "`mix new calc` and open it."
+      assert CoachText.sentence("./run.sh to start") == "./run.sh to start."
+      assert CoachText.sentence("build a counter") == "Build a counter."
+    end
+
     test "blank and non-text give nothing" do
       assert CoachText.sentence("  ") == ""
       assert CoachText.sentence(nil) == ""

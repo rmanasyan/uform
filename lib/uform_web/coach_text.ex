@@ -64,7 +64,8 @@ defmodule UformWeb.CoachText do
   defp join(parts), do: parts |> Enum.reject(&(&1 == "")) |> Enum.join(" ")
 
   @doc """
-  `text` as a sentence of its own: trimmed, its first letter capitalised, and a
+  `text` as a sentence of its own: trimmed, its first letter capitalised (unless
+  it starts with a command or code span), and a
   full stop added unless it already ends in one (or in `…`, where a cut
   left it). Blank gives `""`.
   """
@@ -75,11 +76,27 @@ defmodule UformWeb.CoachText do
         ""
 
       text ->
-        {first, rest} = String.split_at(text, 1)
-        text = String.upcase(first) <> rest
+        text = if code_like?(text), do: text, else: capitalise(text)
         if String.ends_with?(text, [".", "!", "?", "…"]), do: text, else: text <> "."
     end
   end
 
   def sentence(_), do: ""
+
+  @commands ~w(kubectl docker mix git npm npx cargo curl psql iex elixir go python pip)
+
+  defp capitalise(text) do
+    {first, rest} = String.split_at(text, 1)
+    String.upcase(first) <> rest
+  end
+
+  # A sentence that starts with a command or a code span keeps its first letter:
+  # a backtick span, a known command, or a first word with a path, option or
+  # call in it.
+  defp code_like?(text) do
+    [first | _] = String.split(text, ~r/\s+/, parts: 2)
+
+    String.starts_with?(text, "`") or first in @commands or
+      (String.contains?(first, [">", "/", ".", "-", "_"]) and first == String.downcase(first))
+  end
 end

@@ -12,7 +12,7 @@ defmodule Uform.Coach.TextTest do
     text = "First do this thing now. Then do the other thing after it. And a third that runs on"
     clamped = Text.clamp(text, 60)
 
-    assert clamped == "First do this thing now. Then do the other thing after it.…"
+    assert clamped == "First do this thing now. Then do the other thing after it."
     assert String.length(clamped) <= 60
   end
 
@@ -40,5 +40,49 @@ defmodule Uform.Coach.TextTest do
       Text.clamp("Run mix new calc, then add a function and test it with ExUnit today", 36)
 
     assert clamped == "Run mix new calc, then add a…"
+  end
+
+  test "multi-byte text before the last sentence end is counted in characters" do
+    text = "héllo wörld, und mehr. Zweiter Satz über Größe und Maß ist länger als das Limit"
+    assert Text.clamp(text, 40) == "héllo wörld, und mehr."
+
+    # the fixed bug: byte offsets from the scan used as character counts
+    old = "héllo wörld. Zweiter Satz über Größe und Maß ist länger als das Limit hier"
+    assert Text.clamp(old, 40) == "héllo wörld. Zweiter Satz über Größe…"
+    assert String.length(Text.clamp(text, 40)) <= 40
+  end
+
+  test "typographic quotes and an em dash count once" do
+    text = "“Run it” — then check the output. Next “scale it” — and watch the rollout finish"
+    clamped = Text.clamp(text, 50)
+
+    assert clamped == "“Run it” — then check the output."
+    assert String.length(clamped) <= 50
+
+    word = Text.clamp("“Run it” — then check the output carefully and scale it up now", 40)
+    assert word == "“Run it” — then check the output…"
+  end
+
+  test "a max of 1 or less is a plain slice" do
+    assert Text.clamp("abc", 1) == "a"
+    assert Text.clamp("abc", 0) == ""
+    assert Text.clamp("a", 1) == "a"
+  end
+
+  test "a sentence cut ends as the sentence does, with no ellipsis" do
+    text = "Expose it with a Service. Then check that the Ingress can reach the pods behind it"
+    assert Text.clamp(text, 50) == "Expose it with a Service."
+    refute String.ends_with?(Text.clamp(text, 50), "…")
+  end
+
+  test "a cut never leaves an unpaired backtick" do
+    text = "Run `kubectl apply -f deployment.yaml` and then watch the rollout complete"
+    clamped = Text.clamp(text, 30)
+
+    assert clamped == "Run…"
+    assert length(String.split(clamped, "`")) |> rem(2) == 1
+
+    whole = Text.clamp(text, 45)
+    assert whole == "Run `kubectl apply -f deployment.yaml` and…"
   end
 end
