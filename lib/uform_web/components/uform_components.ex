@@ -1257,7 +1257,9 @@ defmodule UformWeb.UformComponents do
   "Ask again" for a coach answer: a small ghost button that sends `event`,
   with any `phx-value-*` and `aria-label` passed through. While `busy?` it
   keeps its colour with a turning arrow and `aria-busy`, so focus stays on it
-  (`data-busy-server`: the server, not a click, says when it's done).
+  (`data-busy-server`: the server, not a click, says when it's done). Callers
+  hold a retry busy for a moment (`UformWeb.CoachCalls.hold/2`), so one that
+  fails at once still visibly turns.
 
   `tone={:ai}` (the default) sets it in the AI tint's ink with a tinted
   hover, which is what makes it read as a button on the coach's tint and on
