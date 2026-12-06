@@ -170,11 +170,35 @@ defmodule Uform.Coach.DomainDraftTest do
              }
     end
 
-    test "two skills of one name are an error" do
-      skills = [skill("a", "Strobe lighting"), skill("b", "strobe lighting")]
+    test "of two skills of one name the first is kept, and requirements on the other go" do
+      skills = [
+        skill("a", "Strobe lighting"),
+        skill("b", "strobe lighting!"),
+        skill("c", "Wide-angle composition", %{"requires" => ["b"]}),
+        skill("d", "Macro", %{"requires" => ["b", "a"]})
+      ]
 
-      assert {:error, changeset} = DomainDraft.parse(json(skills), @topic)
-      assert errors_on(changeset) == %{skills: [%{}, %{name: ["already in this map"]}]}
+      assert {:ok, pack} = DomainDraft.parse(json(skills), @topic)
+
+      assert Enum.map(pack.skills, &{&1.id, &1.name}) ==
+               [{"a", "Strobe lighting"}, {"c", "Wide-angle composition"}, {"d", "Macro"}]
+
+      assert Enum.map(pack.skills, & &1.requires) == [[], [], ["a"]]
+    end
+
+    test "two long names that are alike once cut to 60 characters keep only the first" do
+      long = "Colour correction and white balance in post-processing software for"
+
+      skills = [skill("a", long <> " reefs"), skill("b", long <> " wrecks")]
+
+      assert {:ok, %Pack{skills: [%{id: "a"}]}} = DomainDraft.parse(json(skills), @topic)
+    end
+
+    test "duplicates go before the fifteen are counted" do
+      skills = [skill("dup", "Skill 1") | for(i <- 1..15, do: skill("s#{i}", "Skill #{i}"))]
+
+      assert {:ok, pack} = DomainDraft.parse(json(skills), @topic)
+      assert Enum.map(pack.skills, & &1.id) == ["dup" | for(i <- 2..15, do: "s#{i}")]
     end
 
     test "no skills is an error" do
@@ -205,9 +229,15 @@ defmodule Uform.Coach.DomainDraftTest do
       assert String.starts_with?(cut, "Colour correction and white balance")
     end
 
-    test "the kind is read" do
+    test "the kind is read, and a missing or unknown one is project" do
       assert {:ok, %Pack{kind: :role}} =
                DomainDraft.parse(json([skill("a", "Fins")], %{"kind" => "role"}), @topic)
+
+      without = Map.delete(json([skill("a", "Fins")]), "kind")
+      assert {:ok, %Pack{kind: :project}} = DomainDraft.parse(without, @topic)
+
+      assert {:ok, %Pack{kind: :project}} =
+               DomainDraft.parse(json([skill("a", "Fins")], %{"kind" => "hobby"}), @topic)
     end
 
     test "an answer that isn't an object is an error" do

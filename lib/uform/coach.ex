@@ -330,9 +330,10 @@ defmodule Uform.Coach do
   def grade_fallback(reason), do: %Result{status: :fallback, value: nil, reason: reason}
 
   @doc """
-  Trims the name of a field to draft a skill map for and checks it: blank is
-  `:blank`, over 120 characters `:too_long`. Check with it before
-  `draft_domain_pack/2`, so bad text makes no call.
+  Trims the name of a field to draft a skill map for and checks it: blank, or
+  not a string, is `:blank`; over 120 characters is `:too_long`.
+  `draft_domain_pack/2` checks with it, and so can a form, so bad text makes
+  no call.
   """
   @spec check_topic(term()) :: {:ok, String.t()} | {:error, :blank | :too_long}
   def check_topic(text) when is_binary(text) do
@@ -348,25 +349,35 @@ defmodule Uform.Coach do
   def check_topic(_other), do: {:error, :blank}
 
   @doc """
-  Drafts a skill map for `topic`, a field outside the catalog that
-  `check_topic/1` passed. An answer that clamps into a valid pack
-  (`Uform.Coach.DomainDraft.parse/2`) is `:ai` with the `Uform.Skills.Pack`.
-  Any failure, a prerequisite loop in the answer included, is `:fallback`
-  with the reason and `Uform.Skills.Pack.blank/1`: one empty row, to build
-  the map by hand. Nothing is stored. A model failure never raises.
+  Drafts a skill map for `topic`, a field outside the catalog. Bad text
+  (`check_topic/1`) is `{:error, :blank | :too_long}`, with no call. An answer
+  that clamps into a valid pack (`Uform.Coach.DomainDraft.parse/2`) is `:ai`
+  with the `Uform.Skills.Pack`. Any failure, a prerequisite loop in the answer
+  included, is `draft_fallback/2`'s blank pack with the reason. Nothing is
+  stored. A model failure never raises.
   """
-  @spec draft_domain_pack(Scope.t(), String.t()) :: Result.t()
-  def draft_domain_pack(%Scope{} = scope, topic) when is_binary(topic) do
-    topic = String.trim(topic)
+  @spec draft_domain_pack(Scope.t(), term()) :: Result.t() | {:error, :blank | :too_long}
+  def draft_domain_pack(%Scope{} = scope, topic) do
+    with {:ok, topic} <- check_topic(topic) do
+      case ask(scope, Requests.draft_domain_pack(topic)) do
+        {:ok, %Response{value: %Pack{} = pack, model: model}} ->
+          %Result{status: :ai, value: pack, model: model}
 
-    case ask(scope, Requests.draft_domain_pack(topic)) do
-      {:ok, %Response{value: %Pack{} = pack, model: model}} ->
-        %Result{status: :ai, value: pack, model: model}
-
-      {:error, %Error{} = error} ->
-        %Result{status: :fallback, value: Pack.blank(topic), reason: Error.shown_reason(error)}
+        {:error, %Error{} = error} ->
+          draft_fallback(topic, Error.shown_reason(error))
+      end
     end
   end
+
+  @doc """
+  The result when the model gave no skill map for `topic` (also when the
+  draft's task crashed): `:fallback` with `reason` and
+  `Uform.Skills.Pack.blank/1` of the trimmed topic, one empty row to build the
+  map by hand. Makes no call.
+  """
+  @spec draft_fallback(String.t(), Error.reason()) :: Result.t()
+  def draft_fallback(topic, reason) when is_binary(topic),
+    do: %Result{status: :fallback, value: Pack.blank(String.trim(topic)), reason: reason}
 
   defp explanation_without_answer(path, fallback, reason) do
     case cached_explanation(path) do

@@ -8,7 +8,7 @@ defmodule Uform.Coach.DraftDomainPackTest do
   alias Uform.Accounts.Scope
   alias Uform.Coach
   alias Uform.Coach.{DomainDraft, Prompts, Requests, Result}
-  alias Uform.LLM.{Call, Request}
+  alias Uform.LLM.{Call, Mock, Request}
   alias Uform.Skills.Pack
 
   setup :verify_on_exit!
@@ -79,6 +79,26 @@ defmodule Uform.Coach.DraftDomainPackTest do
 
       assert %Result{status: :fallback, value: %Pack{topic: @topic, title: @topic}} =
                Coach.draft_domain_pack(scope, "  #{@topic}  ")
+    end
+
+    test "bad text makes no call", %{scope: scope} do
+      expect(Mock, :complete, 0, fn _ -> flunk("no call expected") end)
+
+      assert Coach.draft_domain_pack(scope, "") == {:error, :blank}
+      assert Coach.draft_domain_pack(scope, "  \n ") == {:error, :blank}
+      assert Coach.draft_domain_pack(scope, nil) == {:error, :blank}
+      assert Coach.draft_domain_pack(scope, String.duplicate("a", 121)) == {:error, :too_long}
+      assert Repo.all(Call) == []
+    end
+  end
+
+  describe "draft_fallback/2" do
+    test "is a blank pack about the trimmed topic, with the reason" do
+      assert Coach.draft_fallback("  #{@topic} ", :unavailable) == %Result{
+               status: :fallback,
+               value: Pack.blank(@topic),
+               reason: :unavailable
+             }
     end
   end
 

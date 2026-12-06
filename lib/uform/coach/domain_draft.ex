@@ -6,9 +6,9 @@ defmodule Uform.Coach.DomainDraft do
 
   There is no catalog to check the skills against, so `parse/2` clamps what
   can be clamped and then runs `Uform.Skills.Pack.changeset/2`, which rejects
-  what can't be trusted: a prerequisite loop, two skills of one name, a blank
-  name. The reason is asked for so the model weighs each skill, but a pack row
-  has no place for it, so it isn't kept.
+  what can't be trusted, such as a prerequisite loop or a blank name, and
+  backs up every clamp. The reason is asked for so the model weighs each
+  skill, but a pack row has no place for it, so it isn't kept.
 
   Pure: no Repo, no IO.
   """
@@ -53,6 +53,8 @@ defmodule Uform.Coach.DomainDraft do
   Clamps the decoded answer into a pack about `topic`, then checks it with
   `Uform.Skills.Pack.changeset/2`. The clamps, in order:
 
+    * names are cut to 60 characters, and of skills whose names then slug
+      alike (`Uform.Skills.Catalog.slug/1`) only the first is kept;
     * the first 15 skills are kept;
     * ids are slugged (`Uform.Skills.Catalog.slug/1`); a blank or repeated one
       is left for the changeset to replace with a fresh `"row-<n>"`;
@@ -60,8 +62,8 @@ defmodule Uform.Coach.DomainDraft do
       level's `Uform.Skills.Pack.hours_range/1`;
     * `requires` ids are slugged the same way, and those naming the skill
       itself or no kept skill are dropped;
-    * names are cut to 60 characters, and the title to 120, falling back to
-      `topic` when blank;
+    * the title is cut to 120 characters, falling back to `topic` when
+      blank, and a missing or unknown kind is `"project"`;
     * every skill gets origin `:ai`.
 
   A loop that remains, such as two skills requiring each other, is an
@@ -82,7 +84,7 @@ defmodule Uform.Coach.DomainDraft do
     %{
       "topic" => topic,
       "title" => title(json["title"], topic),
-      "kind" => json["kind"],
+      "kind" => kind(json["kind"]),
       "skills" => skills(json["skills"])
     }
   end
@@ -94,10 +96,15 @@ defmodule Uform.Coach.DomainDraft do
     end
   end
 
+  defp kind(kind) when kind in @kinds, do: kind
+  defp kind(_other), do: "project"
+
   defp skills(list) when is_list(list) do
     rows =
       list
       |> Enum.filter(&is_map/1)
+      |> Enum.map(&Map.put(&1, "name", name(&1["name"])))
+      |> uniq_names()
       |> Enum.take(Pack.max_skills())
       |> slug_ids()
 
@@ -108,7 +115,7 @@ defmodule Uform.Coach.DomainDraft do
 
       %{
         "id" => row["id"],
-        "name" => name(row["name"]),
+        "name" => row["name"],
         "level" => level,
         "hours" => hours(row["hours"], level),
         "requires" => requires(row["requires"], row["id"], ids),
@@ -118,6 +125,25 @@ defmodule Uform.Coach.DomainDraft do
   end
 
   defp skills(_other), do: []
+
+  # Of rows whose cut names slug alike, the first stays. The others'
+  # requirements on a dropped row's id are then dropped as unknown, unless a
+  # kept row holds the same id. A name with no slug is left for the changeset
+  # to reject.
+  defp uniq_names(rows) do
+    {rows, _seen} =
+      Enum.flat_map_reduce(rows, MapSet.new(), fn row, seen ->
+        slug = slug(row["name"])
+
+        cond do
+          slug == "" -> {[row], seen}
+          MapSet.member?(seen, slug) -> {[], seen}
+          true -> {[row], MapSet.put(seen, slug)}
+        end
+      end)
+
+    rows
+  end
 
   # A blank or repeated id becomes nil, which the changeset replaces.
   defp slug_ids(rows) do
