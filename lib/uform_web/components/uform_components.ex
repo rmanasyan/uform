@@ -518,16 +518,19 @@ defmodule UformWeb.UformComponents do
     <div id={@id} class={["min-w-0", @class]}>
       <div class="flex h-2 w-full" aria-hidden="true">
         <div
+          data-track
           class={[
-            "relative flex h-full overflow-hidden rounded-chip bg-sunk",
+            "relative flex h-full overflow-hidden rounded-chip bg-line",
             is_nil(@track_pct) && "w-full"
           ]}
           style={@track_pct && "width: #{@track_pct}%"}
         >
+          <%!-- progress in the bright amber, then a 2px seam (outside its
+               width, so a small fill keeps its size) before the cool --%>
           <span class="relative h-full bg-cool" style={"width: #{@est_pct}%"}>
             <span
               :if={@progress_pct > 0}
-              class="absolute inset-y-0 left-0 bg-primary"
+              class="absolute inset-y-0 left-0 box-content border-r-2 border-surface bg-sun"
               style={"width: #{@progress_pct / max(@est_pct, 1) * 100}%"}
             />
           </span>
@@ -748,7 +751,15 @@ defmodule UformWeb.UformComponents do
       ]}
       aria-current={@state == :current && "step"}
     >
-      <div class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[1.75rem_minmax(0,1fr)_auto] sm:gap-x-6">
+      <%!-- a row's hours column has one width down the list, so every
+           row's reading, bar and actions start on the same edge --%>
+      <div class={[
+        "grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 sm:gap-x-6",
+        if(@lead,
+          do: "sm:grid-cols-[1.75rem_minmax(0,1fr)_auto]",
+          else: "sm:grid-cols-[1.75rem_minmax(0,1fr)_8rem]"
+        )
+      ]}>
         <span class={[
           "mt-0.5 flex size-7 items-center justify-center rounded-chip text-sm font-medium tabular-nums",
           @state == :current && "bg-sun text-sun-ink",
@@ -797,8 +808,8 @@ defmodule UformWeb.UformComponents do
         <div
           :if={@state != :skipped}
           class={[
-            "mt-2 min-w-0 sm:col-start-3 sm:row-start-1 sm:mt-0 sm:text-right",
-            if(@lead, do: "col-span-2 sm:col-end-4", else: "col-start-2")
+            "mt-2 min-w-0 sm:col-start-3 sm:row-start-1 sm:mt-0",
+            if(@lead, do: "col-span-2 sm:col-end-4 sm:text-right", else: "col-start-2")
           ]}
         >
           <%= if @lead do %>
@@ -815,9 +826,10 @@ defmodule UformWeb.UformComponents do
               </span>
             </p>
           <% else %>
-            <%!-- the reading at the column's edge; a started step says what
-                 it's left of on a second line --%>
-            <p class="flex flex-wrap items-baseline gap-x-2 sm:flex-row-reverse">
+            <%!-- the reading on the column's edge, its struck baseline after
+                 it; a started step says what it's left of on a second line;
+                 the bar starts on the same edge, at zero --%>
+            <p class="flex flex-wrap items-baseline gap-x-2">
               <.reading
                 minutes={@left}
                 class={["text-base", if(@state == :done, do: "text-ink-muted", else: "text-ink")]}
@@ -826,7 +838,7 @@ defmodule UformWeb.UformComponents do
             </p>
             <p
               :if={@progress > 0}
-              class="flex flex-wrap items-baseline gap-x-2 text-sm text-ink-muted sm:justify-end"
+              class="flex flex-wrap items-baseline gap-x-2 text-sm text-ink-muted"
             >
               <span>{gettext("left of")} <.reading minutes={@minutes} class="text-ink" /></span>
               <.struck :if={@saved > 0} minutes={@base_minutes} />
@@ -839,7 +851,7 @@ defmodule UformWeb.UformComponents do
               discount={@discount}
               scale_minutes={@scale_minutes}
               show_label={false}
-              class="mt-2 w-full sm:ml-auto sm:w-28"
+              class="mt-2 w-full"
             />
           <% end %>
         </div>
@@ -878,38 +890,50 @@ defmodule UformWeb.UformComponents do
           </div>
         </div>
 
-        <%!-- a row's disclosure and actions: the actions under the hours
-             column (a skipped row has no hours, so they take its place) --%>
+        <%!-- a row's disclosures and actions. On phones, one line: the
+             disclosures, then the actions at its end. From sm the wrapper
+             gives way (contents): the disclosures stay in the text column
+             and the actions sit in the hours column, right under the bar
+             (a skipped row has no hours, so they take its place), so they
+             never drop with a transfer line or reasons beside them. --%>
         <div
           :if={!@lead and (@why or @actions != [] or @extras != [])}
-          class={[
-            "col-start-2 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1",
-            if(@state == :skipped,
-              do: "sm:col-start-3 sm:row-start-1 sm:mt-0 sm:self-start",
-              else: "sm:col-end-4"
-            )
-          ]}
+          class="col-start-2 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 sm:contents"
         >
-          <button
-            :if={@why}
-            id={"#{@id}-why-toggle"}
-            type="button"
-            aria-expanded="false"
-            aria-controls={"#{@id}-why"}
-            phx-click={toggle_why(@id)}
+          <div
+            :if={@why or @extras != []}
+            class="flex flex-wrap items-center gap-x-4 gap-y-1 sm:col-start-2 sm:mt-2"
+          >
+            <button
+              :if={@why}
+              id={"#{@id}-why-toggle"}
+              type="button"
+              aria-expanded="false"
+              aria-controls={"#{@id}-why"}
+              phx-click={toggle_why(@id)}
+              class={[
+                "group -ml-1 inline-flex min-h-8 items-center gap-1 rounded-control px-1 text-sm max-sm:min-h-11",
+                "text-ink-muted transition-[color] duration-(--motion-fast) hover:text-ink"
+              ]}
+            >
+              {gettext("Why this step")}<span class="sr-only">: {@name}</span>
+              <.icon
+                name="hero-chevron-right-mini"
+                class="size-4 transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-90"
+              />
+            </button>
+            {render_slot(@extras)}
+          </div>
+          <div
+            :if={@actions != []}
             class={[
-              "group -ml-1 inline-flex min-h-8 items-center gap-1 rounded-control px-1 text-sm max-sm:min-h-11",
-              "text-ink-muted transition-[color] duration-(--motion-fast) hover:text-ink"
+              "ml-auto flex flex-wrap items-center gap-2 sm:col-start-3 sm:ml-0 sm:self-start",
+              if(@state == :skipped,
+                do: "sm:row-start-1",
+                else: "sm:row-span-2 sm:row-start-2 sm:mt-2"
+              )
             ]}
           >
-            {gettext("Why this step")}<span class="sr-only">: {@name}</span>
-            <.icon
-              name="hero-chevron-right-mini"
-              class="size-4 transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-90"
-            />
-          </button>
-          {render_slot(@extras)}
-          <div :if={@actions != []} class="ml-auto flex flex-wrap items-center gap-2">
             {render_slot(@actions)}
           </div>
         </div>
@@ -1035,7 +1059,7 @@ defmodule UformWeb.UformComponents do
       aria-valuemin="0"
       aria-valuemax={@max}
       aria-valuenow={@value}
-      class={["h-2 w-full overflow-hidden rounded-chip bg-sunk", @class]}
+      class={["h-2 w-full overflow-hidden rounded-chip bg-line", @class]}
     >
       <div
         class="h-full w-full origin-left bg-ok transition-transform duration-(--motion-slow) ease-out-soft"
@@ -1085,7 +1109,7 @@ defmodule UformWeb.UformComponents do
         <% end %>
       </div>
       <div :if={@deadline} class="relative mt-3" aria-hidden="true">
-        <div class="flex h-2 w-full overflow-hidden rounded-chip bg-sunk">
+        <div class="flex h-2 w-full overflow-hidden rounded-chip bg-line">
           <span class="h-full bg-cool" style={"width: #{@fill_pct}%"} />
           <span
             :if={@over_days > 0}
