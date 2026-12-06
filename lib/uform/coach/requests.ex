@@ -11,6 +11,7 @@ defmodule Uform.Coach.Requests do
     ReadinessGrade,
     ReplanExplanation,
     StepSyllabus,
+    TopicCards,
     TransferNotes
   }
 
@@ -81,6 +82,26 @@ defmodule Uform.Coach.Requests do
       max_tokens: 2048,
       effort: :low,
       parse: &StepSyllabus.parse(&1, known)
+    }
+  end
+
+  @doc """
+  The request that writes one batch of session cards for one topic (2048
+  tokens, low effort). `context` is what `Prompts.topic_cards/2` takes; its
+  `kinds` are the kinds the answer's cards get, by position.
+  """
+  @spec topic_cards(PathStep.t(), Prompts.topic_cards_context()) :: Request.t()
+  def topic_cards(%PathStep{} = step, context) do
+    %{system: system, prompt: prompt} = Prompts.topic_cards(step, context)
+
+    %Request{
+      kind: :topic_cards,
+      system: system,
+      prompt: prompt,
+      schema: TopicCards.json_schema(),
+      max_tokens: 2048,
+      effort: :low,
+      parse: &TopicCards.parse(&1, context.kinds)
     }
   end
 

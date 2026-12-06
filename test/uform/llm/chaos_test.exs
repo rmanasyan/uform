@@ -132,6 +132,14 @@ defmodule Uform.LLM.ChaosTest do
              Chaos.complete(request(:explain_replan, id))
   end
 
+  test ":off_graph on topic_cards is malformed output" do
+    id = user_id()
+    Chaos.put_fault(id, :off_graph)
+
+    assert {:error, %Error{reason: :invalid_output}} =
+             Chaos.complete(request(:topic_cards, id))
+  end
+
   test "one user's fault leaves another user's call reaching the inner adapter" do
     a = user_id()
     b = user_id()

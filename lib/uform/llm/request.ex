@@ -8,6 +8,7 @@ defmodule Uform.LLM.Request do
     :interpret_goal,
     :transfer_notes,
     :step_syllabus,
+    :topic_cards,
     :explain_replan,
     :readiness_questions,
     :readiness_grade
@@ -29,6 +30,7 @@ defmodule Uform.LLM.Request do
           :interpret_goal
           | :transfer_notes
           | :step_syllabus
+          | :topic_cards
           | :explain_replan
           | :readiness_questions
           | :readiness_grade
