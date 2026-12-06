@@ -1164,6 +1164,8 @@ defmodule UformWeb.UformComponents do
   Says where a block of coach text came from. `:ai` fresh from the model,
   `:cached` a stored earlier answer, `:fallback` a deterministic stand-in
   after a failed call (with the `reason`), `:loading` while the call runs.
+  A `:cached` or `:fallback` badge shows the `reason` in brackets, and every
+  badge carries `data-status`.
   """
   attr :id, :string, default: nil
   attr :status, :atom, required: true, values: [:ai, :cached, :fallback, :loading]
@@ -1183,6 +1185,7 @@ defmodule UformWeb.UformComponents do
       ]}
       title={@reason}
       role="status"
+      data-status={@status}
     >
       <%= case @status do %>
         <% :ai -> %>
@@ -1191,6 +1194,7 @@ defmodule UformWeb.UformComponents do
         <% :cached -> %>
           <.icon name="hero-archive-box-mini" class="size-3.5" />
           {@label || gettext("Saved answer")}
+          <span :if={@reason} class="font-normal">({@reason})</span>
         <% :fallback -> %>
           <.icon name="hero-shield-check-mini" class="size-3.5" />
           {@label || gettext("Standard notes")}

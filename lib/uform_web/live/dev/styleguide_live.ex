@@ -274,7 +274,11 @@ defmodule UformWeb.Dev.StyleguideLive do
           <.guide_row title="Where coach text came from">
             <.ai_badge status={:ai} />
             <.ai_badge status={:cached} />
+            <.ai_badge status={:cached} reason="AI took too long" />
             <.ai_badge status={:fallback} reason="timed out" />
+            <.ai_badge status={:fallback} label="Matched by keywords" reason="AI took too long" />
+            <.ai_badge status={:fallback} label="No match" reason="AI is unavailable" />
+            <.ai_badge status={:loading} label="Reading your goal" />
             <.ai_badge status={:loading} />
           </.guide_row>
           <.guide_row title="Skill chips">

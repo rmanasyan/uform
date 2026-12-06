@@ -24,11 +24,13 @@ defmodule UformWeb.ProfileLive do
   """
   use UformWeb, :live_view
 
+  alias Uform.Coach
+  alias Uform.Coach.Result
   alias Uform.Paths
   alias Uform.Profiles
   alias Uform.Profiles.Profile
   alias Uform.Skills.Catalog
-  alias UformWeb.{CoreComponents, PlanText, PlanUpdates}
+  alias UformWeb.{CoachText, CoreComponents, PlanText, PlanUpdates}
 
   @steps [skills: "Skills", goal: "Goal", availability: "Your week"]
   @kinds [role: "Roles", project: "Projects", stack: "Stacks"]
@@ -76,6 +78,8 @@ defmodule UformWeb.ProfileLive do
     socket
     |> PlanUpdates.subscribe()
     |> assign(loaded?: true, goal_error?: false, goal_groups: goal_groups())
+    |> assign(proposal: nil, proposal_text: "", proposal_picked?: false)
+    |> assign_describe("", nil)
     |> assign_profile(profile)
     |> assign_goal(goal_key(profile))
     |> assign_form(initial_params(profile))
@@ -134,6 +138,18 @@ defmodule UformWeb.ProfileLive do
 
   def handle_event("pick_goal", params, socket), do: {:noreply, put_goal(socket, params)}
 
+  def handle_event("describe_change", %{"describe" => %{"text" => text}}, socket)
+      when is_binary(text),
+      do: {:noreply, assign_describe(socket, text, nil)}
+
+  def handle_event("describe_change", _params, socket), do: {:noreply, socket}
+
+  def handle_event("interpret_goal", %{"describe" => %{"text" => text}}, socket)
+      when is_binary(text),
+      do: {:noreply, interpret_goal(socket, text)}
+
+  def handle_event("interpret_goal", _params, socket), do: {:noreply, socket}
+
   def handle_event("next", params, socket) do
     socket = socket |> put_params(params) |> put_goal(params)
     {:noreply, push_patch(socket, to: step_path(next_step(socket.assigns.step)))}
@@ -152,6 +168,19 @@ defmodule UformWeb.ProfileLive do
 
   def handle_event("save_goal", params, socket),
     do: {:noreply, socket |> put_goal(params) |> save_goal()}
+
+  @impl true
+  def handle_async(:interpret, {:ok, {:ok, %Result{} = result}}, socket),
+    do: {:noreply, put_proposal(socket, result)}
+
+  def handle_async(:interpret, {:ok, {:error, _reason}}, socket),
+    do: {:noreply, assign(socket, proposal: nil)}
+
+  # A crashed task (a coach bug) still gets the keyword reading.
+  def handle_async(:interpret, {:exit, _reason}, socket) do
+    %{current_scope: scope, proposal_text: text} = socket.assigns
+    {:noreply, put_proposal(socket, Coach.interpret_goal_fallback(scope, text, :unavailable))}
+  end
 
   @impl true
   def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, reload_profile(socket)}
@@ -188,6 +217,11 @@ defmodule UformWeb.ProfileLive do
 
   defp assign_goal(socket, key),
     do: assign(socket, goal_key: key, goal_form: to_form(%{"goal" => key}))
+
+  defp assign_describe(socket, text, error) do
+    errors = if error, do: [text: {error, []}], else: []
+    assign(socket, describe_form: to_form(%{"text" => text}, as: :describe, errors: errors))
+  end
 
   defp assign_search(socket, query) do
     results = PlanText.search_skills(socket.assigns.names, query, picked(socket))
@@ -261,14 +295,82 @@ defmodule UformWeb.ProfileLive do
 
   defp merge_skills(skills, _rows), do: skills
 
+  defp put_goal(socket, %{"goal" => "proposal"}) do
+    case socket.assigns.proposal do
+      %Result{value: value} when not is_nil(value) ->
+        socket |> assign_goal(nil) |> assign(proposal_picked?: true, goal_error?: false)
+
+      _none ->
+        socket
+    end
+  end
+
   defp put_goal(socket, %{"goal" => key}) when is_binary(key) do
     case Catalog.goal_template(Catalog.dev(), key) do
-      {:ok, _template} -> socket |> assign_goal(key) |> assign(goal_error?: false)
-      :error -> socket
+      {:ok, _template} ->
+        socket |> assign_goal(key) |> assign(proposal_picked?: false, goal_error?: false)
+
+      :error ->
+        socket
     end
   end
 
   defp put_goal(socket, _params), do: socket
+
+  ## Describing a goal
+
+  # Bad text gets an inline error and no call; a submit while a call runs is
+  # ignored, so one press makes one call.
+  defp interpret_goal(%{assigns: %{proposal: :loading}} = socket, _text), do: socket
+
+  defp interpret_goal(socket, text) do
+    case Coach.check_goal_text(text) do
+      {:ok, text} ->
+        scope = socket.assigns.current_scope
+
+        socket
+        |> assign(proposal: :loading, proposal_text: text, proposal_picked?: false)
+        |> assign_describe(text, nil)
+        |> start_async(:interpret, fn -> Coach.interpret_goal(scope, text) end,
+          supervisor: Uform.TaskSupervisor
+        )
+
+      {:error, reason} ->
+        socket |> assign(proposal: nil) |> assign_describe(text, describe_error(reason))
+    end
+  end
+
+  defp describe_error(:blank), do: "Say a little more: a role, a project or a stack."
+  defp describe_error(:too_long), do: "Keep it under 500 characters."
+
+  # The answer arrives preselected when it has skills; with none the learner
+  # keeps whatever they had picked.
+  defp put_proposal(socket, %Result{value: nil} = result),
+    do: assign(socket, proposal: result, proposal_picked?: false)
+
+  defp put_proposal(socket, %Result{} = result) do
+    socket
+    |> assign(proposal: result, proposal_picked?: true, goal_error?: false)
+    |> assign_goal(nil)
+  end
+
+  # The proposal is spent once saved: the saved goal is the one picked now.
+  defp clear_proposal(socket) do
+    socket
+    |> assign(proposal: nil, proposal_text: "", proposal_picked?: false)
+    |> assign_describe("", nil)
+    |> assign_goal(socket.assigns.saved_goal_key)
+  end
+
+  defp set_goal(%{assigns: %{proposal_picked?: true}} = socket) do
+    %{current_scope: scope, proposal: result, proposal_text: text} = socket.assigns
+    Coach.adopt_goal(scope, result, text)
+  end
+
+  defp set_goal(socket) do
+    %{current_scope: scope, goal_key: key} = socket.assigns
+    Profiles.set_goal_from_template(scope, key)
+  end
 
   defp add_skill(socket, key) do
     params = socket.assigns.params
@@ -331,7 +433,7 @@ defmodule UformWeb.ProfileLive do
       not changeset.valid? ->
         socket |> assign(focus_invalid?: true) |> push_patch(to: step_path(error_step(changeset)))
 
-      is_nil(socket.assigns.goal_key) ->
+      is_nil(socket.assigns.goal_key) and not socket.assigns.proposal_picked? ->
         socket
         |> assign(goal_error?: true, focus_invalid?: true)
         |> push_patch(to: step_path(:goal))
@@ -342,10 +444,10 @@ defmodule UformWeb.ProfileLive do
   end
 
   defp create_path(socket) do
-    %{current_scope: scope, params: params, goal_key: goal_key, today: today} = socket.assigns
+    %{current_scope: scope, params: params, today: today} = socket.assigns
 
     with {:ok, _profile} <- Profiles.save_profile(scope, params),
-         {:ok, _goal} <- Profiles.set_goal_from_template(scope, goal_key),
+         {:ok, _goal} <- set_goal(socket),
          {:ok, _path} <- Paths.generate(scope, today) do
       push_navigate(socket, to: ~p"/path")
     else
@@ -386,6 +488,16 @@ defmodule UformWeb.ProfileLive do
     end
   end
 
+  defp save_goal(%{assigns: %{proposal_picked?: true}} = socket) do
+    case set_goal(socket) do
+      {:ok, _goal} ->
+        socket |> reload_profile() |> clear_proposal() |> replan() |> focus_after_save()
+
+      {:error, _reason} ->
+        put_flash(socket, :error, "Couldn't set that goal. Try describing it again.")
+    end
+  end
+
   defp save_goal(%{assigns: %{goal_key: nil}} = socket),
     do: socket |> assign(goal_error?: true) |> focus_first_invalid()
 
@@ -394,9 +506,7 @@ defmodule UformWeb.ProfileLive do
     do: socket |> replan() |> focus_after_save()
 
   defp save_goal(socket) do
-    %{current_scope: scope, goal_key: key} = socket.assigns
-
-    case Profiles.set_goal_from_template(scope, key) do
+    case set_goal(socket) do
       {:ok, _goal} ->
         socket |> reload_profile() |> replan() |> focus_after_save()
 
@@ -445,7 +555,7 @@ defmodule UformWeb.ProfileLive do
 
   # Edit mode: whether the current step's answers differ from the saved profile.
   defp unsaved?(%{loaded?: true, mode: :edit, step: :goal} = assigns),
-    do: assigns.goal_key != assigns.saved_goal_key
+    do: assigns.proposal_picked? or assigns.goal_key != assigns.saved_goal_key
 
   defp unsaved?(%{loaded?: true, mode: :edit, step: step, changed: changed}),
     do: Enum.any?(Map.fetch!(@changed_fields, step), &(&1 in changed))
@@ -518,6 +628,10 @@ defmodule UformWeb.ProfileLive do
             goal_groups={@goal_groups}
             goal_error?={@goal_error?}
             other_goal={other_goal(@profile, @saved_goal_key)}
+            describe_form={@describe_form}
+            proposal={@proposal}
+            proposal_picked?={@proposal_picked?}
+            names={@names}
             unsaved?={@unsaved?}
             replannable?={@replannable?}
           />
@@ -798,20 +912,20 @@ defmodule UformWeb.ProfileLive do
   attr :goal_groups, :list, required: true
   attr :goal_error?, :boolean, required: true
   attr :other_goal, :string, default: nil
+  attr :describe_form, Phoenix.HTML.Form, required: true
+  attr :proposal, :any, default: nil, doc: "nil, :loading or a `Uform.Coach.Result`"
+  attr :proposal_picked?, :boolean, default: false
+  attr :names, :map, required: true
   attr :unsaved?, :boolean, default: false
   attr :replannable?, :boolean, default: false
 
-  # The goals as rows of one surface per kind, each a radio with its skill
-  # count in the measured face; the chosen row takes the bright-amber tint.
+  # The head, the describe form, then the goals as rows of one surface per
+  # kind, each a radio with its skill count in the measured face; the chosen
+  # row takes the bright-amber tint. The coach's proposal is the first row
+  # of the goal form, so it is one more choice in the same radio group.
   defp goal_step(assigns) do
     ~H"""
-    <.form
-      for={@goal_form}
-      id="goal-form"
-      phx-change="pick_goal"
-      phx-submit={submit_event(@mode, :goal)}
-      class="space-y-8"
-    >
+    <div class="space-y-8">
       <div>
         <h2 id="goal-title" tabindex="-1" class="w-fit rounded-chip text-lg text-ink">Your goal</h2>
         <p class="mt-1 text-sm text-ink-muted text-pretty">
@@ -830,42 +944,175 @@ defmodule UformWeb.ProfileLive do
         </p>
       </div>
 
-      <fieldset :for={{label, templates} <- @goal_groups}>
-        <legend class="text-base font-medium text-ink">{label}</legend>
-        <div class="mt-2 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
-          <label
-            :for={template <- templates}
-            for={"goal-#{template.key}"}
-            class={[
-              "group flex min-h-12 cursor-pointer items-center gap-3 px-4 py-3 sm:px-5",
-              "transition-[background-color] duration-(--motion-fast) ease-out-soft",
-              "hover:bg-sunk has-checked:bg-sun-soft"
-            ]}
-          >
-            <input
-              type="radio"
-              id={"goal-#{template.key}"}
-              name={@goal_form[:goal].name}
-              value={template.key}
-              checked={@goal_key == template.key}
-              aria-invalid={@goal_error? && "true"}
-              aria-describedby={@goal_error? && "goal-error-message"}
-              class="size-4 shrink-0 cursor-pointer accent-(--color-primary)"
-            />
-            <span class="min-w-0 flex-1 text-ink group-has-checked:text-sun-soft-ink">
-              {template.title}
-            </span>
-            <span class="shrink-0 text-sm text-ink-muted group-has-checked:text-sun-soft-ink">
-              <.reading text={to_string(length(template.targets))} />
-              {Format.noun(length(template.targets), "skill")}
-            </span>
-          </label>
-        </div>
-      </fieldset>
+      <.form
+        for={@describe_form}
+        id="describe-goal-form"
+        phx-change="describe_change"
+        phx-submit="interpret_goal"
+      >
+        <.input
+          field={@describe_form[:text]}
+          id="goal-text"
+          type="textarea"
+          label="Describe your goal"
+          hint="A role, a project or a stack, in your own words."
+          maxlength="500"
+          rows="3"
+        />
+        <.button type="submit" id="interpret-goal">Find the skills</.button>
+      </.form>
 
-      <.step_actions mode={@mode} step={:goal} unsaved?={@unsaved?} replannable?={@replannable?} />
-    </.form>
+      <.form
+        for={@goal_form}
+        id="goal-form"
+        phx-change="pick_goal"
+        phx-submit={submit_event(@mode, :goal)}
+        class="space-y-8"
+      >
+        <.goal_proposal
+          :if={@proposal}
+          mode={@mode}
+          proposal={@proposal}
+          picked?={@proposal_picked?}
+          names={@names}
+          field_name={@goal_form[:goal].name}
+        />
+
+        <fieldset :for={{label, templates} <- @goal_groups}>
+          <legend class="text-base font-medium text-ink">{label}</legend>
+          <div class="mt-2 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+            <label
+              :for={template <- templates}
+              for={"goal-#{template.key}"}
+              class={[
+                "group flex min-h-12 cursor-pointer items-center gap-3 px-4 py-3 sm:px-5",
+                "transition-[background-color] duration-(--motion-fast) ease-out-soft",
+                "hover:bg-sunk has-checked:bg-sun-soft"
+              ]}
+            >
+              <input
+                type="radio"
+                id={"goal-#{template.key}"}
+                name={@goal_form[:goal].name}
+                value={template.key}
+                checked={@goal_key == template.key}
+                aria-invalid={@goal_error? && "true"}
+                aria-describedby={@goal_error? && "goal-error-message"}
+                class="size-4 shrink-0 cursor-pointer accent-(--color-primary)"
+              />
+              <span class="min-w-0 flex-1 text-ink group-has-checked:text-sun-soft-ink">
+                {template.title}
+              </span>
+              <span class="shrink-0 text-sm text-ink-muted group-has-checked:text-sun-soft-ink">
+                <.reading text={to_string(length(template.targets))} />
+                {Format.noun(length(template.targets), "skill")}
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <.step_actions mode={@mode} step={:goal} unsaved?={@unsaved?} replannable?={@replannable?} />
+      </.form>
+    </div>
     """
+  end
+
+  attr :mode, :atom, required: true
+  attr :proposal, :any, required: true
+  attr :picked?, :boolean, required: true
+  attr :names, :map, required: true
+  attr :field_name, :string, required: true
+
+  @kind_names %{role: "Role", project: "Project", stack: "Stack"}
+
+  # What the coach made of the words: loading, a goal with its skills (the
+  # AI's or the keyword match), or "No match" with nothing to choose.
+  defp goal_proposal(%{proposal: :loading} = assigns) do
+    ~H"""
+    <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
+      <.ai_badge status={:loading} label="Reading your goal" />
+      <div class="mt-3 -mx-4 sm:-mx-5">
+        <.skeleton_rows count={3} marker={false} aside={nil} />
+      </div>
+    </div>
+    """
+  end
+
+  defp goal_proposal(%{proposal: %Result{value: nil}} = assigns) do
+    ~H"""
+    <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
+      <.ai_badge
+        status={:fallback}
+        label="No match"
+        reason={CoachText.reason(@proposal.reason)}
+      />
+      <p class="mt-3 text-sm text-pretty">
+        uform couldn't match that to the catalog. Try other words, or pick a goal below.
+      </p>
+    </div>
+    """
+  end
+
+  defp goal_proposal(%{proposal: %Result{value: value}} = assigns) do
+    assigns =
+      assign(assigns,
+        value: value,
+        kind: Map.fetch!(@kind_names, value.kind),
+        reason: assigns.proposal.reason && CoachText.reason(assigns.proposal.reason)
+      )
+
+    ~H"""
+    <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
+      <label
+        for="goal-proposal-option"
+        class="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-2"
+      >
+        <input
+          type="radio"
+          id="goal-proposal-option"
+          name={@field_name}
+          value="proposal"
+          checked={@picked?}
+          class="size-4 shrink-0 cursor-pointer accent-(--color-primary)"
+        />
+        <span class="min-w-0 flex-1 font-medium wrap-break-word">Use this goal: {@value.title}</span>
+        <span class="text-sm">{@kind}</span>
+        <%= if @proposal.status == :ai do %>
+          <.ai_badge status={:ai} />
+        <% else %>
+          <.ai_badge status={:fallback} label="Matched by keywords" reason={@reason} />
+        <% end %>
+      </label>
+      <ul class="mt-3 divide-y divide-current/15 border-t border-current/15">
+        <li :for={skill <- @value.skills} id={"proposal-skill-#{skill.key}"} class="py-2.5 text-sm">
+          <p>
+            <span class="font-medium">{Map.get(@names, skill.key, skill.key)}</span>
+            to {Format.level_name(skill.target_level)}
+          </p>
+          <p :if={skill.why not in [nil, ""]} class="mt-0.5 text-pretty opacity-80">{skill.why}</p>
+        </li>
+      </ul>
+      <p
+        :if={@value.unknown_terms != []}
+        id="proposal-unknown"
+        class="mt-3 text-sm text-pretty wrap-break-word"
+      >
+        Not in the catalog: {unknown_terms(@value.unknown_terms)}.
+        <%= if @mode == :edit do %>
+          Add them on <.link navigate={~p"/gaps"} class="underline">Gaps</.link> as your own skills.
+        <% else %>
+          Add them on Gaps after you build your path.
+        <% end %>
+      </p>
+    </div>
+    """
+  end
+
+  defp unknown_terms([term]), do: term
+
+  defp unknown_terms(terms) do
+    {init, [last]} = Enum.split(terms, -1)
+    Enum.join(init, ", ") <> " and " <> last
   end
 
   attr :mode, :atom, required: true

@@ -36,6 +36,7 @@ defmodule UformWeb.ConnCase do
 
   setup tags do
     Uform.DataCase.setup_sandbox(tags)
+    Mox.stub_with(Uform.LLM.Mock, Uform.LLM.Fake)
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 

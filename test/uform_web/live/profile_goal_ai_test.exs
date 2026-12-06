@@ -1,0 +1,160 @@
+defmodule UformWeb.ProfileGoalAiTest do
+  @moduledoc """
+  The goal step's "Describe it" form (C5): free text is read by the coach,
+  the answer shows where it came from, and Build / Save adopt it.
+  """
+  use UformWeb.ConnCase, async: true
+
+  import ExUnit.CaptureLog
+  import Phoenix.LiveViewTest
+  import Uform.LLMFixtures
+  import Uform.ProfilesFixtures
+
+  alias Uform.LLM.Fake
+  alias Uform.Paths
+  alias Uform.Profiles
+
+  setup :register_and_log_in_user
+
+  defp describe_goal(view, text) do
+    view |> form("#describe-goal-form", %{"describe" => %{"text" => text}}) |> render_submit()
+  end
+
+  test "describing a goal proposes skills, and Build my path uses them", %{
+    conn: conn,
+    scope: scope
+  } do
+    script_llm(self())
+    {:ok, view, _html} = live(conn, ~p"/profile")
+
+    view |> form("#skill-search-form", %{"q" => "react"}) |> render_change()
+    view |> element("#add-skill-reactjs") |> render_click()
+    view |> form("#skills-form") |> render_submit()
+    assert_patch(view, ~p"/profile?step=goal")
+
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    assert has_element?(view, "#goal-proposal [data-status=loading]")
+    render_async(view)
+
+    assert has_element?(view, "#goal-proposal [data-status=ai]")
+    assert has_element?(view, "#proposal-skill-elixir")
+    assert has_element?(view, "#goal-proposal-option[checked]")
+    assert has_element?(view, "#proposal-unknown")
+    assert has_element?(view, "#proposal-unknown", "after you build your path")
+
+    view |> form("#goal-form") |> render_submit()
+    assert_patch(view, ~p"/profile?step=availability")
+
+    assert {:error, {:live_redirect, %{to: "/path"}}} =
+             view |> form("#availability-form") |> render_submit()
+
+    assert %{active_goal: %{source: :ai}} = Profiles.get_profile(scope)
+    assert Paths.active_path(scope).version == 1
+  end
+
+  test "when the AI fails, keywords match and say so", %{conn: conn, scope: scope} do
+    path_fixture(scope, ~D[2026-12-07])
+    script_llm(self(), %{interpret_goal: fn _ -> error(:timeout) end})
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "I want to be an Elixir backend developer")
+    render_async(view)
+
+    assert has_element?(view, "#goal-proposal [data-status=fallback]", "Matched by keywords")
+    assert has_element?(view, "#goal-proposal [data-status=fallback]", "AI took too long")
+    assert has_element?(view, "#goal-proposal-option[checked]")
+
+    view |> form("#goal-form") |> render_submit()
+
+    assert %{active_goal: %{source: :keywords}} = Profiles.get_profile(scope)
+    assert Paths.active_path(scope).version == 2
+    refute has_element?(view, "#goal-proposal")
+    assert has_element?(view, "#goal-elixir-backend-developer[checked]")
+    refute has_element?(view, "#unsaved-changes")
+  end
+
+  test "unknown terms link to Gaps in edit mode", %{conn: conn, scope: scope} do
+    path_fixture(scope, ~D[2026-12-07])
+    script_llm(self())
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    render_async(view)
+
+    assert has_element?(view, "#proposal-unknown a[href='/gaps']")
+  end
+
+  test "nothing matches", %{conn: conn, scope: scope} do
+    path_fixture(scope, ~D[2026-12-07])
+    script_llm(self(), %{interpret_goal: fn _ -> error(:unavailable) end})
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "asdf qwerty")
+    render_async(view)
+
+    assert has_element?(view, "#goal-proposal [data-status=fallback]", "No match")
+    refute has_element?(view, "#goal-proposal", "Matched by keywords")
+    assert has_element?(view, "#goal-proposal", "couldn't match")
+    refute has_element?(view, "#goal-proposal-option")
+
+    view |> form("#goal-form", %{"goal" => "frontend-developer"}) |> render_change()
+    view |> form("#goal-form") |> render_submit()
+    assert %{active_goal: %{source: :template}} = Profiles.get_profile(scope)
+  end
+
+  test "blank or long text makes no call", %{conn: conn} do
+    script_llm(self())
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "  ")
+    assert has_element?(view, "#describe-goal-form", "Describe your goal")
+    assert render(view) =~ "Say a little more"
+    refute has_element?(view, "#goal-proposal")
+
+    describe_goal(view, String.duplicate("a", 501))
+    assert render(view) =~ "500 characters"
+    refute has_element?(view, "#goal-proposal")
+
+    refute_received {:llm_call, _, _}
+  end
+
+  test "a second submit while loading makes one call", %{conn: conn} do
+    test_pid = self()
+
+    script_llm(test_pid, %{
+      interpret_goal: fn req ->
+        receive do
+          :release -> Fake.complete(req)
+        end
+      end
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    assert_receive {:llm_call, :interpret_goal, task_pid}
+    assert has_element?(view, "#goal-proposal [data-status=loading]", "Reading your goal")
+
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    assert has_element?(view, "#goal-proposal [data-status=loading]")
+
+    send(task_pid, :release)
+    render_async(view)
+
+    assert has_element?(view, "#goal-proposal [data-status=ai]")
+    refute_received {:llm_call, :interpret_goal, _}
+  end
+
+  test "a crashed call still falls back", %{conn: conn} do
+    script_llm(self(), %{interpret_goal: fn _ -> raise "boom" end})
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    capture_log(fn ->
+      describe_goal(view, "I want to be an Elixir backend developer")
+      render_async(view)
+    end)
+
+    assert has_element?(view, "#goal-proposal [data-status=fallback]", "Matched by keywords")
+    assert has_element?(view, "#goal-proposal [data-status=fallback]", "AI is unavailable")
+  end
+end
