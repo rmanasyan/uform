@@ -1440,7 +1440,7 @@ defmodule UformWeb.ProfileLive do
         if(@unsaved?,
           do: [
             "sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 shell:bottom-4",
-            "-my-2 -mr-2 justify-between rounded-card bg-surface py-2 pr-2 pl-4 shadow-float"
+            "-m-2 justify-between rounded-card bg-surface py-2 pr-2 pl-4 shadow-float"
           ],
           else: "justify-end"
         )
