@@ -5,8 +5,9 @@ defmodule Uform.Coach.StepSyllabus do
   the learner knows.
 
   `parse/2` validates the decoded JSON and clamps what can be clamped (text
-  lengths, the topic count, `sessions`, surplus carry-overs); it rejects what
-  can't be trusted (a carry `from` outside the known skills, no topic left).
+  lengths, the topic count, `sessions`, surplus carry-overs) and drops a topic
+  with a blank title or goal; it rejects what can't be trusted (a carry `from`
+  outside the known skills, no topic left).
   Code, not the model, re-normalizes `sessions` to the step's real total.
 
   The schema has no nulls, so "no carry-over" is `from: "none"` with an empty
@@ -139,7 +140,7 @@ defmodule Uform.Coach.StepSyllabus do
       |> maps()
       |> Enum.take(@caps.topics)
       |> Enum.map(&clamp_topic/1)
-      |> Enum.reject(&(&1["title"] == ""))
+      |> Enum.reject(&(&1["title"] == "" or &1["goal"] == ""))
       |> limit_carries()
 
     %{"topics" => topics}

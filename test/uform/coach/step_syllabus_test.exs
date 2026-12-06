@@ -76,6 +76,17 @@ defmodule Uform.Coach.StepSyllabusTest do
     assert {:error, _} = StepSyllabus.parse("nope", @known)
   end
 
+  test "topics with a blank goal are dropped like blank titles" do
+    assert {:ok, %{topics: [%{title: "Keep"}]}} =
+             parse([
+               topic(%{"title" => "No goal", "goal" => "  "}),
+               topic(%{"title" => "Nil goal", "goal" => nil}),
+               topic(%{"title" => "Keep"})
+             ])
+
+    assert {:error, _} = parse([topic(%{"goal" => ""})])
+  end
+
   test "at most 20 topics are taken" do
     assert {:ok, syllabus} = parse(for i <- 1..25, do: topic(%{"title" => "T#{i}"}))
     assert length(syllabus.topics) == 20

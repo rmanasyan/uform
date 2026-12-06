@@ -5,8 +5,9 @@ defmodule Uform.Coach.TopicCards do
 
   `parse/2` validates the decoded JSON and clamps what can be clamped (text
   lengths, surplus cards and choices, links off the allow-list); it rejects
-  what can't be trusted (too few cards, a check with fewer than three choices
-  or with duplicates, an answer that points at no kept choice). Code, not the
+  what can't be trusted (too few cards, a blank idea or task, a check with
+  fewer than three choices or with duplicates, an answer that points at no
+  kept choice). Code, not the
   model, sets each card's `kind` (by position) and shuffles the choices, so the
   right answer doesn't favour one slot.
 
@@ -193,9 +194,12 @@ defmodule Uform.Coach.TopicCards do
     end
   end
 
+  # A blank idea or task casts to nil, so it fails `validate_required`; only
+  # `doc_url` keeps "" (no link).
   defp card_changeset(card, params) do
     card
-    |> cast(params, [:kind, :idea, :task, :doc_url], empty_values: [])
+    |> cast(params, [:kind, :idea, :task])
+    |> cast(params, [:doc_url], empty_values: [])
     |> validate_required([:kind, :idea, :task])
     |> cast_embed(:check, required: true, with: &check_changeset/2)
   end

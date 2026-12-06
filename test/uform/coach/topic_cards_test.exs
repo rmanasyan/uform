@@ -76,6 +76,13 @@ defmodule Uform.Coach.TopicCardsTest do
     end
   end
 
+  test "a blank idea or task is an error; an empty doc_url is not" do
+    assert {:error, _} = parse([card(%{"idea" => ""})])
+    assert {:error, _} = parse([card(%{"task" => "   "})])
+    assert {:error, _} = parse([card(%{"idea" => nil})])
+    assert {:ok, %{cards: [%{doc_url: ""}]}} = parse([card(%{"doc_url" => ""})])
+  end
+
   test "a card without a check is an error" do
     assert {:error, _} = parse([Map.delete(card(), "check")])
   end
