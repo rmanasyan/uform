@@ -44,7 +44,11 @@ defmodule UformWeb.Router do
     scope "/dev" do
       pipe_through :browser
 
-      live_dashboard "/dashboard", metrics: UformWeb.Telemetry, csp_nonce_assign_key: :csp_nonce
+      live_dashboard "/dashboard",
+        metrics: UformWeb.Telemetry,
+        csp_nonce_assign_key: :csp_nonce,
+        additional_pages: [llm: UformWeb.LLMDashboardPage]
+
       forward "/mailbox", Plug.Swoosh.MailboxPreview
       get "/sign-in", UformWeb.Dev.SignInController, :show
 

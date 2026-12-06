@@ -77,6 +77,31 @@ defmodule Uform.LLM.Usage do
     Repo.all(from c in Call, order_by: [desc: c.inserted_at, desc: c.id], limit: ^limit)
   end
 
+  @sort_columns ~w(kind model outcome error_reason latency_ms input_tokens output_tokens inserted_at)a
+
+  @doc """
+  A page of calls and the total row count, for the dev dashboard.
+
+  Options: `:limit` (default 50), `:sort_by` (one of the call columns, else
+  `:inserted_at`) and `:sort_dir` (`:asc` or `:desc`, default `:desc`). The sort
+  column is whitelisted, so a value from a URL is never turned into a field.
+  """
+  @spec list_calls(keyword()) :: {[Call.t()], non_neg_integer()}
+  def list_calls(opts \\ []) do
+    limit = opts |> Keyword.get(:limit, 50) |> max(1)
+    column = if opts[:sort_by] in @sort_columns, do: opts[:sort_by], else: :inserted_at
+    dir = if opts[:sort_dir] == :asc, do: :asc, else: :desc
+
+    calls =
+      Repo.all(
+        from c in Call,
+          order_by: [{^dir, field(c, ^column)}, {^dir, c.id}],
+          limit: ^limit
+      )
+
+    {calls, Repo.aggregate(Call, :count)}
+  end
+
   defp on_day(date) do
     from_dt = DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
     to_dt = DateTime.add(from_dt, 1, :day)

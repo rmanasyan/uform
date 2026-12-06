@@ -75,12 +75,46 @@ defmodule UformWeb.Telemetry do
           "The time the connection spent waiting before being checked out for the query"
       ),
 
+      # LLM Metrics (the facade's `[:uform, :llm, :call]` span)
+      counter("llm.call.count",
+        event_name: [:uform, :llm, :call, :stop],
+        tags: [:kind, :outcome],
+        tag_values: &llm_tags/1
+      ),
+      summary("llm.call.duration",
+        event_name: [:uform, :llm, :call, :stop],
+        measurement: :duration,
+        unit: {:native, :millisecond},
+        tags: [:kind]
+      ),
+      sum("llm.call.input_tokens",
+        event_name: [:uform, :llm, :call, :stop],
+        measurement: :input_tokens,
+        tags: [:kind]
+      ),
+      sum("llm.call.output_tokens",
+        event_name: [:uform, :llm, :call, :stop],
+        measurement: :output_tokens,
+        tags: [:kind]
+      ),
+      counter("llm.call.failures",
+        event_name: [:uform, :llm, :call, :stop],
+        keep: &(&1[:outcome] == :error),
+        tags: [:reason],
+        tag_values: &llm_tags/1
+      ),
+
       # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),
       summary("vm.total_run_queue_lengths.total"),
       summary("vm.total_run_queue_lengths.cpu"),
       summary("vm.total_run_queue_lengths.io")
     ]
+  end
+
+  # Tags a reporter can show: a missing value would be dropped, so make it a string.
+  defp llm_tags(metadata) do
+    Map.new(metadata, fn {k, v} -> {k, if(is_nil(v), do: "none", else: v)} end)
   end
 
   defp periodic_measurements do
