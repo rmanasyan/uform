@@ -238,6 +238,10 @@ defmodule Uform.Coach do
 
   @max_answer_chars 1000
 
+  @doc "The most characters one readiness answer may have."
+  @spec max_answer_chars() :: pos_integer()
+  def max_answer_chars, do: @max_answer_chars
+
   @doc """
   Asks three readiness questions about a step of the active path. An answer is
   `:ai` with a `Readiness`. A failure is `:fallback` with the reason and the

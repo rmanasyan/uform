@@ -91,7 +91,14 @@ window.addEventListener("phx:focus", ({detail}) => {
   requestAnimationFrame(() => {
     const target = detail && find(detail.to)
     const lost = !document.activeElement || document.activeElement === document.body
-    if (target && (!detail.if_lost || lost)) target.focus({preventScroll: !!detail.keep_scroll})
+    if (target && (!detail.if_lost || lost)) {
+      target.focus({preventScroll: !!detail.keep_scroll})
+      // `end: true` puts the caret after the text, so typing continues a draft
+      if (detail.end && target.setSelectionRange) {
+        const at = target.value.length
+        target.setSelectionRange(at, at)
+      }
+    }
   })
 })
 

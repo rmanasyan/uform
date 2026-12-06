@@ -314,4 +314,117 @@ defmodule UformWeb.TodayReadinessTest do
     refute has_element?(view, "#readiness-sheet")
     assert calls(:readiness_grade) == 0
   end
+
+  describe "a failed check can be retried" do
+    test "closing after failed questions, the next press asks again", %{conn: conn} do
+      script_llm(self(), %{readiness_questions: fn _ -> error(:timeout) end})
+      view = open_check(conn)
+      assert has_element?(view, "[data-status=fallback]", "AI took too long")
+      assert calls(:readiness_questions) == 1
+
+      # not Mark done: Enter on a fresh sheet must not complete the step
+      assert_push_event(view, "focus", %{to: "#readiness-self-check"})
+
+      render_click(view, "close_readiness", %{})
+      script_llm(self())
+      view |> element("#check-me") |> render_click()
+      render_async(view)
+
+      assert has_element?(view, "#readiness-form")
+      assert calls(:readiness_questions) == 1
+    end
+
+    test "Ask again on the self-check asks the questions once", %{conn: conn} do
+      script_llm(self(), %{readiness_questions: fn _ -> error(:overloaded) end})
+      view = open_check(conn)
+      assert has_element?(view, "#readiness-retry[aria-label]", "Ask again")
+      assert calls(:readiness_questions) == 1
+
+      script_llm(self())
+      view |> element("#readiness-retry") |> render_click()
+      render_click(view, "retry_readiness", %{})
+      render_async(view)
+
+      assert has_element?(view, "#readiness-form")
+      assert calls(:readiness_questions) == 1
+    end
+
+    test "Ask again on a failed grade grades the same answers once", %{conn: conn} do
+      script_llm(self(), %{readiness_grade: fn _ -> error(:timeout) end})
+      view = open_check(conn)
+      submit_answers(view)
+      assert has_element?(view, "#readiness-compare")
+      assert calls(:readiness_questions) == 1
+      assert calls(:readiness_grade) == 1
+      assert_push_event(view, "focus", %{to: "#readiness-compare"})
+
+      test_pid = self()
+
+      script_llm(test_pid, %{
+        readiness_grade: fn request ->
+          assert request.prompt =~ "On the server."
+          {:ok, response(:readiness_grade)}
+        end
+      })
+
+      view |> element("#readiness-retry") |> render_click()
+      render_click(view, "retry_readiness", %{})
+      render_async(view)
+
+      assert has_element?(view, "#readiness-result", "You're ready for the next step.")
+      assert_push_event(view, "focus", %{to: "#readiness-mark-done"})
+      assert calls(:readiness_grade) == 1
+      assert calls(:readiness_questions) == 0
+    end
+
+    test "closing after a failed grade keeps the answers; resubmitting asks again", %{conn: conn} do
+      script_llm(self(), %{readiness_grade: fn _ -> error(:timeout) end})
+      view = open_check(conn)
+      submit_answers(view)
+      assert calls(:readiness_questions) == 1
+      assert calls(:readiness_grade) == 1
+
+      render_click(view, "close_readiness", %{})
+      script_llm(self())
+      view |> element("#check-me") |> render_click()
+
+      assert has_element?(view, "#answer-2", "Over the websocket.")
+      assert calls(:readiness_questions) == 0
+
+      view |> form("#readiness-form") |> render_submit()
+      render_async(view)
+      assert has_element?(view, "#readiness-result", "You're ready")
+    end
+  end
+
+  test "the grading fallback lists the answers numbered, with no leading newline", %{conn: conn} do
+    script_llm(self(), %{readiness_grade: fn _ -> error(:timeout) end})
+    view = open_check(conn)
+    submit_answers(view)
+
+    assert has_element?(view, "#readiness-compare.list-decimal")
+    html = view |> element("#compare-1-answer") |> render()
+    assert html =~ ~r/>On the server\.<\/p>$/
+  end
+
+  test "reopening while answering puts the caret at the end of the draft", %{conn: conn} do
+    script_llm(self())
+    view = open_check(conn)
+    assert_push_event(view, "focus", %{to: "#answer-1", end: true})
+  end
+
+  test "a corrected answer stops being flagged", %{conn: conn} do
+    script_llm(self())
+    view = open_check(conn)
+
+    view
+    |> form("#readiness-form", %{"answers" => %{"1" => "", "2" => "", "3" => ""}})
+    |> render_submit()
+
+    assert has_element?(view, "#answer-1[aria-invalid=true]")
+
+    view |> form("#readiness-form", @answers) |> render_change()
+    refute has_element?(view, "[aria-invalid]")
+    refute has_element?(view, "#answer-1-error-0")
+  end
 end
