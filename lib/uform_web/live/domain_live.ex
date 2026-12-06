@@ -427,7 +427,13 @@ defmodule UformWeb.DomainLive do
   # aria-busy, so focus stays on it, and "Cancel" stands beside it.
   defp topic_form(assigns) do
     ~H"""
-    <.form for={@form} id="topic-form" phx-change="topic_change" phx-submit="draft">
+    <.form
+      for={@form}
+      id="topic-form"
+      phx-change="topic_change"
+      phx-submit="draft"
+      class="max-w-xl"
+    >
       <.input
         field={@form[:topic]}
         label="Field to learn"

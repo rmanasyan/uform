@@ -36,14 +36,17 @@ defmodule UformWeb.Layouts do
   signed-out page passes `:log_in` or `:sign_up`, which marks the bar's
   own link to it with `aria-current="page"`, and Settings passes
   `:settings`, which marks the account menu's Settings row the same way.
-  `width` is `"narrow"` for forms and `"default"` for everything else.
-
   The top bar and the page share one `max-w-5xl` column on every page,
   signed in or out, so the wordmark, the tabs and the page title start on
   the same edge and never move between pages (docs/design.md, Page rules).
-  A narrow page (a form) holds its content to `max-w-xl` from that edge. A
-  screen that leads with one object puts what supports it beside it from
-  `lg` with `split/1`.
+  `width` says how much of it the content takes, always from that edge:
+
+    * `"narrow"`, a form: held to `max-w-xl`.
+    * `"default"`, an app screen: held to `max-w-3xl` below `lg`, so a
+      single column never stretches on a tablet or a half-width window,
+      and the whole column from `lg`, where a screen that leads with one
+      object puts what supports it beside it with `split/1`.
+    * `"full"`, the landing page and the style guide: the whole column.
 
   ## Examples
 
@@ -59,7 +62,7 @@ defmodule UformWeb.Layouts do
     doc: "the current [scope](https://phoenix.hexdocs.pm/scopes.html)"
 
   attr :active, :atom, default: nil, doc: "the current section"
-  attr :width, :string, default: "default", values: ~w(narrow default)
+  attr :width, :string, default: "default", values: ~w(narrow default full)
 
   attr :chaos, :map,
     default: nil,
@@ -75,7 +78,7 @@ defmodule UformWeb.Layouts do
         sections: sections(),
         user: user,
         guest?: user != nil and User.guest?(user),
-        held?: assigns.width == "narrow"
+        hold: hold(assigns.width)
       )
 
     ~H"""
@@ -156,11 +159,7 @@ defmodule UformWeb.Layouts do
         if(@user, do: "pb-28 shell:pb-16", else: "pb-16")
       ]}
     >
-      <%= if @held? do %>
-        <div class="max-w-xl">{render_slot(@inner_block)}</div>
-      <% else %>
-        {render_slot(@inner_block)}
-      <% end %>
+      <div id="page" class={@hold}>{render_slot(@inner_block)}</div>
     </main>
 
     <nav
@@ -193,6 +192,10 @@ defmodule UformWeb.Layouts do
     <.flash_group flash={@flash} />
     """
   end
+
+  defp hold("narrow"), do: "max-w-xl"
+  defp hold("default"), do: "max-lg:max-w-3xl"
+  defp hold("full"), do: nil
 
   @doc """
   Splits a screen into a main column and a side column from `lg`: the

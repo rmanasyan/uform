@@ -27,10 +27,10 @@ defmodule UformWeb.GraphComponents do
 
   The caption's breakpoints are where each count of columns first fits:
   176 px nodes 48 px apart plus 8 px, the panel's padding and border
-  (42 px), the page's padding (48 px) and about 17 px for a classic
-  scrollbar. Two or more columns below `sm`; three below 46.25rem; four
-  below 60.25rem; five or more above that, since the column stops at
-  61rem. An empty layout draws nothing.
+  (42 px), and the page (its 48 px of padding, held to 48rem below `lg`),
+  with about 17 px to spare for a classic scrollbar. Two or more columns
+  below `sm`; three below 46.25rem; four below `lg`; five or more from
+  `lg`, since the column stops at 61rem. An empty layout draws nothing.
   """
   attr :id, :string, required: true, doc: "the graph's id, as `skill_graph/1` takes it"
   attr :hint_id, :string, required: true, doc: "the id of the scroll caption"
@@ -50,8 +50,8 @@ defmodule UformWeb.GraphComponents do
           "mt-2 hidden items-center gap-1.5 text-sm text-ink-muted",
           "max-sm:flex",
           @columns > 2 && "sm:max-[46.25rem]:flex",
-          @columns > 3 && "sm:max-[60.25rem]:flex",
-          @columns > 4 && "min-[60.25rem]:flex"
+          @columns > 3 && "sm:max-lg:flex",
+          @columns > 4 && "lg:flex"
         ]}
       >
         <.icon name="hero-arrows-right-left-mini" class="size-4 shrink-0 text-ink-faint" />

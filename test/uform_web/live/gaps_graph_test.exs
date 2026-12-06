@@ -21,7 +21,7 @@ defmodule UformWeb.GapsGraphTest do
     {:ok, view, _html} = live(conn, ~p"/gaps")
 
     # a compact control among the header's actions, not the screen's lead
-    assert has_element?(view, "main > header #gaps-view[role=group]")
+    assert has_element?(view, "#page > header #gaps-view[role=group]")
     assert has_element?(view, "#gaps-view-list.h-8")
     assert has_element?(view, "#gaps-view-list[aria-pressed=true][phx-click=set_view]")
     assert has_element?(view, "#gaps-view-graph[aria-pressed=false][phx-click=set_view]")
@@ -59,7 +59,7 @@ defmodule UformWeb.GapsGraphTest do
     refute has_element?(view, "#left-out")
     assert has_element?(view, "#add-skill")
 
-    # four columns can't fit a phone, or a column under 946 px: a caption says so
+    # four columns can't fit a phone, or the page below lg: a caption says so
     assert has_element?(view, "#graph-scroll-hint", "Scroll sideways to see all 4 columns")
   end
 
@@ -68,11 +68,10 @@ defmodule UformWeb.GapsGraphTest do
 
     assert has_element?(view, "#graph-view .overflow-x-auto > svg#skill-graph")
     refute has_element?(view, ~s(#graph-view [style*="--graph-figure"]))
-    # four columns fit from about 946 px (the graph, its panel and the page's
-    # padding) plus room for a classic scrollbar, so the caption hides from
-    # 60.25rem, not at lg
-    assert has_element?(view, "#graph-scroll-hint.sm\\:max-\\[60\\.25rem\\]\\:flex")
-    refute has_element?(view, "#graph-scroll-hint.sm\\:max-lg\\:flex")
+    # below lg the page holds to 48rem, so four columns fit only from lg;
+    # three fit from 46.25rem
+    assert has_element?(view, "#graph-scroll-hint.sm\\:max-lg\\:flex")
+    assert has_element?(view, "#graph-scroll-hint.sm\\:max-\\[46\\.25rem\\]\\:flex")
   end
 
   test "the graph names itself once and lists its skills for screen readers", %{conn: conn} do

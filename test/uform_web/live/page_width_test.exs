@@ -61,6 +61,21 @@ defmodule UformWeb.PageWidthTest do
       assert [_] = Enum.uniq(bars)
     end
 
+    test "below lg an app screen holds to its old width; the landing page doesn't", %{
+      conn: conn
+    } do
+      page = fn path ->
+        conn |> doc(path) |> LazyHTML.query("main > #page") |> LazyHTML.attribute("class")
+      end
+
+      for path <- [~p"/today", ~p"/path", ~p"/gaps", ~p"/progress", ~p"/profile", ~p"/domain"] do
+        assert page.(path) == ["max-lg:max-w-3xl"], "the page on #{path}"
+      end
+
+      assert page.(~p"/") == [""]
+      assert page.(~p"/users/settings") == ["max-w-xl"]
+    end
+
     # signed in for the tab, a fresh conn for the signed-out pages
     test "signed out, Log in and Sign up keep the column of a tab", %{conn: conn} do
       tab = conn |> doc(~p"/today") |> bar()

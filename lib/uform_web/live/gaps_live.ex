@@ -497,6 +497,8 @@ defmodule UformWeb.GapsLive do
             <:option value={:list}>List</:option>
             <:option value={:graph}>Graph</:option>
           </.segmented>
+          <.add_skill_button :if={@status == :ready} />
+          <div :if={@status == :loading} class="skeleton h-10 w-32 max-sm:h-11" aria-hidden="true" />
         </:actions>
       </.header>
 
@@ -562,7 +564,7 @@ defmodule UformWeb.GapsLive do
 
   # What stands between you and the goal, as one ledger: the goal's own
   # skills, then the ones they build on, each row's hours in the right-hand
-  # column. "Add a skill" heads it, since a new skill lands in it.
+  # column. "Add a skill" is in the header, beside the List / Graph toggle.
   attr :for_goal, :list, required: true
   attr :needed_first, :list, required: true
   attr :steps, :map, required: true
@@ -589,10 +591,7 @@ defmodule UformWeb.GapsLive do
 
     ~H"""
     <section id="to-learn" aria-labelledby="to-learn-title">
-      <div class="flex items-center justify-between gap-4">
-        <h2 id="to-learn-title" class="text-lg text-ink">To learn</h2>
-        <.add_skill_button />
-      </div>
+      <h2 id="to-learn-title" class="text-lg text-ink">To learn</h2>
       <p :if={@count > 0} id="to-learn-total" class="mt-1 text-sm text-ink-muted text-pretty">
         <.reading text={to_string(@count)} class="text-ink" /> {Format.noun(@count, "skill")},
         <.reading minutes={@total_minutes} class="text-ink" /> of study in all.
@@ -632,8 +631,10 @@ defmodule UformWeb.GapsLive do
     """
   end
 
-  # The screen's one primary action, heading the list's ledger and the
-  # graph alike, since a new skill lands in both.
+  # The screen's one primary action. A new skill lands in the list and the
+  # graph alike, so it sits in the header's actions beside the List / Graph
+  # toggle, in one place in both views (the list is narrower than the graph
+  # from lg, so a head of each would move it).
   defp add_skill_button(assigns) do
     ~H"""
     <.button
@@ -654,10 +655,7 @@ defmodule UformWeb.GapsLive do
   defp graph_view(assigns) do
     ~H"""
     <section id="graph-view" aria-labelledby="graph-view-title">
-      <div class="flex items-center justify-between gap-4">
-        <h2 id="graph-view-title" class="text-lg text-ink">How your skills connect</h2>
-        <.add_skill_button />
-      </div>
+      <h2 id="graph-view-title" class="text-lg text-ink">How your skills connect</h2>
       <p class="mt-1 max-w-prose text-sm text-ink-muted text-pretty">
         Each skill sits to the right of the skills it builds on, and your goal's own
         skills have an amber edge. To remove one, use the list.
@@ -1068,10 +1066,7 @@ defmodule UformWeb.GapsLive do
       <Layouts.split id="gaps-loading-split">
         <:main>
           <div>
-            <div class="flex items-center justify-between gap-4">
-              <div class="skeleton h-5 w-24" />
-              <div class="skeleton h-10 w-32 shrink-0 max-sm:h-11" />
-            </div>
+            <div class="flex h-7 items-center"><div class="skeleton h-5 w-24" /></div>
             <div class="skeleton mt-1.5 h-3.5 w-72 max-w-full" />
             <div class="mt-3 rounded-card border border-line bg-surface">
               <div class="px-4 pt-3.5 sm:px-5"><div class="skeleton h-3.5 w-24" /></div>
@@ -1091,9 +1086,9 @@ defmodule UformWeb.GapsLive do
           <div>
             <div class="flex h-7 items-center"><div class="skeleton h-5 w-44" /></div>
             <div class="mt-3 divide-y divide-line rounded-card bg-sunk">
-              <div :for={_ <- 1..3} class="px-4 py-3 sm:px-5">
-                <div class="skeleton h-4 w-28" />
-                <div class="skeleton mt-2 h-3.5 w-48 max-w-full" />
+              <div :for={_ <- 1..3} class="px-4 py-3 text-ink sm:px-5">
+                <div class="skeleton skeleton-on-tint h-4 w-28" />
+                <div class="skeleton skeleton-on-tint mt-2 h-3.5 w-48 max-w-full" />
               </div>
             </div>
           </div>
@@ -1108,10 +1103,7 @@ defmodule UformWeb.GapsLive do
   defp graph_skeleton(assigns) do
     ~H"""
     <div id="gaps-loading" role="status" aria-label="Loading your gaps" aria-busy="true">
-      <div class="flex items-center justify-between gap-4">
-        <div class="skeleton h-5 w-48" />
-        <div class="skeleton h-10 w-32 shrink-0 max-sm:h-11" />
-      </div>
+      <div class="flex h-7 items-center"><div class="skeleton h-5 w-48" /></div>
       <div class="skeleton mt-1.5 h-3.5 w-96 max-w-full" />
       <div class="mt-3 rounded-card border border-line bg-surface p-4 sm:p-5">
         <div class="skeleton h-64 w-full" />
