@@ -42,6 +42,8 @@ defmodule UformWeb.Layouts do
   `width` says how much of it the content takes, always from that edge:
 
     * `"narrow"`, a form: held to `max-w-xl`.
+    * `"medium"`, a screen laid out for one reading column (the skill
+      map): held to `max-w-3xl` at every width.
     * `"default"`, an app screen: held to `max-w-3xl` below `lg`, so a
       single column never stretches on a tablet or a half-width window,
       and the whole column from `lg`, where a screen that leads with one
@@ -62,7 +64,7 @@ defmodule UformWeb.Layouts do
     doc: "the current [scope](https://phoenix.hexdocs.pm/scopes.html)"
 
   attr :active, :atom, default: nil, doc: "the current section"
-  attr :width, :string, default: "default", values: ~w(narrow default full)
+  attr :width, :string, default: "default", values: ~w(narrow medium default full)
 
   attr :chaos, :map,
     default: nil,
@@ -194,6 +196,7 @@ defmodule UformWeb.Layouts do
   end
 
   defp hold("narrow"), do: "max-w-xl"
+  defp hold("medium"), do: "max-w-3xl"
   defp hold("default"), do: "max-lg:max-w-3xl"
   defp hold("full"), do: nil
 

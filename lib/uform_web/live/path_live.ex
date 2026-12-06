@@ -317,7 +317,7 @@ defmodule UformWeb.PathLive do
   # "11 steps, 118.5 h, version 1": the summary's plain copy for assistive tech.
   # The head's line, so the finish date shows at the top on phones too,
   # where the pace (and its dates) follows the steps: "10 steps, 109.3 h,
-  # finishing Fri 7 May 2027, version 2" (no date without study time).
+  # version 2, finishing Fri 7 May 2027" (no date without study time).
   defp summary(
          %Progress{step_count: count, remaining_minutes: minutes, path: path} = progress,
          today
@@ -328,7 +328,7 @@ defmodule UformWeb.PathLive do
         finish_on -> ", finishing #{Format.date(finish_on, today)}"
       end
 
-    "#{Format.count(count, "step")}, #{Format.duration(minutes)}#{finish}, version #{path.version}"
+    "#{Format.count(count, "step")}, #{Format.duration(minutes)}, version #{path.version}#{finish}"
   end
 
   defp pace_detail({:ok, %Schedule{finish_on: finish_on}}, today),
@@ -348,7 +348,7 @@ defmodule UformWeb.PathLive do
           <span id="path-summary"><span class="sr-only select-none">{summary(@progress, @today)}</span><span
             aria-hidden="true"
             phx-no-format
-          ><.reading text={to_string(@progress.step_count)} sr={false} /> {Format.noun(@progress.step_count, "step")}, <.reading minutes={@progress.remaining_minutes} sr={false} /><%= if finish_on = PlanText.finish_on(@progress) do %>, finishing <.reading text={Format.date(finish_on, @today)} sr={false} /><% end %>, version <.reading text={to_string(@progress.path.version)} sr={false} /></span></span>
+          ><.reading text={to_string(@progress.step_count)} sr={false} /> {Format.noun(@progress.step_count, "step")}, <.reading minutes={@progress.remaining_minutes} sr={false} />, version <.reading text={to_string(@progress.path.version)} sr={false} /><%= if finish_on = PlanText.finish_on(@progress) do %>, finishing <.reading text={Format.date(finish_on, @today)} sr={false} /><% end %></span></span>
         </:subtitle>
         <:subtitle :if={@status == :loading}>
           <span class="skeleton inline-block h-4 w-48 align-middle" aria-hidden="true" />

@@ -68,9 +68,12 @@ defmodule UformWeb.PageWidthTest do
         conn |> doc(path) |> LazyHTML.query("main > #page") |> LazyHTML.attribute("class")
       end
 
-      for path <- [~p"/today", ~p"/path", ~p"/gaps", ~p"/progress", ~p"/profile", ~p"/domain"] do
+      for path <- [~p"/today", ~p"/path", ~p"/gaps", ~p"/progress", ~p"/profile"] do
         assert page.(path) == ["max-lg:max-w-3xl"], "the page on #{path}"
       end
+
+      # the skill map is laid out for one reading column at every width
+      assert page.(~p"/domain") == ["max-w-3xl"]
 
       assert page.(~p"/") == [""]
       assert page.(~p"/users/settings") == ["max-w-xl"]

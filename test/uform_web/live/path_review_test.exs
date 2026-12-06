@@ -111,7 +111,7 @@ defmodule UformWeb.PathReviewTest do
 
     line =
       "#{progress.step_count} steps, #{Format.duration(progress.remaining_minutes)}, " <>
-        "finishing #{finish}, version #{progress.path.version}"
+        "version #{progress.path.version}, finishing #{finish}"
 
     assert has_element?(view, "#path-summary > .sr-only", line)
     assert has_element?(view, "#path-summary > [aria-hidden=true]")

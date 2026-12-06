@@ -370,7 +370,13 @@ defmodule UformWeb.DomainLive do
       )
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} chaos={@chaos} active={nil}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      chaos={@chaos}
+      active={nil}
+      width="medium"
+    >
       <.header>
         A skill map for another field
         <:subtitle>
