@@ -4,6 +4,9 @@
 
 Built for the Proxify hackathon challenge *Go beyond your stack*.
 
+- **Live demo:** [uform.mnsn.pro](https://uform.mnsn.pro). Click "Try the demo": you start as the persona Alex, no sign-up.
+- **Video:** TBD (day 4)
+
 | | |
 |---|---|
 | **Stack** | **Elixir 1.20 / OTP 29, Phoenix 1.8 LiveView, Ecto + PostgreSQL** |
@@ -12,7 +15,104 @@ Built for the Proxify hackathon challenge *Go beyond your stack*.
 | Roadmap | [`docs/PRD.md`](docs/PRD.md) |
 | Decision log | [`.worklog/README.md`](.worklog/README.md) |
 
-> Status: work in progress. The five core capabilities land milestone by milestone (see the PRD).
+## What it does
+
+Five core capabilities, each covered by tests and shown in the demo:
+
+| | Capability | In one line |
+|---|---|---|
+| C1 | Skill profile | Skills with a level and years of use, a goal (template or free text) and a real week: hours, session length, days, pace and deadline. |
+| C2 | Gap analysis | The skills your goal needs, from current to target level, each with a reason. What you already know shows separately, with the transfer saving. Add or remove a skill and the list updates live. |
+| C3 | Learning path | Steps in prerequisite order, each with an estimate and its discount, a finish date for the Sprint, Steady and Gentle paces, and a check against your budget. |
+| C4 | Progress check | Mark a step done and the finish date moves. A missed day reschedules from today. A changed goal makes a new path version, with a diff of what was added, removed or moved. |
+| C5 | Agent feature | The coach reads a free-text goal, writes transfer notes and a micro-task for each step, gives each session a card, explains a replan, and quizzes you to tell when a step is done. |
+
+Extensions:
+
+- **Skill graph:** the gaps drawn as a graph, server-side SVG.
+- **Calendar and Markdown export:** the path as an `.ics` file or a checklist.
+- **Any-domain skill maps:** the AI drafts a skill map for a field outside software, you review it, then make it your goal.
+- **Deployed with rate limits** at uform.mnsn.pro.
+
+![Today: one study session card with a topic, a task and a check](docs/screenshots/today.png)
+
+Today shows one session at a time, with its AI badge.
+
+![Gaps in graph view: skills and their prerequisites](docs/screenshots/gaps-graph.png)
+
+Gaps as a graph, with the same skills and their prerequisites.
+
+![Path with paces and budget](docs/screenshots/path.png)
+
+Path with the three paces and whether the plan fits the budget.
+
+![Progress with a version diff](docs/screenshots/progress.png)
+
+Progress after a goal change: a new version, and a diff against the last one.
+
+![A reviewed skill map draft](docs/screenshots/domain.png)
+
+A skill map the AI drafted, ready to review.
+
+## How the AI degrades
+
+Every LLM call is asynchronous (`start_async`), bounded at 20 seconds and capped by `max_tokens`. Answers are checked against the catalog, so the model can't name a skill that doesn't exist. When a call can't be used, uform doesn't hide the block or wait on a spinner. It shows a deterministic stand-in and says so.
+
+- **Badges.** Every AI block carries one: **AI** for a fresh answer, **Saved answer** for the last good one, and a fallback label (for example **Standard notes**) with the reason in brackets.
+- **Retries and a circuit.** Req retries 429, 529 and 5xx twice and honours `retry-after`. A `:fuse` circuit opens after 3 failures in 30 seconds and stays open for 30.
+- **Budget and throttle.** A daily token budget (`UFORM_LLM_DAILY_TOKENS`) counts from the `llm_calls` table. A per-user throttle stops one learner spending everyone's tokens.
+- **Fallbacks.** A keyword matcher for goals, standard transfer notes, a one-sentence replan diff and a self-check list in place of the quiz. The reasons are in [D11](.worklog/README.md).
+- **Chaos panel.** Start with `UFORM_CHAOS=1` and a panel appears where you can make calls time out, hit a rate limit or overload, return malformed JSON, name a skill outside the catalog or refuse, then watch the fallback. Injected faults are per user and never open the shared circuit.
+- **No key at all.** The Fake adapter serves hand-written answers, and the badges say so.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    LV["LiveViews: Today, Gaps, Path, Progress, Profile, Domain"]
+    P["Profiles"]
+    PA["Paths"]
+    C["Coach"]
+    PL["Planning core, pure"]
+    CAT["Skills catalog"]
+    LLM["Uform.LLM facade: budget, fuse, throttle, timeout"]
+    AN["Anthropic adapter"]
+    FK["Fake adapter"]
+    CH["Chaos adapter"]
+    DB[("PostgreSQL")]
+
+    LV --> P
+    LV --> PA
+    LV --> C
+    P --> PL
+    PA --> PL
+    PL --> CAT
+    C --> CAT
+    C --> LLM
+    LLM --> AN
+    LLM --> FK
+    LLM --> CH
+    P --> DB
+    PA --> DB
+    LLM --> DB
+```
+
+LiveViews stay thin and call contexts. Contexts own the Repo and take a `%Scope{}` first. `Uform.Planning` is pure: plain structs in, plain structs out, no Repo and no IO. The coach reaches the model only through the `Uform.LLM` facade.
+
+Supervision tree, in start order: Telemetry, Repo, DNSCluster, PubSub, `Task.Supervisor`, `Uform.LLM.Chaos`, the rate limiter, then the Endpoint (plus a guest reaper where enabled), under one `one_for_one` supervisor.
+
+Where things live:
+
+- `lib/uform/accounts`: users, sessions, guests and scopes
+- `lib/uform/skills`: the catalog, the skill graph and goal templates
+- `lib/uform/profiles`: skills, goals and availability
+- `lib/uform/planning`: the pure core: gap analysis, estimates, planner, scheduler, replanner and diff
+- `lib/uform/paths`: stored path versions, steps, sessions and progress
+- `lib/uform/coach`: LLM requests, prompts, schemas, validation and fallbacks
+- `lib/uform/llm`: the behaviour, adapters, circuit and call log
+- `lib/uform/demo`: the Alex persona; `lib/mix/tasks`: `uform.plan`, `uform.demo.reset`, `uform.llm.record`
+- `lib/uform_web/live`: one LiveView per screen
+- `priv/catalog`: the skill data files
 
 ## Run it locally
 
@@ -34,6 +134,18 @@ ANTHROPIC_API_KEY=your-key-here
 ```
 
 Without a key, uform still works: every AI feature falls back to deterministic output and tells you so.
+
+### Try the demo, or sign in as Alex
+
+Open the landing page and click **Try the demo**. It starts a guest as the persona Alex, a six-year frontend developer moving to Elixir, with no sign-up.
+
+`mix setup` also seeds a learner, `alex@example.com`. Open `/users/log-in`, enter that address, then open the login link from `/dev/mailbox`.
+
+```bash
+mix uform.demo.reset            # put that learner back to Alex as of today, keeping written coach answers
+mix uform.demo.reset --fresh    # the same, and drop the coach answers too
+mix uform.plan --persona alex   # print the gaps and the path in the terminal
+```
 
 ## Configuration
 
@@ -62,4 +174,11 @@ mix precommit        # compile (warnings as errors), format, credo --strict, sob
 
 ## How this was built
 
-uform was built with Claude Code, following a PRD and per-milestone plans. Agent configuration lives in `CLAUDE.md`, `AGENTS.md`, `.claude/` and `.githooks/`, and the sanitized session logs are in `agent-logs/`. Every decision in the work log links to its commits through `Decision: Dn` trailers.
+uform was built with Claude Code, following a PRD and per-milestone plans.
+
+- **Plan:** [`docs/PRD.md`](docs/PRD.md) holds the five capabilities and the architecture. Each milestone has a task plan in [`docs/plans/`](docs/plans/).
+- **Decisions:** [`.worklog/README.md`](.worklog/README.md) logs each real choice, why, and the agent's role. Every commit that carries one ends with a `Decision: Dn` trailer, which `.githooks/commit-msg` enforces. `scripts/decisions.sh` lists the commits for each decision.
+- **Agent logs:** sanitized session logs are in [`agent-logs/`](agent-logs/README.md). `scripts/check_logs_clean.sh` checks them for leaks in pre-commit and CI.
+- **Agent setup:** [`CLAUDE.md`](CLAUDE.md), [`AGENTS.md`](AGENTS.md) and [`.claude/`](.claude/). The reviewers are [`elixir-reviewer`](.claude/agents/elixir-reviewer.md), [`qa-verifier`](.claude/agents/qa-verifier.md), [`ui-reviewer`](.claude/agents/ui-reviewer.md) and [`worklog-scribe`](.claude/agents/worklog-scribe.md). The commands are `/decision`, `/gate`, `/ui-review` and `/export-logs`.
+- **Demo:** the video [script](docs/demo/script.md) and [run-sheet](docs/demo/run-sheet.md).
+- **Deploy:** [`docs/DEPLOY.md`](docs/DEPLOY.md).
