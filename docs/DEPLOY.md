@@ -22,6 +22,7 @@ Secrets are pasted by hand into the application's Environment tab in Dokploy, an
 | `UFORM_LLM_MODEL` | no | Defaults to `claude-opus-5-5`. |
 | `UFORM_LLM_DAILY_TOKENS` | no | Daily token cap across all LLM calls. Defaults to `200000`. |
 | `UFORM_CHAOS` | no | `1` shows the LLM fault-injection panel (used in the demo). Defaults to `0`. |
+| `UFORM_PROXY_HOPS` | no | Proxies in front of the app: `1` for Dokploy's Traefik (the default), `2` behind a CDN. The demo limit reads the visitor's address that many entries from the right of `X-Forwarded-For`. |
 | `POOL_SIZE` | no | Database connections. Defaults to `10`. |
 
 A change to any variable takes effect on the next deploy or restart.

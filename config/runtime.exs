@@ -65,6 +65,9 @@ if config_env() == :prod do
       For example: ecto://USER:PASS@HOST/DATABASE
       """
 
+  # Proxies in front of the app: 1 for Dokploy's Traefik, 2 behind a CDN too.
+  config :uform, :proxy_hops, env!("UFORM_PROXY_HOPS", :integer!, 1)
+
   maybe_ipv6 = if System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: []
 
   config :uform, Uform.Repo,

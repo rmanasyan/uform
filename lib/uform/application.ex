@@ -20,6 +20,7 @@ defmodule Uform.Application do
         {Phoenix.PubSub, name: Uform.PubSub},
         {Task.Supervisor, name: Uform.TaskSupervisor},
         Uform.LLM.Chaos,
+        {Uform.RateLimit, clean_period: :timer.minutes(1), key_older_than: :timer.hours(2)},
         # Start to serve requests, typically the last entry
         UformWeb.Endpoint
       ]

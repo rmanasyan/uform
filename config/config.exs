@@ -66,6 +66,14 @@ config :uform, :llm,
   timeout_ms: 20_000,
   circuit: true
 
+# Abuse limits as {hits, window_ms}: demo guests per IP, AI calls per learner.
+# `proxy_hops` is how many trusted proxies sit in front (see UformWeb.ClientIp).
+config :uform, :rate_limits,
+  demo: {10, :timer.hours(1)},
+  llm: {30, :timer.minutes(10)}
+
+config :uform, :proxy_hops, 0
+
 # Configure esbuild (the version is required)
 config :esbuild,
   version: "0.25.4",

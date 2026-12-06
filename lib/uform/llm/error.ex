@@ -17,6 +17,7 @@ defmodule Uform.LLM.Error do
     :max_tokens,
     :circuit_open,
     :budget_exceeded,
+    :throttled,
     :disabled,
     :unavailable,
     :bad_request
@@ -37,6 +38,7 @@ defmodule Uform.LLM.Error do
           | :max_tokens
           | :circuit_open
           | :budget_exceeded
+          | :throttled
           | :disabled
           | :unavailable
           | :bad_request

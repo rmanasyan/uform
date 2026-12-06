@@ -43,6 +43,7 @@ Without a key, uform still works: every AI feature falls back to deterministic o
 | `UFORM_LLM_MODEL` | `claude-opus-5-5` | Model used for the agent features |
 | `UFORM_LLM_DAILY_TOKENS` | `200000` | Daily token cap across all LLM calls |
 | `UFORM_CHAOS` | `0` | Set to `1` to show the LLM fault-injection panel |
+| `UFORM_PROXY_HOPS` | `1` | Proxies in front of the app in production; set to `2` behind a CDN |
 | `PHX_HOST` | none, required in production | Public host name, such as `uform.mnsn.pro` |
 | `SECRET_KEY_BASE` | none, required in production | Signs and encrypts cookies (`mix phx.gen.secret`) |
 | `DATABASE_URL` | none, required in production | `ecto://USER:PASS@HOST/DATABASE` |

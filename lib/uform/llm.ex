@@ -6,13 +6,14 @@ defmodule Uform.LLM do
   `Uform.LLM.Fake`, and `Uform.LLM.Chaos`, which wraps the configured one to
   fail on purpose). `ask/1` is the facade the app calls. In order it:
 
-    1. refuses when today's token budget is spent (`:budget_exceeded`);
-    2. refuses while the circuit is open (`:circuit_open`);
-    3. runs the adapter in a supervised task under a deadline (`:timeout`,
+    1. refuses when this learner is over their per-window limit (`:throttled`);
+    2. refuses when today's token budget is spent (`:budget_exceeded`);
+    3. refuses while the circuit is open (`:circuit_open`);
+    4. runs the adapter in a supervised task under a deadline (`:timeout`,
        or `:unavailable` if the task crashes);
-    4. validates the answer with the request's `parse` (`:invalid_output`);
-    5. melts the circuit on transport-level failures;
-    6. writes one `llm_calls` row per ask, fast-fails included.
+    5. validates the answer with the request's `parse` (`:invalid_output`);
+    6. melts the circuit on transport-level failures;
+    7. writes one `llm_calls` row per ask, fast-fails included.
 
   The adapter call, the parse and the row of a call that finishes are done by
   the inner task. The caller writes the row for a fast-fail, a timeout or a
@@ -24,6 +25,7 @@ defmodule Uform.LLM do
   require Logger
 
   alias Uform.LLM.{Chaos, Circuit, Error, Request, Response, Usage}
+  alias Uform.RateLimit
 
   @circuit :uform_llm
 
@@ -52,13 +54,25 @@ defmodule Uform.LLM do
   def adapter, do: if(chaos_enabled?(), do: Uform.LLM.Chaos, else: config(:adapter))
 
   defp run(request) do
-    with :ok <- check_budget(),
+    with :ok <- check_throttle(request),
+         :ok <- check_budget(),
          :ok <- check_circuit() do
       call(request)
     else
       {:error, reason} -> fast_fail(request, reason)
     end
   end
+
+  # One learner can't spend everyone's tokens; a throttled call fails fast and
+  # never counts against the shared circuit.
+  defp check_throttle(%Request{user_id: user_id}) when not is_nil(user_id) do
+    case RateLimit.check(:llm, to_string(user_id)) do
+      :ok -> :ok
+      :deny -> {:error, :throttled}
+    end
+  end
+
+  defp check_throttle(_request), do: :ok
 
   defp check_budget do
     with budget when is_integer(budget) <- config(:daily_token_budget),

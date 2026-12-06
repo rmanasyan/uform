@@ -39,6 +39,9 @@ config :uform, :llm,
   retry_delay_ms: 0,
   req_options: [plug: {Req.Test, Uform.LLM.Anthropic}, retry_log_level: false]
 
+# Tests don't hit the limits, except the ones that narrow them on purpose.
+config :uform, :rate_limits, demo: {1_000, :timer.hours(1)}, llm: nil
+
 # Ask again that fails at once isn't held busy, except where a test sets it.
 config :uform, :ask_again_hold_ms, 0
 

@@ -74,6 +74,7 @@ defmodule Uform.MixProject do
       {:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:fuse, "~> 2.5"},
+      {:hammer, "~> 7.0"},
       {:mox, "~> 1.3", only: :test}
     ]
   end
