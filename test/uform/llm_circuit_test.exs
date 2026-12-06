@@ -42,6 +42,18 @@ defmodule Uform.LLMCircuitTest do
     assert {:error, %Error{reason: :invalid_output}} = LLM.ask(bad)
   end
 
+  test "while the circuit is off, failures don't melt it" do
+    on = Application.fetch_env!(:uform, :llm)
+    Application.put_env(:uform, :llm, Keyword.put(on, :circuit, false))
+
+    expect(Mock, :complete, 3, fn _ -> {:error, Error.new(:overloaded)} end)
+    for _ <- 1..3, do: assert({:error, %Error{reason: :overloaded}} = LLM.ask(request()))
+
+    Application.put_env(:uform, :llm, on)
+    expect(Mock, :complete, fn _ -> {:ok, %Response{json: %{}}} end)
+    assert {:ok, _} = LLM.ask(request())
+  end
+
   test "injected chaos faults never open the circuit" do
     previous = Application.fetch_env!(:uform, :llm)
     Application.put_env(:uform, :llm, Keyword.put(previous, :chaos_enabled, true))

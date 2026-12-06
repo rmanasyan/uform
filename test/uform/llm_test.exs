@@ -125,6 +125,8 @@ defmodule Uform.LLMTest do
 
     assert {:error, %Error{reason: :invalid_output}} =
              LLM.ask(request(parse: fn _ -> raise "bad" end))
+
+    assert [%{error_reason: :invalid_output}] = rows()
   end
 
   test "telemetry reports outcome and tokens" do

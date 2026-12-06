@@ -133,6 +133,24 @@ defmodule Uform.LLM.AnthropicTest do
     assert {:ok, _} = Anthropic.complete(request(), opts())
   end
 
+  test "a retry-after beyond the cap is not retried, so the fallback shows" do
+    Req.Test.expect(Anthropic, fn conn ->
+      conn |> Plug.Conn.put_resp_header("retry-after", "60") |> err(429, "rate_limit_error")
+    end)
+
+    assert {:error, %Error{reason: :rate_limited}} =
+             Anthropic.complete(request(), opts(max_retry_delay_ms: 4_000))
+  end
+
+  test "a retry-after within the cap is honoured" do
+    Req.Test.expect(Anthropic, fn conn ->
+      conn |> Plug.Conn.put_resp_header("retry-after", "0") |> err(529, "overloaded_error")
+    end)
+
+    Req.Test.expect(Anthropic, &Req.Test.json(&1, ok_body()))
+    assert {:ok, _} = Anthropic.complete(request(), opts(max_retry_delay_ms: 0))
+  end
+
   test "gives up on 529 after two retries" do
     Req.Test.expect(Anthropic, 3, &err(&1, 529, "overloaded_error"))
     assert {:error, %Error{reason: :overloaded}} = Anthropic.complete(request(), opts())

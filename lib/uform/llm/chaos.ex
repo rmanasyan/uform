@@ -9,7 +9,12 @@ defmodule Uform.LLM.Chaos do
   shows its old selection until it reloads. With `:none` (the default) the call goes to the real
   adapter. The facade's parse and deadline still apply, so each fault takes the same
   path a real failure would. Injected errors carry a `{:chaos, _}` detail and
-  never melt the shared circuit.
+  never melt the shared circuit, and every injected outcome names the model
+  `"chaos"`, so its `llm_calls` row says it was injected.
+
+  `:timeout` holds the call one second past the facade's deadline, then gives
+  up with a chaos-tagged timeout. The hold is bounded, so a task whose caller
+  left (the learner navigated away) still ends and writes its row.
   """
 
   use Agent
@@ -19,6 +24,9 @@ defmodule Uform.LLM.Chaos do
   alias Uform.LLM.{Error, Fake, Request, Response}
 
   @faults [:none, :timeout, :rate_limited, :overloaded, :malformed_json, :off_graph, :refusal]
+
+  # Every injected outcome names this model, so its llm_calls row says so.
+  @model "chaos"
 
   @type fault ::
           :none | :timeout | :rate_limited | :overloaded | :malformed_json | :off_graph | :refusal
@@ -50,13 +58,16 @@ defmodule Uform.LLM.Chaos do
         inner().complete(request)
 
       :timeout ->
-        receive do: (:never -> :ok)
+        Process.sleep(timeout_ms() + 1_000)
+        {:error, Error.new(:timeout, detail: {:chaos, :timeout}, model: @model)}
 
       :rate_limited ->
-        {:error, Error.new(:rate_limited, detail: {:chaos, {429, "rate_limit_error"}})}
+        {:error,
+         Error.new(:rate_limited, detail: {:chaos, {429, "rate_limit_error"}}, model: @model)}
 
       :overloaded ->
-        {:error, Error.new(:overloaded, detail: {:chaos, {529, "overloaded_error"}})}
+        {:error,
+         Error.new(:overloaded, detail: {:chaos, {529, "overloaded_error"}}, model: @model)}
 
       :malformed_json ->
         malformed()
@@ -69,11 +80,15 @@ defmodule Uform.LLM.Chaos do
     end
   end
 
-  defp inner, do: :uform |> Application.get_env(:llm, []) |> Keyword.fetch!(:adapter)
+  defp inner, do: config() |> Keyword.fetch!(:adapter)
+
+  defp timeout_ms, do: config() |> Keyword.fetch!(:timeout_ms)
+
+  defp config, do: Application.get_env(:uform, :llm, [])
 
   defp malformed do
     Response.from_api(%{
-      "model" => "chaos",
+      "model" => @model,
       "stop_reason" => "end_turn",
       "content" => [%{"type" => "text", "text" => ~s({"carries_over": [)}]
     })
@@ -81,7 +96,7 @@ defmodule Uform.LLM.Chaos do
 
   defp refusal do
     Response.from_api(%{
-      "model" => "chaos",
+      "model" => @model,
       "stop_reason" => "refusal",
       "stop_details" => %{"category" => "chaos"},
       "content" => []
@@ -92,7 +107,14 @@ defmodule Uform.LLM.Chaos do
   defp off_graph(%Request{kind: kind} = request)
        when kind in [:interpret_goal, :transfer_notes] do
     with {:ok, %Response{json: json} = response} <- Fake.complete(request) do
-      {:ok, %{response | json: swap_keys(kind, json), input_tokens: 0, output_tokens: 0}}
+      {:ok,
+       %{
+         response
+         | json: swap_keys(kind, json),
+           model: @model,
+           input_tokens: 0,
+           output_tokens: 0
+       }}
     end
   end
 

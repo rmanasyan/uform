@@ -68,20 +68,34 @@ defmodule Uform.LLM.ChaosTest do
              Chaos.complete(request(:transfer_notes, id))
   end
 
-  test ":timeout blocks until killed" do
+  # The hold is bounded (the deadline plus a second, 1.5 s under the test
+  # config), so a call whose caller left still ends instead of leaking.
+  test ":timeout holds past the deadline, then gives a chaos-tagged timeout" do
     id = user_id()
     Chaos.put_fault(id, :timeout)
-    test = self()
+    hold = Application.fetch_env!(:uform, :llm)[:timeout_ms] + 1_000
 
-    pid =
-      spawn(fn ->
-        send(test, {:result, Chaos.complete(request(:transfer_notes, id))})
-      end)
+    started = System.monotonic_time(:millisecond)
 
-    ref = Process.monitor(pid)
-    refute_receive {:result, _}, 100
-    Process.exit(pid, :kill)
-    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
+    assert {:error, %Error{reason: :timeout, detail: {:chaos, :timeout}, model: "chaos"} = error} =
+             Chaos.complete(request(:transfer_notes, id))
+
+    elapsed = System.monotonic_time(:millisecond) - started
+    assert elapsed >= hold
+    assert elapsed < hold + 500
+    refute Error.melts?(error)
+  end
+
+  test "every injected outcome names the chaos model" do
+    id = user_id()
+
+    for fault <- [:rate_limited, :overloaded, :malformed_json, :refusal] do
+      Chaos.put_fault(id, fault)
+      assert {:error, %Error{model: "chaos"}} = Chaos.complete(request(:transfer_notes, id))
+    end
+
+    Chaos.put_fault(id, :off_graph)
+    assert {:ok, %{model: "chaos"}} = Chaos.complete(request(:interpret_goal, id))
   end
 
   test ":off_graph gives an interpret_goal answer the parse rejects" do

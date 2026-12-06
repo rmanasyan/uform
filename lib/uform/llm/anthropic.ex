@@ -110,8 +110,15 @@ defmodule Uform.LLM.Anthropic do
     )
   end
 
+  # A spend cap is never retried, nor is a `retry-after` beyond the cap: waiting
+  # less than the API asked would only fail again, so the fallback shows now.
   defp retry(_req, %Req.Response{status: status} = resp, config) when status in @retry_statuses do
-    if spend_cap?(resp), do: false, else: {:delay, delay(resp, config)}
+    with false <- spend_cap?(resp),
+         {:ok, ms} <- delay(resp, config) do
+      {:delay, ms}
+    else
+      _ -> false
+    end
   end
 
   defp retry(_req, %Req.Response{}, _config), do: false
@@ -126,15 +133,12 @@ defmodule Uform.LLM.Anthropic do
     default = config[:retry_delay_ms] || 1_000
     cap = config[:max_retry_delay_ms] || 4_000
 
-    case Req.Response.get_header(resp, "retry-after") do
-      [value | _] ->
-        case Integer.parse(value) do
-          {seconds, _} -> min(seconds * 1000, cap)
-          :error -> default
-        end
-
-      [] ->
-        default
+    with [value | _] <- Req.Response.get_header(resp, "retry-after"),
+         {seconds, _} <- Integer.parse(value) do
+      ms = max(seconds, 0) * 1000
+      if ms <= cap, do: {:ok, ms}, else: :too_long
+    else
+      _ -> {:ok, default}
     end
   end
 

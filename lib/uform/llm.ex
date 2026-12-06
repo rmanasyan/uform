@@ -3,7 +3,8 @@ defmodule Uform.LLM do
   The one door to a language model.
 
   The behaviour is what every adapter implements (`Uform.LLM.Anthropic`,
-  `Uform.LLM.Fake`). `ask/1` is the facade the app calls. In order it:
+  `Uform.LLM.Fake`, and `Uform.LLM.Chaos`, which wraps the configured one to
+  fail on purpose). `ask/1` is the facade the app calls. In order it:
 
     1. refuses when today's token budget is spent (`:budget_exceeded`);
     2. refuses while the circuit is open (`:circuit_open`);
@@ -15,8 +16,9 @@ defmodule Uform.LLM do
 
   The adapter call, the parse and the row of a call that finishes are done by
   the inner task. The caller writes the row for a fast-fail, a timeout or a
-  crash, since the task never got to. The whole ask runs in a
-  `[:uform, :llm, :call]` telemetry span.
+  crash, since the task never got to. In the rare case that the task writes
+  its row just as the deadline passes, a timed-out ask leaves two rows. The
+  whole ask runs in a `[:uform, :llm, :call]` telemetry span.
   """
 
   require Logger
@@ -30,7 +32,8 @@ defmodule Uform.LLM do
 
   @doc """
   Asks the model. Never raises for a model failure: it returns
-  `{:error, %Uform.LLM.Error{}}` with the reason.
+  `{:error, %Uform.LLM.Error{}}` with the reason. A database outage is not a
+  model failure: the budget check reads `llm_calls` and raises.
   """
   @spec ask(Request.t()) :: {:ok, Response.t()} | {:error, Error.t()}
   def ask(%Request{} = request) do
@@ -49,24 +52,30 @@ defmodule Uform.LLM do
   def adapter, do: if(chaos_enabled?(), do: Uform.LLM.Chaos, else: config(:adapter))
 
   defp run(request) do
-    cond do
-      over_budget?() ->
-        fast_fail(request, :budget_exceeded)
-
-      config(:circuit) == true and Circuit.ask(@circuit) == :blown ->
-        fast_fail(request, :circuit_open)
-
-      true ->
-        call(request)
+    with :ok <- check_budget(),
+         :ok <- check_circuit() do
+      call(request)
+    else
+      {:error, reason} -> fast_fail(request, reason)
     end
   end
 
-  defp over_budget? do
-    case config(:daily_token_budget) do
-      budget when is_integer(budget) -> Usage.tokens_on(Date.utc_today()) >= budget
-      _ -> false
+  defp check_budget do
+    with budget when is_integer(budget) <- config(:daily_token_budget),
+         true <- Usage.tokens_on(Date.utc_today()) >= budget do
+      {:error, :budget_exceeded}
+    else
+      _ -> :ok
     end
   end
+
+  defp check_circuit do
+    if circuit?() and Circuit.ask(@circuit) == :blown,
+      do: {:error, :circuit_open},
+      else: :ok
+  end
+
+  defp circuit?, do: config(:circuit) == true
 
   defp fast_fail(request, reason) do
     error = Error.new(reason, model: config(:model))
@@ -97,19 +106,28 @@ defmodule Uform.LLM do
           failed(request, :unavailable, started, nil)
       end
 
-    with {:error, %Error{} = error} <- result, true <- Error.melts?(error) do
-      Circuit.melt(@circuit)
-    end
-
+    maybe_melt(result)
     result
   end
 
+  # Transport failures count against the circuit, only while it is on.
+  defp maybe_melt({:error, %Error{} = error}) do
+    if circuit?() and Error.melts?(error), do: Circuit.melt(@circuit)
+    :ok
+  end
+
+  defp maybe_melt(_result), do: :ok
+
   # The inner task never got to write its row.
   defp failed(request, reason, started, detail) do
-    error = Error.new(reason, model: config(:model), detail: detail)
+    error = Error.new(reason, model: model_for(detail, nil), detail: detail)
     record(request, {:error, error}, now_ms() - started)
     {:error, error}
   end
+
+  # An injected outcome is always the chaos model's, whatever the error holds.
+  defp model_for({:chaos, _}, _model), do: "chaos"
+  defp model_for(_detail, model), do: model || config(:model)
 
   # A deadline hit while the chaos adapter is holding the call is injected, so
   # it must not melt the circuit either.
@@ -185,7 +203,7 @@ defmodule Uform.LLM do
 
         {:error, %Error{} = e} ->
           %{
-            model: e.model || config(:model),
+            model: model_for(e.detail, e.model),
             input_tokens: e.input_tokens,
             output_tokens: e.output_tokens,
             outcome: :error,
