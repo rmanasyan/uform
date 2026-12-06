@@ -1256,10 +1256,10 @@ defmodule UformWeb.ProfileLive do
             <p class="flex flex-wrap items-baseline gap-x-2">
               <span class="font-medium">{Map.get(@names, skill.key, skill.key)}</span>
               <%= if known? do %>
-                <span>Already {Format.level_name(current)}</span>
+                <span>already {Format.level_name(current)}</span>
               <% else %>
                 <span>
-                  {if current == 0, do: "new", else: Format.level_name(current)}
+                  {Format.level_name(current)}
                   <.icon name="hero-arrow-long-right-mini" class="size-4 align-text-bottom" />
                   <span class="sr-only">to</span>
                   {Format.level_name(skill.target_level)}

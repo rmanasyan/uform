@@ -266,11 +266,13 @@ defmodule UformWeb.ProfileGoalAiTest do
     describe_goal(view, "Backend work in Elixir and Phoenix")
     render_async(view)
 
-    assert has_element?(view, "#proposal-skill-elixir[data-known=true]", "Already expert")
+    # the level words Today and the pickers use, lower case mid-row
+    assert has_element?(view, "#proposal-skill-elixir[data-known=true]", "already expert")
+    refute has_element?(view, "#proposal-skill-elixir", "Already")
     assert has_element?(view, "#proposal-skill-elixir.text-ink-muted")
     refute has_element?(view, "#proposal-skill-phoenix.text-ink-muted")
-    assert has_element?(view, "#proposal-skill-phoenix", "new")
-    refute has_element?(view, "#proposal-skill-phoenix", "none")
+    assert has_element?(view, "#proposal-skill-phoenix", "none")
+    refute has_element?(view, "#proposal-skill-phoenix p:first-child", "new")
     assert has_element?(view, "#proposal-skill-phoenix[data-known=false]")
     assert has_element?(view, "#proposal-count", "5 to learn, 1 you already know")
   end
