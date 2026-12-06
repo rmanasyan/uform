@@ -174,6 +174,10 @@ defmodule UformWeb.ProfileGoalAiTest do
     render_async(view)
 
     assert has_element?(view, "#proposal-skill-elixir[data-known=true]", "Already expert")
+    assert has_element?(view, "#proposal-skill-elixir.text-ink-muted")
+    refute has_element?(view, "#proposal-skill-phoenix.text-ink-muted")
+    assert has_element?(view, "#proposal-skill-phoenix", "new")
+    refute has_element?(view, "#proposal-skill-phoenix", "none")
     assert has_element?(view, "#proposal-skill-phoenix[data-known=false]")
     assert has_element?(view, "#proposal-count", "5 to learn, 1 you already know")
   end
@@ -206,13 +210,15 @@ defmodule UformWeb.ProfileGoalAiTest do
     {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
     assert has_element?(view, "#goal-proposal-live[aria-live=polite]")
     refute has_element?(view, "#interpret-goal[aria-busy=true]")
+    assert has_element?(view, "#goal-text[rows='2']")
 
     describe_goal(view, "  ")
     assert_push_event(view, "focus", %{to: "#goal-text"})
 
     describe_goal(view, "Backend work in Elixir and Phoenix")
     assert_receive {:llm_call, :interpret_goal, task_pid}
-    assert has_element?(view, "#interpret-goal[aria-busy=true]")
+    assert has_element?(view, "#interpret-goal[aria-busy=true][data-busy-server]")
+    refute has_element?(view, "#interpret-goal.opacity-70")
 
     send(task_pid, :release)
     render_async(view)

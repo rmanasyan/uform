@@ -65,6 +65,8 @@ const busy = el =>
 new MutationObserver(records => {
   for (const {target} of records) {
     if (!(target instanceof HTMLElement) || !target.matches("button, a, [role=button]")) continue
+    // A busy state the server renders itself (data-busy-server) is its own to set.
+    if (target.hasAttribute("data-busy-server")) continue
     const isBusy = busy(target)
     if (isBusy && target.getAttribute("aria-busy") !== "true") target.setAttribute("aria-busy", "true")
     if (!isBusy && target.hasAttribute("aria-busy")) target.removeAttribute("aria-busy")

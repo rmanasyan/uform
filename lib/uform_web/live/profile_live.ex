@@ -977,7 +977,7 @@ defmodule UformWeb.ProfileLive do
           class="mt-3 rounded-card bg-sunk px-4 py-3 text-sm text-ink-muted wrap-break-word"
         >
           Your goal now is <span class="font-medium text-ink">{@current_goal}</span>.
-          Picking one below replaces it.
+          Saving a new goal replaces it.
         </p>
       </div>
 
@@ -994,12 +994,14 @@ defmodule UformWeb.ProfileLive do
           label="Describe your goal"
           hint="A role, a project or a stack, in your own words."
           rows="2"
+          class={CoreComponents.control_class("h-auto py-2.5")}
         />
         <.button
           type="submit"
           id="interpret-goal"
           aria-busy={to_string(@proposal == :loading)}
-          class={@proposal == :loading && "cursor-progress opacity-70"}
+          data-busy-server
+          class={@proposal == :loading && "cursor-progress"}
         >
           <.icon
             :if={@proposal == :loading}
@@ -1081,9 +1083,10 @@ defmodule UformWeb.ProfileLive do
   defp goal_proposal(%{proposal: :loading} = assigns) do
     ~H"""
     <div id="goal-proposal" class="rounded-card bg-ai-soft text-ai-soft-ink">
-      <div class="flex min-h-12 items-center gap-3 px-4 py-3 sm:px-5">
+      <div class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
         <.ai_badge status={:loading} label="Reading your goal" />
-        <div class="skeleton skeleton-on-tint h-4 w-40 max-w-full" />
+        <div class="skeleton skeleton-on-tint h-4 w-full sm:w-40" />
+        <div class="skeleton skeleton-on-tint h-4 w-24 sm:hidden" />
       </div>
       <div class="space-y-4 px-4 pt-1 pb-5 sm:px-5" aria-hidden="true">
         <div :for={_ <- 1..5} data-skeleton="row">
@@ -1114,7 +1117,7 @@ defmodule UformWeb.ProfileLive do
       end)
 
     to_learn = Enum.count(rows, fn {_skill, _current, known?} -> not known? end)
-    keywords? = assigns.proposal.status != :ai
+    keywords? = assigns.proposal.status == :fallback
 
     assigns =
       assign(assigns,
@@ -1166,7 +1169,7 @@ defmodule UformWeb.ProfileLive do
             :for={{skill, current, known?} <- @rows}
             id={"proposal-skill-#{skill.key}"}
             data-known={to_string(known?)}
-            class="py-2.5 text-sm"
+            class={["py-2.5 text-sm", known? && "text-ink-muted"]}
           >
             <p class="flex flex-wrap items-baseline gap-x-2">
               <span class="font-medium">{Map.get(@names, skill.key, skill.key)}</span>
@@ -1174,7 +1177,7 @@ defmodule UformWeb.ProfileLive do
                 <span>Already {Format.level_name(current)}</span>
               <% else %>
                 <span>
-                  {Format.level_name(current)}
+                  {if current == 0, do: "new", else: Format.level_name(current)}
                   <.icon name="hero-arrow-long-right-mini" class="size-4 align-text-bottom" />
                   <span class="sr-only">to</span>
                   {Format.level_name(skill.target_level)}
