@@ -24,9 +24,19 @@ defmodule UformWeb.TodayLayoutTest do
     } do
       {:ok, view, _html} = live(conn, ~p"/today")
 
+      # Log completes the session the card describes, so it sits at the
+      # card's foot; the step's own actions keep Mark done, Check me and Skip
+      assert has_element?(view, "#session-card > #session-card-actions:last-child #log-session")
+      refute has_element?(view, "#session > article #log-session")
+      assert has_element?(view, "#session > article #mark-done")
+      assert has_element?(view, "#session > article #check-me")
+      assert has_element?(view, "#session > article #skip-step")
+
       view |> element("#log-session") |> render_click()
 
+      # its notice comes straight after the card whose foot holds Log
       assert has_element?(view, "#session > article[aria-current=step] + #session-card + #notice")
+      assert has_element?(view, "#notice", "Logged")
     end
 
     test "after the last step the notice and its Undo stay on screen", %{

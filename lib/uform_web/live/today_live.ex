@@ -43,7 +43,8 @@ defmodule UformWeb.TodayLive do
 
   Each session of the current step has its own card in `#session-card`,
   between the step's actions and the coach's notes: a topic, an idea, a
-  task and a quick check. `UformWeb.SessionCards` decides what it shows
+  task and a quick check, with Log at its foot, since logging completes the
+  session the card describes. `UformWeb.SessionCards` decides what it shows
   and what to fetch. `@syllabi` holds the topic lists asked for here by
   step id and `@cards` the batches of cards by `{step_id, "topic.batch"}`,
   each a `Uform.Coach.Result` or `:loading`; `@answers` holds the picks made
@@ -869,10 +870,11 @@ defmodule UformWeb.TodayLive do
   end
 
   # The one lead panel: when to study, the step to study (its hours left as
-  # the reading) with its actions, this session's card, the coach's notes as
-  # reference, and a missed day. Each notice comes after the control that
-  # caused it (under the session card that follows the step's actions, or
-  # under "I missed yesterday"), so it never pushes that control away.
+  # the reading) with its actions, this session's card with Log at its foot,
+  # the coach's notes as reference, and a missed day. Each notice comes after
+  # the control that caused it (right after the session card, under Log;
+  # Mark done, Skip and Undo replace the card it follows; or under "I missed
+  # yesterday"), so it never pushes that control away.
   attr :progress, Progress, required: true
   attr :schedule, Schedule, default: nil
   attr :session_minutes, :integer, required: true
@@ -912,8 +914,9 @@ defmodule UformWeb.TodayLive do
         frame={false}
         class="border-t border-line px-4 py-5 sm:px-6"
       >
-        <%!-- on phones the actions sit in two columns (Mark done and Log, then
-             Check me and Skip); from sm up they share one row --%>
+        <%!-- on phones Mark done takes the row, then Check me and Skip share
+             the next; from sm up the three share one row. Log closes the
+             session card, the session it completes. --%>
         <:actions>
           <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             <.button
@@ -921,12 +924,9 @@ defmodule UformWeb.TodayLive do
               variant="primary"
               phx-click="done"
               phx-value-id={@step.id}
-              class="max-sm:w-full"
+              class="max-sm:col-span-2 max-sm:w-full"
             >
               Mark done
-            </.button>
-            <.button id="log-session" phx-click="log" phx-value-id={@step.id} class="max-sm:w-full">
-              Log {Format.duration(@session_minutes)}
             </.button>
             <.button id="check-me" phx-click="check_me" class="max-sm:w-full">
               Check me
@@ -948,7 +948,15 @@ defmodule UformWeb.TodayLive do
         step_id={@step.id}
         class="border-t border-line px-4 py-4 sm:px-6"
         {@card_attrs}
-      />
+      >
+        <:actions>
+          <.button id="log-session" phx-click="log" phx-value-id={@step.id} class="max-sm:w-full">
+            Log {Format.duration(@session_minutes)}
+          </.button>
+        </:actions>
+      </.session_card>
+      <%!-- straight after the card, so under Log at its foot; Mark done, Skip
+           and Undo replace the card, and their notice shows here too --%>
       <.notice_toast :if={@notice && @notice.at == :step} notice={@notice} inset class="sm:px-6" />
       <.coach_notes
         :if={@notes}

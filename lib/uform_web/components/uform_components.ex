@@ -1456,16 +1456,7 @@ defmodule UformWeb.UformComponents do
             />
             <ul :if={@links != []} id={"#{@id}-links"} class="flex flex-wrap gap-x-4 gap-y-1">
               <li :for={link <- @links}>
-                <a
-                  href={String.trim(link.url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1 font-medium underline decoration-current/40 underline-offset-2 transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current max-sm:min-h-11"
-                >
-                  {link.title}
-                  <.icon name="hero-arrow-top-right-on-square-mini" class="size-4 shrink-0" />
-                  <span class="sr-only">({gettext("opens in a new tab")})</span>
-                </a>
+                <.coach_link href={String.trim(link.url)}>{link.title}</.coach_link>
               </li>
             </ul>
           </div>
@@ -1590,37 +1581,47 @@ defmodule UformWeb.UformComponents do
 
   @doc """
   One session's card, a compact block on the coach's tint like the coach
-  notes beside it: where the session sits in its topic ("Topic 3 of 12 ·
-  Pattern matching", "Session 2 of 7 · practise"), the idea, a hands-on task
-  with a docs link when `Uform.Coach.DocLinks.allowed?/1` passes it, and a
-  quick check that answers at once, its choices in two columns from sm.
+  notes under it. The topic's title leads, its badge at the row's end; under
+  it one quieter sentence says where the session sits, its figures readings
+  ("Session 2 of 7 on topic 3 of 12, for practice."). Then the idea, the
+  card's lede, and the only two labelled blocks: "Your task", with a docs
+  link (`coach_link/1`) when `Uform.Coach.DocLinks.allowed?/1` passes it, and
+  "Quick check", which answers at once, its choices in one column held to
+  the measure. `actions` (Today's Log) close the card, after the check or the
+  write-it-down line, so the notice that answers them can follow the card.
 
   `slot` is `Uform.Planning.Syllabus.locate/2`'s slot, `topic_title` and
   `topic_count` name the topic and count the step's topics, and `card` is a
   `Uform.Coach.TopicCards` card. `result` is the `Uform.Coach.Result` the card
   came from, for the badge: a fallback reads "Standard session" with its
   reason, a stored card "Saved card" (never "answer", beside a quiz). `tally`
-  is the topic's answers so far ("1 of 2 right"), shown once there is one.
+  is the topic's answers so far; once a pick lands the result line ends with
+  it as its own sentence ("That's 2 of 3 right in this topic."), and before
+  that nothing sits beside "Quick check", so it never reads as this
+  question's score.
 
   Each choice is a `<button>` (`<id>-choice-<index>`) that sends `pick_choice`
   with the step, topic, card and index as `phx-value-*`. Once `picked` holds
   an index the check is a record, not a control: every button is `disabled`
-  (so a second pick can't be sent) and keeps its words legible, the pick is
-  marked `data-state="right"` or `"wrong"`, the right answer `"missed"` when
-  the pick wasn't it, and each says so to screen readers. `<id>-result` is a
-  status region from the first render, so "Right." or "Not quite." and the
-  reason are announced when they fill it; it takes focus (`tabindex="-1"`)
-  for the caller to move there, since the pressed button is disabled by the
-  pick. The marks and the line arrive as transitions, so they move when a
-  pick lands, never when a page opens on an answered card, and reduced
-  motion zeroes them. A card without a check (the standard session) asks the
+  (so a second pick can't be sent), the pick is marked `data-state="right"`
+  or `"wrong"`, the right answer `"missed"` when the pick wasn't it, and each
+  says so to screen readers. The right answer is always the filled tile, with
+  its check; a wrong pick keeps the surface, with a danger edge and a cross;
+  the rest step back to plain text, so nothing still looks pressable.
+  `<id>-result` is a status region from the first render, so "Right." or
+  "Not quite." and the reason are announced when they fill it; it takes focus
+  (`tabindex="-1"`, with the global ring drawn inside its edge) for the
+  caller to move there, since the pressed button is disabled by the pick.
+  The marks and the line arrive as transitions, so they move when a pick
+  lands, never when a page opens on an answered card, and reduced motion
+  zeroes them. A card without a check (the standard session) asks the
   learner to write one thing down instead.
 
   `state={:loading}` (or no `card` yet) draws a skeleton in the card's shape
   under a loading badge that names what it waits on (`loading_label`), and
-  keeps the topic's lines when `slot` is known. All text is the model's, so it
-  is escaped and code spans are set by `coach_text/1`. `class` is the zone's
-  spacing.
+  keeps the topic's lines when `slot` is known; `actions` stay at its foot.
+  All text is the model's, so it is escaped and code spans are set by
+  `coach_text/1`. `class` is the zone's spacing.
   """
   attr :id, :string, required: true
   attr :step_id, :string, required: true
@@ -1635,6 +1636,9 @@ defmodule UformWeb.UformComponents do
   attr :loading_label, :string, default: "Writing this session"
   attr :class, :any, default: nil
 
+  slot :actions,
+    doc: "the card's own controls (Today's Log), at its foot after the check or the reflect line"
+
   def session_card(assigns) do
     assigns = assign(assigns, session_view(assigns))
 
@@ -1642,38 +1646,44 @@ defmodule UformWeb.UformComponents do
     <section
       id={@id}
       data-step-id={@step_id}
-      aria-labelledby={@topic_line && "#{@id}-topic"}
-      aria-label={!@topic_line && gettext("This session")}
+      aria-labelledby={@slot && "#{@id}-topic"}
+      aria-label={!@slot && gettext("This session")}
       aria-busy={to_string(@loading?)}
       class={["bg-ai-soft text-ai-soft-ink", @class]}
     >
-      <div class="flex min-h-8 items-center max-sm:min-h-11">
+      <%!-- the title leads; the badge sits at the row's end and, when a long
+           title leaves it no room, wraps under it on its left edge --%>
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 :if={@slot} id={"#{@id}-topic"} class="min-w-0 text-base font-medium text-pretty">
+          {@heading}
+        </h3>
+        <div :if={!@slot} class="skeleton skeleton-on-tint h-5 w-56 max-w-full" aria-hidden="true" />
         <.session_badge id={"#{@id}-badge"} badge={@badge} />
       </div>
-      <.session_lines id={@id} topic_line={@topic_line} session_line={@session_line} />
+      <.session_line :if={@slot} id={"#{@id}-session"} place={@place} />
+      <div :if={!@slot} class="skeleton skeleton-on-tint mt-2 h-4 w-60 max-w-full" aria-hidden="true" />
       <%= if @loading? do %>
         <.session_skeleton id={"#{@id}-skeleton"} />
       <% else %>
-        <div class="mt-3 max-w-[60ch] space-y-3 text-sm">
-          <div id={"#{@id}-idea"}>
-            <h4 class="font-medium">{gettext("The idea")}</h4>
-            <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@card.idea)} /></p>
-          </div>
-          <div id={"#{@id}-task"}>
-            <h4 class="font-medium">{gettext("Your task")}</h4>
-            <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@card.task)} /></p>
-            <.session_doc :if={@doc} id={"#{@id}-doc"} doc={@doc} />
-          </div>
+        <p id={"#{@id}-idea"} class="mt-3 max-w-[60ch] text-base text-pretty">
+          <.coach_text text={CoachText.sentence(@card.idea)} />
+        </p>
+        <div id={"#{@id}-task"} class="mt-4 max-w-[60ch] text-sm">
+          <h4 class="font-medium">{gettext("Your task")}</h4>
+          <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@card.task)} /></p>
+          <.coach_link :if={@doc} id={"#{@id}-doc"} href={@doc.url} class="mt-1.5">
+            {gettext("Read on %{host}", host: @doc.host)}
+          </.coach_link>
         </div>
         <div :if={@check} id={"#{@id}-check"} class="mt-4 text-sm">
-          <.check_head id={@id} tally={@tally} />
+          <h4 class="font-medium">{gettext("Quick check")}</h4>
           <p id={"#{@id}-question"} class="mt-1 max-w-[60ch] text-pretty">
             <.coach_text text={@check.question} />
           </p>
           <div
             role="group"
             aria-labelledby={"#{@id}-question"}
-            class="mt-2.5 grid gap-2 sm:grid-cols-2"
+            class="mt-2.5 flex max-w-[60ch] flex-col gap-2"
           >
             <.session_choice
               :for={choice <- @choices}
@@ -1683,16 +1693,27 @@ defmodule UformWeb.UformComponents do
               slot={@slot}
             />
           </div>
-          <.check_result id={"#{@id}-result"} check={@check} picked={@picked} right?={@right?} />
+          <.check_result
+            id={"#{@id}-result"}
+            tally_id={"#{@id}-tally"}
+            check={@check}
+            picked={@picked}
+            right?={@right?}
+            tally={@tally}
+          />
         </div>
         <.session_reflect :if={!@check} id={"#{@id}-reflect"} class="mt-4" />
       <% end %>
+      <div :if={@actions != []} id={"#{@id}-actions"} class="mt-4 flex flex-wrap items-center gap-2">
+        {render_slot(@actions)}
+      </div>
     </section>
     """
   end
 
-  # What the card shows, worked out once: the badge, the two position lines,
-  # the docs link, the choices with their states and the tally.
+  # What the card shows, worked out once: the badge, the heading and the
+  # session's place, the docs link, the choices with their states and the
+  # tally.
   defp session_view(assigns) do
     %{card: card, slot: slot} = assigns
     loading? = assigns.state == :loading or is_nil(card)
@@ -1706,10 +1727,10 @@ defmodule UformWeb.UformComponents do
       right?: picked != nil and picked == check.answer,
       choices: session_choices(check, picked),
       badge: session_badge_view(assigns.result, loading?, assigns.loading_label),
-      topic_line: slot && topic_line(slot, assigns.topic_title, assigns.topic_count),
-      session_line: slot && session_line(slot),
+      heading: slot && topic_heading(slot, assigns.topic_title),
+      place: slot && session_place(slot, assigns.topic_count),
       doc: if(loading?, do: nil, else: doc_view(card.doc_url)),
-      tally: tally_text(assigns.tally)
+      tally: tally_reading(assigns.tally)
     ]
   end
 
@@ -1748,22 +1769,26 @@ defmodule UformWeb.UformComponents do
   defp badge_label(:cached), do: gettext("Saved card")
   defp badge_label(_ai), do: nil
 
-  defp topic_line(%{topic: topic}, title, count) do
-    position =
-      if is_integer(count),
-        do: gettext("Topic %{n} of %{count}", n: topic + 1, count: count),
-        else: gettext("Topic %{n}", n: topic + 1)
-
-    if title in [nil, ""], do: position, else: "#{position} · #{title}"
+  # The card's head: the topic's title alone, or its number when the model
+  # gave it none.
+  defp topic_heading(%{topic: topic}, title) do
+    if title in [nil, ""], do: gettext("Topic %{n}", n: topic + 1), else: title
   end
 
-  defp session_line(%{card: card, topic_sessions: sessions, kind: kind}) do
-    gettext("Session %{n} of %{count}", n: card + 1, count: sessions) <> " · " <> kind_word(kind)
+  # Where the session sits, as the readings and words of one sentence.
+  defp session_place(%{card: card, topic_sessions: sessions, topic: topic, kind: kind}, count) do
+    %{
+      session: "#{card + 1} of #{sessions}",
+      topic: if(is_integer(count), do: "#{topic + 1} of #{count}", else: "#{topic + 1}"),
+      kind: kind_words(kind)
+    }
   end
 
-  defp kind_word(:try), do: gettext("try it")
-  defp kind_word(:use), do: gettext("use it")
-  defp kind_word(_practise), do: gettext("practise")
+  # The kind in words that end the sentence: "practise" is the verb, so the
+  # noun is "practice".
+  defp kind_words(:try), do: gettext("to try it out")
+  defp kind_words(:use), do: gettext("to put it to use")
+  defp kind_words(_practise), do: gettext("for practice")
 
   defp doc_view(url) do
     if DocLinks.allowed?(url) do
@@ -1772,10 +1797,11 @@ defmodule UformWeb.UformComponents do
     end
   end
 
-  defp tally_text(%{right: right, answered: answered}) when is_integer(answered) and answered > 0,
-    do: gettext("%{right} of %{answered} right", right: right, answered: answered)
+  defp tally_reading(%{right: right, answered: answered})
+       when is_integer(answered) and answered > 0,
+       do: "#{right} of #{answered}"
 
-  defp tally_text(_tally), do: nil
+  defp tally_reading(_tally), do: nil
 
   attr :id, :string, required: true
   attr :badge, :map, default: nil
@@ -1792,60 +1818,58 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  # The topic line (the card's head) over the session line, or their
-  # placeholders while the topic list itself is still on its way.
+  # "Session 2 of 7 on topic 3 of 12, for practice." One sentence under the
+  # title, quieter by size and weight, its figures readings.
   attr :id, :string, required: true
-  attr :topic_line, :string, default: nil
-  attr :session_line, :string, default: nil
+  attr :place, :map, required: true
 
-  defp session_lines(assigns) do
+  defp session_line(assigns) do
     ~H"""
-    <div :if={@topic_line} class="mt-2">
-      <h3 id={"#{@id}-topic"} class="text-base font-medium text-pretty">{@topic_line}</h3>
-      <p id={"#{@id}-session"} class="text-sm">{@session_line}</p>
-    </div>
-    <div :if={!@topic_line} class="mt-2 space-y-2" aria-hidden="true">
-      <div class="skeleton skeleton-on-tint h-5 w-56 max-w-full" />
-      <div class="skeleton skeleton-on-tint h-4 w-32" />
-    </div>
+    <p id={@id} class="mt-0.5 text-sm text-pretty">
+      {gettext("Session")} <.reading text={@place.session} /> {gettext("on topic")}
+      <.reading text={@place.topic} />, {@place.kind}.
+    </p>
     """
   end
 
-  attr :id, :string, required: true
-  attr :doc, :map, required: true
+  @doc """
+  A link out from coach text: a docs page the session card or the coach notes
+  point at. It sits on the coach's tint in that tint's own ink, underlined in
+  it at 40% (full under the pointer), with the opens-elsewhere mark and an
+  "opens in a new tab" note for screen readers; a 44 px target on phones.
+  `href` must already have passed `Uform.Coach.DocLinks.allowed?/1`. `class`
+  places it.
+  """
+  attr :id, :string, default: nil
+  attr :href, :string, required: true
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
 
-  defp session_doc(assigns) do
+  def coach_link(assigns) do
     ~H"""
     <a
       id={@id}
-      href={@doc.url}
+      href={@href}
       target="_blank"
       rel="noopener noreferrer"
-      class="mt-1.5 inline-flex items-center gap-1 font-medium underline decoration-current/40 underline-offset-2 transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current max-sm:min-h-11"
+      class={[
+        "inline-flex items-center gap-1 font-medium underline decoration-current/40 underline-offset-2",
+        "transition-[text-decoration-color] duration-(--motion-fast) hover:decoration-current max-sm:min-h-11",
+        @class
+      ]}
     >
-      {gettext("Read on %{host}", host: @doc.host)}
+      {render_slot(@inner_block)}
       <.icon name="hero-arrow-top-right-on-square-mini" class="size-4 shrink-0" />
       <span class="sr-only">({gettext("opens in a new tab")})</span>
     </a>
     """
   end
 
-  # "Quick check" with the topic's tally at the row's end.
-  attr :id, :string, required: true
-  attr :tally, :string, default: nil
-
-  defp check_head(assigns) do
-    ~H"""
-    <div class="flex flex-wrap items-baseline justify-between gap-x-3">
-      <h4 class="font-medium">{gettext("Quick check")}</h4>
-      <p :if={@tally} id={"#{@id}-tally"} class="tabular-nums">{@tally}</p>
-    </div>
-    """
-  end
-
-  # One choice. Before a pick, a control on the surface; once answered, a
-  # record: the pick and the right answer in their status colours with a mark,
-  # the rest quieter but legible, all disabled so nothing is sent twice.
+  # One choice. Before a pick, a control on the surface whose edge darkens
+  # under the pointer; once answered, a record: the right answer filled ok
+  # with its check, a wrong pick on the surface with a danger edge and a
+  # cross, the rest plain text on the tint, all disabled so nothing is sent
+  # twice.
   attr :id, :string, required: true
   attr :choice, :map, required: true
   attr :step_id, :string, required: true
@@ -1886,7 +1910,7 @@ defmodule UformWeb.UformComponents do
     ~H"""
     <%= case @state do %>
       <% :wrong -> %>
-        <.icon name="hero-x-mark-mini" class="size-4 shrink-0" />
+        <.icon name="hero-x-mark-mini" class="size-4 shrink-0 text-danger" />
       <% state when state in [:right, :missed] -> %>
         <.icon name="hero-check-mini" class="size-4 shrink-0" />
       <% _ -> %>
@@ -1894,11 +1918,15 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  defp choice_tone(nil), do: "border-line-strong bg-surface text-ink enabled:hover:bg-sunk"
-  defp choice_tone(:right), do: "border-ok bg-ok-soft text-ok-soft-ink"
-  defp choice_tone(:wrong), do: "border-danger bg-danger-soft text-danger-soft-ink"
-  defp choice_tone(:missed), do: "border-ok bg-surface text-ok"
-  defp choice_tone(:rest), do: "border-line bg-surface text-ink-muted"
+  # Hover darkens the edge, as on an input, never a warm fill in the cool card.
+  defp choice_tone(nil),
+    do: "border-line-strong bg-surface text-ink enabled:hover:border-ink-faint"
+
+  defp choice_tone(state) when state in [:right, :missed],
+    do: "border-ok bg-ok-soft text-ok-soft-ink"
+
+  defp choice_tone(:wrong), do: "border-danger bg-surface text-ink"
+  defp choice_tone(:rest), do: "border-transparent bg-transparent text-ink-muted"
 
   defp choice_said(:right), do: gettext("your pick, right")
   defp choice_said(:wrong), do: gettext("your pick, not right")
@@ -1910,20 +1938,34 @@ defmodule UformWeb.UformComponents do
   # changes its classes: the line fades and rises in as a transition, which
   # runs when the pick lands and never when a page opens on an answered card
   # (no reveal on load); reduced motion zeroes it. Its words keep the tint's
-  # ink and the mark carries the colour. It takes focus from the caller once
-  # the pressed button is disabled.
+  # ink and the mark carries the colour; the topic's tally, when there is
+  # one, ends it as its own sentence. It takes focus from the caller once the
+  # pressed button is disabled, and the global ring shows there, drawn inside
+  # its edge: the padding (taken back by margins, so nothing moves) keeps the
+  # ring off the words.
   attr :id, :string, required: true
+  attr :tally_id, :string, required: true
   attr :check, :any, required: true
   attr :picked, :integer, default: nil
   attr :right?, :boolean, default: false
+  attr :tally, :string, default: nil, doc: "the topic's answers so far, \"2 of 3\""
 
   defp check_result(assigns) do
     ~H"""
-    <div id={@id} role="status" aria-atomic="true" tabindex="-1" class="outline-none">
+    <div
+      id={@id}
+      role="status"
+      aria-atomic="true"
+      tabindex="-1"
+      class={[
+        "-mx-2 rounded-control px-2 -outline-offset-2",
+        @picked != nil && "mt-1.5 -mb-1.5 py-1.5"
+      ]}
+    >
       <p class={[
         "flex max-w-[60ch] gap-2 text-pretty",
         "transition-[opacity,translate] duration-(--motion-base) ease-out-soft",
-        if(@picked != nil, do: "mt-3 translate-y-0 opacity-100", else: "translate-y-1 opacity-0")
+        if(@picked != nil, do: "translate-y-0 opacity-100", else: "translate-y-1 opacity-0")
       ]}>
         <%= if @picked != nil do %>
           <.icon
@@ -1935,6 +1977,9 @@ defmodule UformWeb.UformComponents do
               {if(@right?, do: gettext("Right."), else: gettext("Not quite."))}
             </span>
             <.coach_text text={CoachText.sentence(@check.why)} />
+            <span :if={@tally} id={@tally_id}>
+              {gettext("That's")} <.reading text={@tally} /> {gettext("right in this topic.")}
+            </span>
           </span>
         <% end %>
       </p>
@@ -1954,21 +1999,26 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  # The card's body while it loads, in its shape: the idea, the task, then
-  # the question and its choices.
+  # The card's body while it loads, in its shape: the idea (the lede, a step
+  # larger), the task under its label, then the question and its choices in
+  # one column.
   attr :id, :string, required: true
 
   defp session_skeleton(assigns) do
     ~H"""
-    <div id={@id} class="mt-3 space-y-4" aria-hidden="true">
-      <div :for={widths <- [~w(w-20 w-full w-3/5), ~w(w-20 w-full w-4/5 w-2/5)]} class="space-y-2">
-        <div :for={w <- widths} class={["skeleton skeleton-on-tint h-4 max-w-[60ch]", w]} />
-      </div>
+    <div id={@id} class="mt-3 max-w-[60ch]" aria-hidden="true">
       <div class="space-y-2">
+        <div class="skeleton skeleton-on-tint h-5 w-full" />
+        <div class="skeleton skeleton-on-tint h-5 w-3/5" />
+      </div>
+      <div class="mt-4 space-y-2">
+        <div :for={w <- ~w(w-20 w-full w-4/5)} class={["skeleton skeleton-on-tint h-4", w]} />
+      </div>
+      <div class="mt-4 space-y-2">
         <div class="skeleton skeleton-on-tint h-4 w-24" />
-        <div class="skeleton skeleton-on-tint h-4 w-3/4 max-w-[60ch]" />
-        <div class="grid gap-2 pt-0.5 sm:grid-cols-2">
-          <div :for={_ <- 1..4} class="skeleton skeleton-on-tint h-10 max-sm:h-11" />
+        <div class="skeleton skeleton-on-tint h-4 w-3/4" />
+        <div class="flex flex-col gap-2 pt-0.5">
+          <div :for={_ <- 1..3} class="skeleton skeleton-on-tint h-10 max-sm:h-11" />
         </div>
       </div>
     </div>

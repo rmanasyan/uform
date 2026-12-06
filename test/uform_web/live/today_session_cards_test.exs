@@ -51,6 +51,18 @@ defmodule UformWeb.TodaySessionCardsTest do
   defp forget(scope, step, key),
     do: {:ok, _} = Paths.put_step_coach_in(scope, step.id, ["cards", key], nil)
 
+  # The card's line under its title: the session in its topic and the topic
+  # in the step, each a reading, then the kind in words.
+  defp session_line?(view, session, topic, words) do
+    reading?(view, "#session-card-session", session) and
+      reading?(view, "#session-card-session", topic) and
+      has_element?(view, "#session-card-session", ", #{words}.")
+  end
+
+  # A reading inside `selector` that reads aloud exactly `text`.
+  defp reading?(view, selector, text),
+    do: has_element?(view, "#{selector} [data-reading] > .sr-only", ~r/^#{text}$/)
+
   defp stored_cards(scope, step) do
     {:ok, step} = Paths.get_step(scope, step.id)
     step.coach["cards"] || %{}
@@ -83,8 +95,8 @@ defmodule UformWeb.TodaySessionCardsTest do
     {:ok, view, _html} = live(conn, ~p"/today")
 
     assert has_element?(view, "#session #session-card[data-step-id='#{step.id}']")
-    assert has_element?(view, "#session-card-topic", "Topic 1 of 5 · Get set up")
-    assert has_element?(view, "#session-card-session", "Session 1 of 1 · try it")
+    assert has_element?(view, "#session-card-topic", ~r/^\s*Get set up\s*$/)
+    assert session_line?(view, "1 of 1", "1 of 5", "to try it out")
     assert has_element?(view, "#session-card-idea", "The idea for topic 1, session 1.")
     assert has_element?(view, "#session-card-task", "The task for topic 1, session 1.")
     assert has_element?(view, "#session-card-question", "The question for topic 1, session 1?")
@@ -105,12 +117,16 @@ defmodule UformWeb.TodaySessionCardsTest do
     coach_notes_fixture(scope)
     script_llm(self())
     {:ok, view, _html} = live(conn, ~p"/today")
+    # the tally waits for a pick
+    refute has_element?(view, "#session-card-tally")
 
     view |> element("#session-card-choice-1") |> render_click()
 
     assert has_element?(view, "#session-card-choice-1[data-state=right][disabled]")
     assert has_element?(view, "#session-card-result", "Right.")
-    assert has_element?(view, "#session-card-tally", "1 of 1 right")
+    # then says what it counts, inside the result line
+    assert has_element?(view, "#session-card-result #session-card-tally", "right in this topic.")
+    assert reading?(view, "#session-card-tally", "1 of 1")
     # the pressed button is disabled now, so focus goes to what it revealed
     assert has_element?(view, "#session-card-result[tabindex='-1']")
     assert_push_event(view, "focus", %{to: "#session-card-result"})
@@ -128,14 +144,13 @@ defmodule UformWeb.TodaySessionCardsTest do
     script_llm(self())
     {:ok, view, _html} = live(conn, ~p"/today")
 
-    assert has_element?(view, "#session-card-topic", "Topic 2 of 5 · Core ideas")
-    assert has_element?(view, "#session-card-session", "Session 1 of 2 · try it")
+    assert has_element?(view, "#session-card-topic", "Core ideas")
+    assert session_line?(view, "1 of 2", "2 of 5", "to try it out")
 
     render_click(element(view, "#log-session"))
 
-    assert has_element?(view, "#session-card-topic", "Topic 2 of 5 · Core ideas")
-    assert has_element?(view, "#session-card-session", "Session 2")
-    assert has_element?(view, "#session-card-session", "Session 2 of 2 · use it")
+    assert has_element?(view, "#session-card-topic", "Core ideas")
+    assert session_line?(view, "2 of 2", "2 of 5", "to put it to use")
     assert has_element?(view, "#session-card-idea", "The idea for topic 2, session 2.")
     refute has_element?(view, "#session-card [data-state]")
   end
@@ -235,11 +250,8 @@ defmodule UformWeb.TodaySessionCardsTest do
     assert_receive {:llm_call, :topic_cards, _}, 2_000
     settle(view)
 
-    assert has_element?(
-             view,
-             "#session-card-topic",
-             "Topic 1 of 5 · Function components and assigns"
-           )
+    assert has_element?(view, "#session-card-topic", "Function components and assigns")
+    assert reading?(view, "#session-card-session", "1 of 5")
 
     assert has_element?(view, "#session-card-badge[data-status=ai]")
     assert has_element?(view, "#session-card-idea", "A function component is a function")
@@ -263,7 +275,8 @@ defmodule UformWeb.TodaySessionCardsTest do
 
     assert has_element?(view, "#session-card-badge[data-status=fallback]", "Standard session")
     assert has_element?(view, "#session-card-badge", "AI is overloaded")
-    assert has_element?(view, "#session-card-topic", "Topic 1 of 5 · Get set up")
+    assert has_element?(view, "#session-card-topic", "Get set up")
+    assert reading?(view, "#session-card-session", "1 of 5")
     assert has_element?(view, "#session-card-task", "Spend this session on Get set up")
     assert has_element?(view, "#session-card-reflect")
     refute has_element?(view, "#session-card-check")
@@ -326,12 +339,12 @@ defmodule UformWeb.TodaySessionCardsTest do
     coach_notes_fixture(scope)
     script_llm(self())
     {:ok, view, _html} = live(conn, ~p"/today")
-    assert has_element?(view, "#session-card-session", "Session 1 of 1")
+    assert reading?(view, "#session-card-session", "1 of 1")
 
     # another tab logs a session: the page moves to the next card
     {:ok, _} = Paths.log_session(scope, step.id, 20, today)
     _ = render(view)
-    assert has_element?(view, "#session-card-topic", "Topic 2 of 5")
+    assert reading?(view, "#session-card-session", "2 of 5")
 
     # a press on the card that was on screen before
     render_click(view, "pick_choice", %{
@@ -386,15 +399,15 @@ defmodule UformWeb.TodaySessionCardsTest do
     coach_notes_fixture(scope)
     script_llm(self())
     {:ok, view, _html} = live(conn, ~p"/today")
-    assert has_element?(view, "#session-card-session", "Session 2 of 2 · use it")
+    assert session_line?(view, "2 of 2", "2 of 5", "to put it to use")
 
     # At 5 minutes the step is 22 sessions, its topics [2, 7, 7, 4, 2]: 40
     # minutes in is topic 2's card 7, in a batch nothing stored yet
     {:ok, _profile} = Profiles.save_profile(scope, %{"session_minutes" => 5})
     _ = render(view)
 
-    assert has_element?(view, "#session-card-topic", "Topic 2 of 5 · Core ideas")
-    assert has_element?(view, "#session-card-session", "Session 7 of 7 · use it")
+    assert has_element?(view, "#session-card-topic", "Core ideas")
+    assert session_line?(view, "7 of 7", "2 of 5", "to put it to use")
     assert_receive {:llm_call, :topic_cards, _}, 2_000
     settle(view)
 
@@ -405,7 +418,7 @@ defmodule UformWeb.TodaySessionCardsTest do
 
     # a reload finds it all stored
     {:ok, view, _html} = live(conn, ~p"/today")
-    assert has_element?(view, "#session-card-session", "Session 7 of 7 · use it")
+    assert session_line?(view, "7 of 7", "2 of 5", "to put it to use")
     assert has_element?(view, "#session-card-badge[data-status=cached]")
     render_async(view, 2_000)
     assert calls(:topic_cards) == 0

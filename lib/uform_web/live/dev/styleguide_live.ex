@@ -106,9 +106,9 @@ defmodule UformWeb.Dev.StyleguideLive do
   def handle_event("reset_cards", _params, socket),
     do: {:noreply, assign(socket, card_picks: %{})}
 
-  # The samples' Ask again buttons ask nothing here.
+  # The samples' Ask again and Log buttons do nothing here.
   def handle_event(event, _params, socket)
-      when event in ~w(refresh_notes retry_readiness refresh_explanation),
+      when event in ~w(refresh_notes retry_readiness refresh_explanation log),
       do: {:noreply, socket}
 
   @impl true
@@ -548,10 +548,12 @@ defmodule UformWeb.Dev.StyleguideLive do
 
         <.guide_section id="sg-session-card" title="Session card">
           <p class="mb-4 max-w-prose text-sm text-ink-muted">
-            One card per session on Today, under the step's actions: where the session sits in its
-            topic, the idea, a hands-on task and a quick check that answers at once, in a compact
-            block on the coach's tint like the coach notes beside it. Every state it can show; the
-            fresh card comes first at Today's width, so pick a choice on it to see it answer.
+            One card per session on Today, under the step's actions, on the coach's tint: the
+            topic's title with its badge at the row's end, one sentence that places the session,
+            the idea as the lede, then the only two labelled blocks, Your task and a quick check
+            that answers at once (the topic's tally joins the result line after a pick). Today's
+            Log closes the card, so its notice follows it. Every state it can show; the fresh card
+            comes first at Today's width, so pick a choice on it to see it answer.
           </p>
           <%!-- always there, so a pick never moves the cards under the pointer --%>
           <.button
@@ -814,7 +816,8 @@ defmodule UformWeb.Dev.StyleguideLive do
 
   # One state of the card, captioned, as a zone in a plain panel (on Today it
   # is a zone of the session panel). A sample's own pick wins until a click
-  # on its fresh card records one.
+  # on its fresh card records one. A sample with `log` shows Today's Log at
+  # its foot.
   attr :sample, :map, required: true
   attr :picks, :map, required: true
   attr :class, :any, default: "min-w-0"
@@ -832,7 +835,11 @@ defmodule UformWeb.Dev.StyleguideLive do
           picked={Map.get(@picks, @id, @sample.picked)}
           class="px-4 py-4 sm:px-6"
           {@sample.attrs}
-        />
+        >
+          <:actions :if={@sample[:log]}>
+            <.button id={"#{@id}-log"} phx-click="log" class="max-sm:w-full">Log 20 min</.button>
+          </:actions>
+        </.session_card>
       </.panel>
     </figure>
     """
@@ -861,9 +868,10 @@ defmodule UformWeb.Dev.StyleguideLive do
     [
       %{
         key: "fresh",
-        label: "A fresh card",
+        label: "A fresh card, with Today's Log at its foot",
         picked: nil,
-        attrs: answered.(%Result{status: :ai}, %{right: 1, answered: 1})
+        log: true,
+        attrs: answered.(%Result{status: :ai}, %{right: 1, answered: 2})
       },
       %{
         key: "right",

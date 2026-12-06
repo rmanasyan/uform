@@ -393,10 +393,16 @@ defmodule UformWeb.UformComponentsTest do
     test "shows topic, session, idea and task" do
       doc = card_html()
 
-      assert text(doc, "#c-topic") =~ "Topic 3 of 12 · Pattern matching"
-      assert text(doc, "#c-session") =~ "Session 2 of 7 · practise"
-      assert text(doc, "#c-idea") =~ "The idea"
+      # the title leads, its badge at the row's end
+      assert text(doc, "#c-topic") == "Pattern matching"
+      assert count(doc, "#c-topic + #c-badge") == 1
+      # one sentence under it, its figures readings, no "A · B" string
+      assert readings(doc, "#c-session") == ["2 of 7", "3 of 12"]
+      assert text(doc, "#c-session") =~ ", for practice."
+      refute text(doc, "#c-session") =~ "·"
+      # the idea is the card's lede, with no label of its own
       assert text(doc, "#c-idea") =~ "A case tries each pattern in order"
+      refute text(doc, "#c") =~ "The idea"
       assert text(doc, "#c-task") =~ "Your task"
       assert text(doc, "#c-task") =~ "Write a function that takes {:ok, value}"
       assert text(doc, "#c-question") =~ "What happens when no clause of a case matches?"
@@ -449,6 +455,12 @@ defmodule UformWeb.UformComponentsTest do
       assert count(doc, "[data-state=right]") == 0
       assert text(doc, "#c-choice-0") =~ "your pick, not right"
       assert text(doc, "#c-choice-1") =~ "the right answer"
+      # the right answer is the filled tile; the miss keeps the surface
+      assert class(doc, "#c-choice-1") =~ "bg-ok-soft"
+      assert class(doc, "#c-choice-0") =~ "bg-surface"
+      refute class(doc, "#c-choice-0") =~ "danger-soft"
+      # the rest step back
+      assert class(doc, "#c-choice-2") =~ "border-transparent"
 
       result = text(doc, "#c-result[role=status]")
       assert result =~ "Not quite."
@@ -491,8 +503,8 @@ defmodule UformWeb.UformComponentsTest do
       doc = card_html(state: :loading, card: nil, result: nil)
 
       assert count(doc, "#c-skeleton") == 1
-      assert text(doc, "#c-topic") =~ "Topic 3 of 12 · Pattern matching"
-      assert text(doc, "#c-session") =~ "Session 2 of 7 · practise"
+      assert text(doc, "#c-topic") == "Pattern matching"
+      assert readings(doc, "#c-session") == ["2 of 7", "3 of 12"]
     end
 
     test "a doc link shows only when it passes the allow-list" do
@@ -500,18 +512,49 @@ defmodule UformWeb.UformComponentsTest do
       assert count(card_html(card: card), "#c-doc") == 0
     end
 
-    test "the topic's tally shows once it has answers" do
-      assert count(card_html(), "#c-tally") == 0
-
+    test "the topic's tally waits for a pick, then says what it counts in the result line" do
+      # before a pick nothing sits beside "Quick check"
       doc = card_html(tally: %{right: 1, answered: 2})
-      assert text(doc, "#c-tally") =~ "1 of 2 right"
+      assert count(doc, "#c-tally") == 0
+      assert count(doc, "#c-check > h4 + #c-question") == 1
+
+      doc = card_html(picked: 1, tally: %{right: 2, answered: 3})
+      assert count(doc, "#c-result #c-tally") == 1
+      assert readings(doc, "#c-tally") == ["2 of 3"]
+      assert text(doc, "#c-tally") =~ "That's"
+      assert text(doc, "#c-tally") =~ "right in this topic."
     end
 
     test "the result line can take focus, since a pick disables the button pressed" do
       for picked <- [nil, 1] do
         doc = card_html(picked: picked)
         assert LazyHTML.attribute(LazyHTML.query(doc, "#c-result"), "tabindex") == ["-1"]
+        # the global ring shows there, drawn inside its edge
+        refute class(doc, "#c-result") =~ "outline-none"
+        assert class(doc, "#c-result") =~ "-outline-offset-2"
       end
+    end
+
+    test "the choices stack in one column held to the measure" do
+      group = class(card_html(), "#c-check [role=group]")
+
+      assert group =~ "max-w-[60ch]"
+      refute group =~ "grid-cols-2"
+    end
+
+    test "its actions sit at its foot, after the check or the write-it-down line" do
+      for {card, before} <- [{sample_card(), "#c-check"}, {fallback_card(), "#c-reflect"}] do
+        doc = card_with_actions(card: card)
+
+        assert count(doc, "#c > #c-actions:last-child #log") == 1
+        assert count(doc, "#{before} + #c-actions") == 1
+      end
+
+      # while the card loads, they stay where they will be
+      doc = card_with_actions(state: :loading, card: nil)
+      assert count(doc, "#c-skeleton + #c-actions #log") == 1
+
+      assert count(card_html(), "#c-actions") == 0
     end
   end
 
@@ -586,10 +629,15 @@ defmodule UformWeb.UformComponentsTest do
   end
 
   describe "session_card/1 kinds and badges" do
-    test "each kind has the learner's word for it" do
-      for {kind, word} <- [try: "try it", practise: "practise", use: "use it"] do
+    test "each kind is said in words, never practise as a noun" do
+      for {kind, words} <- [
+            try: "to try it out",
+            practise: "for practice",
+            use: "to put it to use"
+          ] do
         doc = card_html(slot: %{sample_slot() | kind: kind})
-        assert text(doc, "#c-session") =~ "· #{word}"
+        assert text(doc, "#c-session") =~ ", #{words}."
+        refute text(doc, "#c-session") =~ "practise"
       end
     end
 
@@ -619,7 +667,44 @@ defmodule UformWeb.UformComponentsTest do
     html(&UformComponents.session_card/1, assigns)
   end
 
+  # The card with Today's actions in its slot.
+  defp card_with_actions(overrides) do
+    assigns =
+      Map.merge(
+        %{result: %Result{status: :ai}, card: sample_card(), state: :ready},
+        Map.new(overrides)
+      )
+
+    ~H"""
+    <UformComponents.session_card
+      id="c"
+      step_id="step-1"
+      state={@state}
+      result={@result}
+      slot={sample_slot()}
+      topic_title="Pattern matching"
+      topic_count={12}
+      card={@card}
+    >
+      <:actions><button id="log" type="button">Log 20 min</button></:actions>
+    </UformComponents.session_card>
+    """
+    |> rendered_to_string()
+    |> LazyHTML.from_fragment()
+  end
+
   defp text(doc, selector), do: doc |> LazyHTML.query(selector) |> LazyHTML.text() |> squish()
+
+  defp class(doc, selector),
+    do: doc |> LazyHTML.query(selector) |> LazyHTML.attribute("class") |> Enum.join(" ")
+
+  # What each reading inside `selector` reads aloud (its one plain copy).
+  defp readings(doc, selector) do
+    doc
+    |> LazyHTML.query("#{selector} [data-reading] > .sr-only")
+    |> Enum.map(&LazyHTML.text/1)
+  end
+
   defp count(doc, selector), do: doc |> LazyHTML.query(selector) |> Enum.count()
   defp squish(text), do: text |> String.replace(~r/\s+/u, " ") |> String.trim()
 
