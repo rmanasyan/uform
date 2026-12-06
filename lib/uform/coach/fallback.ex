@@ -4,6 +4,11 @@ defmodule Uform.Coach.Fallback do
 
   `interpret_goal/3` is a keyword matcher: it finds catalog skills named in the
   text and the goal template whose title shares the most words with it.
+
+  The step copy (`transfer_notes/3`'s micro-task, `self_check/2`) speaks of
+  official docs and building things for a catalog skill; for a custom skill,
+  a skill map's for a field outside software or one the learner added, it
+  assumes neither.
   """
 
   alias Uform.Coach.{GoalInterpretation, Text, TransferNotes}
@@ -34,7 +39,9 @@ defmodule Uform.Coach.Fallback do
   step's skill whose source the learner knows (strongest first, at most 3,
   leaving out a note the step already shows as its own transfer note), no
   differences, pitfalls or links (the catalog has no doc URLs), keep as the
-  adjustment, and a generic 20-minute micro-task, whatever the session length.
+  adjustment, and a generic 20-minute micro-task, whatever the session length:
+  the official getting-started guide for a catalog skill, practice for a
+  custom one.
   """
   @spec transfer_notes(PathStep.t(), Graph.t(), %{String.t() => non_neg_integer()}) ::
           TransferNotes.t()
@@ -57,20 +64,40 @@ defmodule Uform.Coach.Fallback do
         pct: 0,
         reason: "These are standard notes; the coach could not tailor them."
       },
-      micro_task:
-        "Spend 20 minutes on the official #{step.name} getting-started guide, " <>
-          "then write down one thing that works differently from what you know.",
+      micro_task: micro_task(step),
       doc_links: []
     }
   end
 
+  defp micro_task(step) do
+    if custom?(step) do
+      "Spend 20 minutes practising #{step.name}, then note one thing that surprised you."
+    else
+      "Spend 20 minutes on the official #{step.name} getting-started guide, " <>
+        "then write down one thing that works differently from what you know."
+    end
+  end
+
   @doc """
   The self-check for a step when the readiness questions couldn't be asked:
-  three things to try without help, naming the step's skill and, where the
-  step has one, the skill it transfers from.
+  three things to try without help, naming the step's skill and, for a
+  catalog skill, the official docs and (where the step has one) the skill
+  it transfers from. A custom skill's lines suit any field.
   """
   @spec self_check(PathStep.t(), %{String.t() => String.t()}) :: [String.t()]
   def self_check(%PathStep{} = step, names) do
+    if custom?(step), do: any_field_check(step), else: catalog_check(step, names)
+  end
+
+  defp any_field_check(step) do
+    [
+      "Explain what #{step.name} involves, in your own words, without notes.",
+      "Try #{step.name} once from start to finish without looking anything up.",
+      "Name one mistake beginners make with #{step.name}, and how you'd avoid it."
+    ]
+  end
+
+  defp catalog_check(step, names) do
     source =
       case step.transfer_from do
         nil -> "what you already know"
@@ -83,6 +110,12 @@ defmodule Uform.Coach.Fallback do
       "Say where #{step.name} differs from #{source}."
     ]
   end
+
+  # A custom skill, a skill map's or one the learner added, is keyed "u-…"
+  # (`Uform.Profiles.CustomSkill`, `Uform.Skills.Pack.key/1`); no catalog
+  # key is. Nothing about it says software.
+  defp custom?(%PathStep{skill_key: "u-" <> _}), do: true
+  defp custom?(%PathStep{}), do: false
 
   defp matched_skills(lower, graph) do
     graph.skills
