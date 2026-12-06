@@ -9,6 +9,7 @@ defmodule UformWeb.PageWidthTest do
   use UformWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
+  import Uform.ProfilesFixtures
 
   alias Uform.Demo
 
@@ -21,6 +22,10 @@ defmodule UformWeb.PageWidthTest do
 
     setup %{scope: scope} do
       {:ok, _path} = Demo.seed(scope, Date.utc_today())
+      # saved notes and a saved replan explanation, so Today and Progress
+      # don't ask the (mocked) coach for them
+      coach_notes_fixture(scope)
+      replan_coach_fixture(scope)
       :ok
     end
 
