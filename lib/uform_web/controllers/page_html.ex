@@ -14,6 +14,48 @@ defmodule UformWeb.PageHTML do
 
   embed_templates "page_html/*"
 
+  # The week's days, ISO 1..7, each with whether it is the day drawn as missed.
+  defp week_days(%{missed: %{on: on}}),
+    do: for(day <- 1..7, do: {day, day == Date.day_of_week(on)})
+
+  defp week_days(_week), do: for(day <- 1..7, do: {day, false})
+
+  # A day tile's plain copy: "Tue: 3 sessions", "Mon, missed" (its sessions
+  # aren't studied), "Sat".
+  defp day_copy(week, day, missed?) do
+    cond do
+      missed? ->
+        Format.weekday(day) <> ", missed"
+
+      day in week.study_days ->
+        "#{Format.weekday(day)}: #{Format.count(week.sessions, "session")}"
+
+      true ->
+        Format.weekday(day)
+    end
+  end
+
+  attr :missed, :map, required: true, doc: "`%{on: date, shift_days: n}` from Demo.landing/1"
+
+  # "Miss Monday and you finish 1 day later.": the planner's own shift, its
+  # count a reading.
+  defp missed_line(assigns) do
+    assigns =
+      assign(assigns,
+        day: Calendar.strftime(assigns.missed.on, "%A"),
+        shift: Format.days_shift_parts(assigns.missed.shift_days)
+      )
+
+    ~H"""
+    <%= case @shift do %>
+      <% {:days, count, direction} -> %>
+        Miss {@day} and you finish <.reading text={count} class="text-ink" /> {direction}.
+      <% {:text, _same} -> %>
+        Miss a day and the plan moves.
+    <% end %>
+    """
+  end
+
   # "Needs Elixir and SQL", or nil for a step that needs nothing.
   defp needs(%Step{requires: []}, _names), do: nil
 

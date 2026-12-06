@@ -158,7 +158,7 @@
   <%!-- Bento: four panels cut from one surface, the transfers the lead.
        Each holds the product's own reading of the demo plan. --%>
   <section id="how" aria-labelledby="how-title" class="pt-6 pb-24 shell:pt-4 shell:pb-36">
-    <h2 id="how-title" class="max-w-3xl text-4xl text-ink">Years of React shorten LiveView.</h2>
+    <h2 id="how-title" class="max-w-3xl text-4xl text-ink">What uform worked out for Alex.</h2>
 
     <div class="mt-12 grid gap-px overflow-hidden rounded-card border border-line bg-line shell:grid-cols-12">
       <article id="bento-skip" class="min-w-0 bg-surface p-6 sm:p-8 shell:col-span-7">
@@ -184,7 +184,7 @@
       </article>
 
       <article id="bento-goal" class="min-w-0 bg-surface p-6 sm:p-8 shell:col-span-5">
-        <h3 class="text-2xl text-ink">Where you're heading</h3>
+        <h3 class="text-2xl text-ink">The goal, and what Alex knows</h3>
         <dl class="mt-8 space-y-6">
           <div>
             <dt class="text-sm text-ink-muted">Goal</dt>
@@ -215,28 +215,40 @@
         class="min-w-0 bg-surface p-6 sm:p-8 shell:col-span-7 shell:col-start-6 shell:row-start-2"
       >
         <h3 class="text-2xl text-ink">Fits your week</h3>
-        <p class="mt-2 text-ink-muted">Miss one and the plan moves.</p>
+        <%!-- What the week draws: the sessions of each study day side by
+             side, the next study day struck as missed, and the finish date
+             the planner gives when it is. --%>
+        <p :if={@page.week.missed} id="bento-missed" class="mt-2 text-ink-muted text-pretty">
+          <.missed_line missed={@page.week.missed} />
+        </p>
         <ol class="mt-8 grid grid-cols-7 gap-1.5">
           <li
-            :for={day <- 1..7}
+            :for={{day, missed?} <- week_days(@page.week)}
             class={[
               "flex min-h-24 flex-col rounded-control p-2",
-              day in @page.week.study_days && "bg-sun-soft text-sun-soft-ink",
-              day not in @page.week.study_days && "bg-sunk text-ink-faint"
+              (day in @page.week.study_days and not missed?) && "bg-sun-soft text-sun-soft-ink",
+              (day not in @page.week.study_days or missed?) && "bg-sunk text-ink-faint"
             ]}
           >
-            <span class="text-xs font-medium" aria-hidden="true">
+            <span
+              class={["text-xs font-medium", missed? && "line-through decoration-ink-faint"]}
+              aria-hidden="true"
+            >
               {String.first(Format.weekday(day))}
             </span>
-            <span class="sr-only">{Format.weekday(day)}</span>
+            <%!-- one plain copy for screen readers: "Tue: 3 sessions" --%>
+            <span class="sr-only">{day_copy(@page.week, day, missed?)}</span>
+            <%!-- the day's time as one bar, cut into its sessions --%>
             <span
               :if={day in @page.week.study_days}
-              class="mt-auto flex flex-col gap-1"
+              class="mt-auto flex gap-px overflow-hidden rounded-chip"
             >
-              <span class="sr-only">{@page.week.sessions} sessions</span>
               <span
                 :for={_ <- 1..@page.week.sessions//1}
-                class="h-1.5 rounded-chip bg-primary"
+                class={[
+                  "h-1.5 min-w-0 flex-1",
+                  if(missed?, do: "bg-line-strong/40", else: "bg-primary")
+                ]}
                 aria-hidden="true"
               />
             </span>

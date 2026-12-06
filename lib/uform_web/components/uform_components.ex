@@ -489,6 +489,11 @@ defmodule UformWeb.UformComponents do
   readers. Once study has started the estimate reads "11.4 h left of
   11.8 h", and an `experience_factor` other than 1.0 shows as "−10% for
   experience".
+
+  In a column of rows, `scale_minutes` (the longest `bar_track/3` of the
+  list) makes each bar that step's share of the longest, track and hatch
+  inside it, so the column reads as where the hours go; without it the bar
+  fills its box.
   """
   attr :id, :string, default: nil
   attr :minutes, :integer, required: true
@@ -497,17 +502,20 @@ defmodule UformWeb.UformComponents do
   attr :discount, :float, default: 0.0
   attr :transfer_from, :string, default: nil, doc: "display name of the source skill"
   attr :experience_factor, :float, default: 1.0, doc: "how years of experience scale the estimate"
+  attr :scale_minutes, :integer, default: nil, doc: "the list's longest track, `bar_track/3`"
   attr :show_label, :boolean, default: true
   attr :class, :any, default: nil
 
   def estimate_bar(assigns) do
     %{minutes: minutes, base_minutes: base} = assigns
     transferred = transfer_minutes(base, assigns.discount)
-    track = max(max(base, minutes + transferred), 1)
+    track = bar_track(minutes, base, assigns.discount)
     saved = max(base - minutes, 0)
+    scale = assigns.scale_minutes
 
     assigns =
       assign(assigns,
+        track_pct: if(is_integer(scale), do: pct(track, max(scale, track)), else: nil),
         est_pct: pct(minutes, track),
         saved_pct: pct(transferred, track),
         progress_pct: pct(min(assigns.progress, assigns.minutes), track),
@@ -519,19 +527,27 @@ defmodule UformWeb.UformComponents do
 
     ~H"""
     <div id={@id} class={["min-w-0", @class]}>
-      <div class="relative flex h-2 w-full overflow-hidden rounded-chip bg-sunk" aria-hidden="true">
-        <span class="relative h-full bg-cool" style={"width: #{@est_pct}%"}>
+      <div class="flex h-2 w-full" aria-hidden="true">
+        <div
+          class={[
+            "relative flex h-full overflow-hidden rounded-chip bg-sunk",
+            is_nil(@track_pct) && "w-full"
+          ]}
+          style={@track_pct && "width: #{@track_pct}%"}
+        >
+          <span class="relative h-full bg-cool" style={"width: #{@est_pct}%"}>
+            <span
+              :if={@progress_pct > 0}
+              class="absolute inset-y-0 left-0 bg-primary"
+              style={"width: #{@progress_pct / max(@est_pct, 1) * 100}%"}
+            />
+          </span>
           <span
-            :if={@progress_pct > 0}
-            class="absolute inset-y-0 left-0 bg-primary"
-            style={"width: #{@progress_pct / max(@est_pct, 1) * 100}%"}
+            :if={@saved_pct > 0}
+            class="hatch-saved h-full border-l-2 border-surface"
+            style={"width: #{@saved_pct}%"}
           />
-        </span>
-        <span
-          :if={@saved_pct > 0}
-          class="hatch-saved h-full border-l-2 border-surface"
-          style={"width: #{@saved_pct}%"}
-        />
+        </div>
       </div>
       <p :if={@show_label} class="mt-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-sm">
         <.phrase parts={@estimate} class="text-ink" />
@@ -597,6 +613,20 @@ defmodule UformWeb.UformComponents do
   end
 
   defp estimate_parts(minutes, _progress), do: [{Format.duration(minutes), :figure}]
+
+  @doc """
+  The length of a step's estimate bar, in minutes: its baseline, or its
+  estimate plus the transfer's saving when experience made it longer. The
+  longest across a list is that list's `scale_minutes`.
+  """
+  @spec bar_track(integer(), integer(), number() | nil) :: pos_integer()
+  def bar_track(minutes, base, discount),
+    do: max(max(base, minutes + transfer_minutes(base, discount)), 1)
+
+  @doc "The longest `bar_track/3` of `{minutes, base, discount}` rows, or nil for none."
+  @spec bar_scale([{integer(), integer(), number() | nil}]) :: pos_integer() | nil
+  def bar_scale([]), do: nil
+  def bar_scale(rows), do: rows |> Enum.map(fn {m, b, d} -> bar_track(m, b, d) end) |> Enum.max()
 
   # The part of the baseline a known skill's transfer takes off.
   defp transfer_minutes(base, discount) when is_number(discount) and discount > 0,
@@ -689,6 +719,7 @@ defmodule UformWeb.UformComponents do
   attr :lead, :boolean, default: false, doc: "the screen's one lead step, at display size"
   attr :fold, :boolean, default: false, doc: "the note and reasons behind a disclosure"
   attr :frame, :boolean, default: true, doc: "draw the step as its own card"
+  attr :scale_minutes, :integer, default: nil, doc: "a row's bar scale: the list's longest"
   attr :class, :any, default: nil
   slot :actions
   slot :inner_block
@@ -817,6 +848,7 @@ defmodule UformWeb.UformComponents do
               base_minutes={@base_minutes}
               progress={@progress}
               discount={@discount}
+              scale_minutes={@scale_minutes}
               show_label={false}
               class="mt-2 w-full sm:ml-auto sm:w-28"
             />
@@ -882,7 +914,7 @@ defmodule UformWeb.UformComponents do
               "text-ink-muted transition-[color] duration-(--motion-fast) hover:text-ink"
             ]}
           >
-            {gettext("Why this step")}
+            {gettext("Why this step")}<span class="sr-only">: {@name}</span>
             <.icon
               name="hero-chevron-right-mini"
               class="size-4 transition-transform duration-(--motion-fast) ease-out-soft group-aria-expanded:rotate-90"
@@ -1445,7 +1477,10 @@ defmodule UformWeb.UformComponents do
             aria-describedby={@described_by}
             class="sr-only"
           />
-          <.icon name="hero-check-micro" class="hidden size-3.5 sm:group-has-checked:inline-block" />
+          <.icon
+            name="hero-check-micro"
+            class="hidden size-3.5 shrink-0 sm:group-has-checked:inline-block"
+          />
           {Format.weekday(day)}
         </label>
       </div>

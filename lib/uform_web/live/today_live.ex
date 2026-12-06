@@ -318,8 +318,16 @@ defmodule UformWeb.TodayLive do
     end
   end
 
-  defp missed_line(1), do: "1 missed day this week. The plan was rescheduled from today."
-  defp missed_line(n), do: "#{n} missed days this week. The plan was rescheduled from today."
+  # The missed-day zone's line: this week's missed days once there are any,
+  # else what the button does, or that yesterday is already marked (a
+  # Monday's yesterday belongs to last week).
+  defp missed_line(0, true), do: "Yesterday is marked as missed."
+
+  defp missed_line(0, false),
+    do: "Missed yesterday? Say so, and the plan starts again from today."
+
+  defp missed_line(n, _yesterday?),
+    do: "#{Format.count(n, "missed day")} this week. The plan was rescheduled from today."
 
   ## Rendering
 
@@ -448,15 +456,20 @@ defmodule UformWeb.TodayLive do
         </:actions>
       </.path_step>
       <.notice_toast :if={@notice && @notice.at == :step} notice={@notice} inset class="sm:px-6" />
-      <%!-- on phones the button comes first, so the line appearing below it
-           moves nothing; once yesterday is marked it reads as disabled but
-           keeps focus (aria-disabled, not disabled) --%>
+      <%!-- The line comes first, in the DOM and on screen, and always holds a
+           sentence, so pressing the button never moves it: on phones the
+           line keeps two lines' height on its own row, from sm the button
+           sits at the row's end. Once yesterday is marked the button reads
+           as disabled but keeps focus (aria-disabled, not disabled). --%>
       <div
         id="missed"
         class="flex flex-wrap items-center gap-x-4 border-t border-line px-4 py-1.5 sm:px-6"
       >
-        <p :if={@progress.missed_this_week > 0} id="missed-week" class="py-1.5 text-sm text-ink-muted">
-          {missed_line(@progress.missed_this_week)}
+        <p
+          id={if @progress.missed_this_week > 0, do: "missed-week", else: "missed-note"}
+          class="flex items-center py-1.5 text-sm text-ink-muted text-pretty max-sm:min-h-13 max-sm:basis-full"
+        >
+          {missed_line(@progress.missed_this_week, @missed_yesterday?)}
         </p>
         <.button
           id="missed-yesterday"
@@ -465,7 +478,7 @@ defmodule UformWeb.TodayLive do
           phx-click="missed"
           aria-disabled={@missed_yesterday? && "true"}
           class={[
-            "-ml-4 max-sm:order-first sm:-mr-3 sm:ml-auto",
+            "-ml-4 sm:-mr-3 sm:ml-auto",
             "aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:hover:bg-transparent!"
           ]}
         >

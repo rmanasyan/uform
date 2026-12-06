@@ -28,7 +28,7 @@ defmodule UformWeb.GapsLive do
   alias Uform.Planning.Requirement
   alias Uform.Profiles
   alias Uform.Profiles.CustomSkill
-  alias UformWeb.{PlanText, PlanUpdates}
+  alias UformWeb.{PlanText, PlanUpdates, UformComponents}
 
   @default_level 2
 
@@ -86,12 +86,15 @@ defmodule UformWeb.GapsLive do
     end
   end
 
+  # The sheet's own errors belong to its forms: opening it fresh or closing
+  # it leaves no error toast behind.
   def handle_event("open_add", _params, %{assigns: %{status: :ready}} = socket),
-    do: {:noreply, socket |> assign(adding?: true) |> reset_add()}
+    do: {:noreply, socket |> assign(adding?: true) |> clear_flash(:error) |> reset_add()}
 
   def handle_event("open_add", _params, socket), do: {:noreply, socket}
 
-  def handle_event("close_add", _params, socket), do: {:noreply, assign(socket, adding?: false)}
+  def handle_event("close_add", _params, socket),
+    do: {:noreply, socket |> assign(adding?: false) |> clear_flash(:error)}
 
   def handle_event("catalog_change", params, socket),
     do: {:noreply, assign_catalog(socket, params)}
@@ -290,7 +293,11 @@ defmodule UformWeb.GapsLive do
 
     case Paths.generate(scope, today) do
       {:ok, path} ->
-        socket |> load() |> put_flash(:info, PlanText.replanned(done, before, path.version))
+        # a stale error (a failed add before this one) no longer applies
+        socket
+        |> load()
+        |> clear_flash(:error)
+        |> put_flash(:info, PlanText.replanned(done, before, path.version))
 
       {:error, _reason} ->
         socket
@@ -504,11 +511,18 @@ defmodule UformWeb.GapsLive do
   defp to_learn(assigns) do
     gaps = assigns.for_goal ++ assigns.needed_first
 
+    steps = Enum.map(gaps, &assigns.steps[&1.key])
+
     assigns =
       assign(assigns,
         count: length(gaps),
         # years of experience scale every estimate alike, so the list says it once
-        experience: PlanText.experience_factor(Enum.map(gaps, &assigns.steps[&1.key]))
+        experience: PlanText.experience_factor(steps),
+        # the bars share one scale, the longest gap, so they read as relative size
+        scale:
+          UformComponents.bar_scale(
+            for %{} = s <- steps, do: {s.minutes, s.base_minutes, s.discount}
+          )
       )
 
     ~H"""
@@ -542,6 +556,7 @@ defmodule UformWeb.GapsLive do
           title="For your goal"
           gaps={@for_goal}
           steps={@steps}
+          scale={@scale}
           names={@names}
           origins={@origins}
         />
@@ -552,6 +567,7 @@ defmodule UformWeb.GapsLive do
           hint="The skills above build on these."
           gaps={@needed_first}
           steps={@steps}
+          scale={@scale}
           names={@names}
           origins={@origins}
           class={@for_goal != [] && "border-t border-line"}
@@ -566,6 +582,7 @@ defmodule UformWeb.GapsLive do
   attr :hint, :string, default: nil
   attr :gaps, :list, required: true
   attr :steps, :map, required: true
+  attr :scale, :integer, default: nil, doc: "the bars' shared scale"
   attr :names, :map, required: true
   attr :origins, :map, required: true
   attr :class, :any, default: nil
@@ -579,6 +596,7 @@ defmodule UformWeb.GapsLive do
           :for={gap <- @gaps}
           gap={gap}
           step={@steps[gap.key]}
+          scale={@scale}
           names={@names}
           origin={@origins[gap.key]}
         />
@@ -593,6 +611,7 @@ defmodule UformWeb.GapsLive do
   # the name the transfer that explains the hours and why the goal needs it.
   attr :gap, Requirement, required: true
   attr :step, :any, default: nil, doc: "the plan step for this skill, if any"
+  attr :scale, :integer, default: nil, doc: "the bars' shared scale"
   attr :names, :map, required: true
   attr :origin, :atom, default: :kit
 
@@ -643,6 +662,7 @@ defmodule UformWeb.GapsLive do
           minutes={@step.minutes}
           base_minutes={@step.base_minutes}
           discount={@step.discount}
+          scale_minutes={@scale}
           show_label={false}
           class="mt-2 w-full sm:ml-auto sm:w-28"
         />
@@ -719,11 +739,7 @@ defmodule UformWeb.GapsLive do
         </section>
 
         <section :if={@skipped != []} id="covered" aria-labelledby="covered-title">
-          <.group_head
-            id="covered-title"
-            title="Covered by what you know"
-            hint="What you know carries over."
-          />
+          <.group_head id="covered-title" title="Covered by what you know" />
           <ul class="divide-y divide-line">
             <li :for={step <- @skipped} id={"known-#{step.key}"} class="px-4 py-3 sm:px-5">
               <.known_name name={PlanText.skill_name(@names, step.key)} origin={@origins[step.key]} />

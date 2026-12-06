@@ -30,6 +30,7 @@ defmodule UformWeb.PathComponents do
   attr :lead, :boolean, default: false
   attr :fold, :boolean, default: false
   attr :frame, :boolean, default: true
+  attr :scale_minutes, :integer, default: nil, doc: "a row's bar scale: the list's longest"
   attr :class, :any, default: nil
   slot :actions
 
@@ -67,6 +68,7 @@ defmodule UformWeb.PathComponents do
       lead={@lead}
       fold={@fold}
       frame={@frame}
+      scale_minutes={@scale_minutes}
       class={@class}
     >
       <:actions :if={@actions != []}>{render_slot(@actions)}</:actions>

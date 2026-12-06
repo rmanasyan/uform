@@ -42,10 +42,11 @@ defmodule UformWeb.Layouts do
 
   The top bar and the page share one column, so the wordmark, the tabs and
   the page title start on the same edge (docs/design.md, Page rules):
-  `max-w-3xl` by default and `max-w-5xl` when wide. A signed-in narrow page
-  (a form among the tabs) keeps the default column and holds its content to
-  `max-w-xl` from that edge; a signed-out narrow page (log in, sign up) is
-  its own `max-w-xl` column, bar included.
+  `max-w-3xl` by default and `max-w-5xl` when wide. Signed out, the bar
+  keeps the landing page's `max-w-5xl` column on every page, so the
+  wordmark never moves between the landing page and Log in or Sign up. A
+  narrow page (a form) keeps its column and holds its content to `max-w-xl`
+  from that edge.
 
   ## Examples
 
@@ -74,7 +75,7 @@ defmodule UformWeb.Layouts do
         user: user,
         guest?: user != nil and User.guest?(user),
         column: column(assigns.width, user),
-        held?: assigns.width == "narrow" and user != nil
+        held?: assigns.width == "narrow"
       )
 
     ~H"""
@@ -187,8 +188,10 @@ defmodule UformWeb.Layouts do
     """
   end
 
+  # Signed out, every page shares the landing page's column; signed in, the
+  # app's column (wide only for a page that earns it).
   defp column("wide", _user), do: "max-w-5xl"
-  defp column("narrow", nil), do: "max-w-xl"
+  defp column(_width, nil), do: "max-w-5xl"
   defp column(_width, _user), do: "max-w-3xl"
 
   @doc """

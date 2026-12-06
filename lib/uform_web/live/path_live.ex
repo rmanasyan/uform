@@ -26,7 +26,7 @@ defmodule UformWeb.PathLive do
   alias Uform.Paths.{PathStep, Progress}
   alias Uform.Planning.Schedule
   alias Uform.Profiles
-  alias UformWeb.{PlanText, PlanUpdates}
+  alias UformWeb.{PlanText, PlanUpdates, UformComponents}
 
   @paces %{"sprint" => :sprint, "steady" => :steady, "gentle" => :gentle}
 
@@ -366,8 +366,19 @@ defmodule UformWeb.PathLive do
       for {step, number} <- Enum.with_index(assigns.planned, 1),
           do: {step, number, step_state(step, next_step_id)}
 
+    # the bars share one scale, the longest pending step, so they read as relative size
+    scale =
+      UformComponents.bar_scale(
+        for %PathStep{status: :pending} = s <- assigns.planned,
+            do: {s.est_minutes, s.base_minutes, s.discount}
+      )
+
     assigns =
-      assign(assigns, rows: rows, experience: PlanText.experience_factor(assigns.planned))
+      assign(assigns,
+        rows: rows,
+        scale: scale,
+        experience: PlanText.experience_factor(assigns.planned)
+      )
 
     ~H"""
     <section aria-labelledby="steps-title">
@@ -396,6 +407,7 @@ defmodule UformWeb.PathLive do
               origin={@origins[step.skill_key]}
               fold={state != :current}
               frame={false}
+              scale_minutes={@scale}
               class={["px-4 py-3.5 sm:px-5", state == :current && "bg-sun-soft"]}
             >
               <:actions :if={step.status == :pending}>

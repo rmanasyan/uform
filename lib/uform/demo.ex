@@ -16,7 +16,7 @@ defmodule Uform.Demo do
   alias Uform.Paths
   alias Uform.Paths.{LearningPath, PathStep}
   alias Uform.Planning
-  alias Uform.Planning.{Outcome, Plan, Replanner, Schedule, Step}
+  alias Uform.Planning.{Outcome, Plan, Replanner, Schedule, Scheduler, Step}
   alias Uform.Profiles
   alias Uform.Repo
   alias Uform.Skills.{Catalog, Graph}
@@ -102,7 +102,9 @@ defmodule Uform.Demo do
     * `goal` and `known`: the goal's title, and the skills the savings come
       from with Alex's levels (`{key, level}`, highest first);
     * `week`: the study days, the sessions a day and their length, the
-      minutes a day and the finish date at Alex's pace;
+      minutes a day and the finish date at Alex's pace, and `missed`: the
+      next study day (`on`) and how many days later Alex finishes when it
+      is missed (`shift_days`), as the planner reschedules a missed day;
     * `change`: the keys dropped and what dropping them changes, as the map
       a path stores (`Uform.Paths.diff_to_map/1`).
   """
@@ -138,7 +140,8 @@ defmodule Uform.Demo do
         sessions: div(schedule.daily_minutes, alex.availability.session_minutes),
         session_minutes: alex.availability.session_minutes,
         daily_minutes: schedule.daily_minutes,
-        finish_on: schedule.finish_on
+        finish_on: schedule.finish_on,
+        missed: missed(plan, %{alex.availability | pace: pace}, schedule)
       },
       change: change(outcome, dropped, pace)
     }
@@ -179,6 +182,17 @@ defmodule Uform.Demo do
 
     %{dropped: for({key, _to} <- diff.removed, do: key), diff: Paths.diff_to_map(diff)}
   end
+
+  # Missing the next study day: the plan starts again from the day after it,
+  # as Today's "I missed yesterday" reschedules from today.
+  defp missed(%Plan{steps: steps}, availability, %Schedule{sessions: [first | _]} = schedule) do
+    {:ok, %Schedule{finish_on: finish_on}} =
+      Scheduler.schedule(steps, availability, Date.add(first.date, 1))
+
+    %{on: first.date, shift_days: Date.diff(finish_on, schedule.finish_on)}
+  end
+
+  defp missed(_plan, _availability, _schedule), do: nil
 
   defp schedule(%Outcome{paces: paces}, pace) do
     {:ok, %Schedule{} = schedule} = Map.fetch!(paces, pace)
