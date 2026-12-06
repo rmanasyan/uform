@@ -287,8 +287,8 @@ defmodule UformWeb.ProgressLive do
     ~H"""
     <section id="versions-section" aria-labelledby="versions-title">
       <h2 id="versions-title" class="text-lg text-ink">Versions</h2>
-      <p class="mt-0.5 text-sm text-ink-muted">
-        A new version each time your goal, skills or week change. Done steps carry over.
+      <p id="versions-intro" class="mt-0.5 text-sm text-ink-muted">
+        A new version each time your goal, skills or week change. Done steps carry over while your goal still needs them.
       </p>
       <.timeline id="versions" class="mt-5">
         <:item

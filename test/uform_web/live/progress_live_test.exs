@@ -67,6 +67,20 @@ defmodule UformWeb.ProgressLiveTest do
     end
   end
 
+  test "the versions intro says done steps carry over only while the goal needs them", %{
+    conn: conn,
+    scope: scope
+  } do
+    path_fixture(scope, Date.utc_today())
+    {:ok, view, _html} = live(conn, ~p"/progress")
+
+    assert has_element?(
+             view,
+             "#versions-intro",
+             "Done steps carry over while your goal still needs them."
+           )
+  end
+
   test "a version without a goal change stays a first plan", %{conn: conn, scope: scope} do
     path_fixture(scope, Date.utc_today())
     {:ok, view, _html} = live(conn, ~p"/progress")
