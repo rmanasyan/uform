@@ -219,4 +219,80 @@ defmodule UformWeb.PlanTextTest do
       assert PlanText.today_progress(day_schedule([], 20), monday, 0) == :none
     end
   end
+
+  describe "replan_sentences/2" do
+    @diff %{
+      "added" => [%{"key" => "docker", "to" => 2}],
+      "removed" => [%{"key" => "sql", "to" => 2}],
+      "moved" => [],
+      "delta_minutes" => 270,
+      "delta_finish_days" => 3
+    }
+    @replan_names %{"docker" => "Docker", "sql" => "SQL", "ecto" => "Ecto"}
+
+    test "names what was added and dropped, then the hours and the finish date" do
+      assert PlanText.replan_sentences(@diff, @replan_names) == [
+               "This version adds Docker and drops SQL.",
+               "That's 4.5 h more study, and the finish moves 3 days later."
+             ]
+    end
+
+    test "a removal that saves time and moves the finish sooner" do
+      diff = %{@diff | "added" => [], "removed" => [%{"key" => "docker", "to" => 2}]}
+
+      assert PlanText.replan_sentences(
+               %{diff | "delta_minutes" => -90, "delta_finish_days" => -1},
+               @replan_names
+             ) ==
+               [
+                 "This version drops Docker.",
+                 "That's 1.5 h less study, and the finish moves 1 day sooner."
+               ]
+    end
+
+    test "moved steps are counted" do
+      diff = %{
+        "added" => [],
+        "removed" => [],
+        "moved" => [%{"key" => "sql", "to" => 1}, %{"key" => "ecto", "to" => 2}],
+        "delta_minutes" => 0,
+        "delta_finish_days" => 0
+      }
+
+      assert PlanText.replan_sentences(diff, @replan_names) ==
+               ["This version reorders 2 steps.", "The finish date stays the same."]
+    end
+
+    test "no step changes with a changed week" do
+      diff = %{
+        "added" => [],
+        "removed" => [],
+        "moved" => [],
+        "delta_minutes" => 0,
+        "delta_finish_days" => 2,
+        "budget_changed" => true
+      }
+
+      assert PlanText.replan_sentences(diff, @replan_names) ==
+               ["Same steps. Your week changed, so the dates moved."]
+    end
+
+    test "no step changes and no week change" do
+      diff = %{
+        "added" => [],
+        "removed" => [],
+        "moved" => [],
+        "delta_minutes" => 30,
+        "delta_finish_days" => nil
+      }
+
+      assert PlanText.replan_sentences(diff, @replan_names) ==
+               ["Same steps in the same order.", "That's 30 min more study."]
+    end
+
+    test "an unknown key shows as itself" do
+      diff = %{@diff | "removed" => [], "added" => [%{"key" => "u-zig", "to" => 1}]}
+      assert ["This version adds u-zig." | _] = PlanText.replan_sentences(diff, %{})
+    end
+  end
 end

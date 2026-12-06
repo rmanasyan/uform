@@ -88,6 +88,36 @@ defmodule Uform.Paths do
     end
   end
 
+  @doc "One version of the user's paths, whatever its status. Another user's version is `:not_found`."
+  @spec get_version(Scope.t(), Ecto.UUID.t()) :: {:ok, LearningPath.t()} | {:error, :not_found}
+  def get_version(%Scope{user: user}, path_id) do
+    with {:ok, id} <- Ecto.UUID.cast(path_id),
+         %LearningPath{} = path <-
+           Repo.one(
+             from p in LearningPath,
+               join: pr in assoc(p, :profile),
+               where: p.id == ^id and pr.user_id == ^user.id
+           ) do
+      {:ok, path}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Merges `attrs` (string keys, JSON-safe) into a version's `coach` map. An
+  explanation is not a plan change, so nothing is broadcast.
+  """
+  @spec put_path_coach(Scope.t(), Ecto.UUID.t(), map()) ::
+          {:ok, LearningPath.t()} | {:error, :not_found}
+  def put_path_coach(%Scope{} = scope, path_id, %{} = attrs) do
+    with {:ok, path} <- get_version(scope, path_id) do
+      path
+      |> Ecto.Changeset.change(coach: Map.merge(path.coach || %{}, attrs))
+      |> Repo.update()
+    end
+  end
+
   @doc """
   What the learner knows now: the profile's levels raised by the active path's
   settled steps, keeping skills at level 1 or more. Empty without a profile.

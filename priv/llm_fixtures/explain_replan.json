@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_explain_replan",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"sentences\": [\"This version drops Docker, because you marked it as something you don't need for this goal.\", \"That takes about 4 hours off the plan, so your finish date moves 3 days sooner.\", \"Everything else keeps its place, and the steps you finished are untouched.\"]}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 600,
+    "output_tokens": 150
+  }
+}

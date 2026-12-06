@@ -13,7 +13,8 @@ defmodule UformWeb.ProgressLiveTest do
   describe "with the demo path" do
     setup %{scope: scope} do
       {:ok, _path} = Demo.seed(scope, Date.utc_today())
-      :ok
+      # a stored explanation keeps these tests from starting a model call
+      replan_coach_fixture(scope)
     end
 
     test "lists every version with what changed", %{conn: conn} do

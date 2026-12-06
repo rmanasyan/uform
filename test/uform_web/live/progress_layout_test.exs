@@ -26,7 +26,8 @@ defmodule UformWeb.ProgressLayoutTest do
   describe "with the demo path" do
     setup %{scope: scope} do
       {:ok, _path} = Demo.seed(scope, Date.utc_today())
-      :ok
+      # a stored explanation keeps these tests from starting a model call
+      replan_coach_fixture(scope)
     end
 
     test "the figures are labelled terms with readings in the measured face", %{conn: conn} do

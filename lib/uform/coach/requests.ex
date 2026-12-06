@@ -4,7 +4,7 @@ defmodule Uform.Coach.Requests do
   and the parser that validates the answer. Pure.
   """
 
-  alias Uform.Coach.{GoalInterpretation, Prompts, TransferNotes}
+  alias Uform.Coach.{GoalInterpretation, Prompts, ReplanExplanation, TransferNotes}
   alias Uform.LLM.Request
   alias Uform.Paths.PathStep
   alias Uform.Skills.Graph
@@ -46,6 +46,28 @@ defmodule Uform.Coach.Requests do
       max_tokens: 3000,
       effort: :low,
       parse: &TransferNotes.parse(&1, known)
+    }
+  end
+
+  @doc """
+  The request that explains a replan (1024 tokens, low effort). `diff` is the
+  version's stored diff map, `names` maps skill keys to display names.
+  """
+  @spec explain_replan(map(), %{String.t() => String.t()}, %{
+          goal_title: String.t(),
+          version: pos_integer()
+        }) :: Request.t()
+  def explain_replan(diff, names, context) do
+    %{system: system, prompt: prompt} = Prompts.explain_replan(diff, names, context)
+
+    %Request{
+      kind: :explain_replan,
+      system: system,
+      prompt: prompt,
+      schema: ReplanExplanation.json_schema(),
+      max_tokens: 1024,
+      effort: :low,
+      parse: &ReplanExplanation.parse/1
     }
   end
 end

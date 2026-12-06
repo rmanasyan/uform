@@ -7,7 +7,9 @@ defmodule Uform.Paths.LearningPath do
   at generation, under the profile's own pace. They are a snapshot; use
   `Uform.Paths.progress/2` for dates from today. `budget_snapshot` is the
   availability the path was built with, and `diff` (JSON-safe, nil for
-  version 1) is what changed from the previous version.
+  version 1) is what changed from the previous version. `coach` holds the last
+  good explanation of that change (`Uform.Coach.explain_replan/3`); it is
+  never cast.
   """
 
   use Ecto.Schema
@@ -29,6 +31,7 @@ defmodule Uform.Paths.LearningPath do
     field :finish_on, :date
     field :budget_snapshot, :map, default: %{}
     field :diff, :map
+    field :coach, :map
 
     belongs_to :profile, Uform.Profiles.Profile
     belongs_to :goal, Uform.Profiles.Goal

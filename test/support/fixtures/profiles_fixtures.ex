@@ -61,4 +61,21 @@ defmodule Uform.ProfilesFixtures do
 
     :ok
   end
+
+  @doc """
+  Stores a short explanation on every version of the path that has a diff, so
+  a Progress view in a test that isn't about the coach finds it cached and
+  starts no model call.
+  """
+  def replan_coach_fixture(scope) do
+    for version <- Paths.list_versions(scope), is_map(version.diff) do
+      {:ok, _} =
+        Paths.put_path_coach(scope, version.id, %{
+          "explanation" => ["This version changed the steps."],
+          "model" => "fixture"
+        })
+    end
+
+    :ok
+  end
 end

@@ -10,10 +10,20 @@ defmodule Uform.Coach do
   """
 
   alias Uform.Accounts.Scope
-  alias Uform.Coach.{Fallback, GoalInterpretation, Requests, Result, TransferNotes}
+
+  alias Uform.Coach.{
+    Fallback,
+    GoalInterpretation,
+    ReplanExplanation,
+    Requests,
+    Result,
+    TransferNotes
+  }
+
   alias Uform.LLM
   alias Uform.LLM.{Error, Request, Response}
   alias Uform.Paths
+  alias Uform.Paths.LearningPath
   alias Uform.Paths.PathStep
   alias Uform.Profiles
   alias Uform.Profiles.Goal
@@ -157,6 +167,79 @@ defmodule Uform.Coach do
   def transfer_notes_fallback(%Scope{} = scope, step_id, reason) do
     with {:ok, step} <- Paths.get_step(scope, step_id) do
       {:ok, notes_without_answer(scope, step, Profiles.graph(scope), reason)}
+    end
+  end
+
+  @doc """
+  Explains in plain words what a version of the path changed. It always asks.
+  An answer is stored on the version (`coach`) and returned as `:ai`. A failure
+  returns the stored explanation as `:cached` with the reason, else `fallback`
+  (the caller's sentences, built from the diff) as `:fallback`; fallbacks are
+  never stored. A version with no diff, or another user's, is `:not_found`.
+  """
+  @spec explain_replan(Scope.t(), Ecto.UUID.t(), [String.t()]) ::
+          {:ok, Result.t()} | {:error, :not_found}
+  def explain_replan(%Scope{} = scope, path_id, fallback) when is_list(fallback) do
+    case Paths.get_version(scope, path_id) do
+      {:ok, %LearningPath{diff: %{} = diff} = path} -> explain(scope, path, diff, fallback)
+      {:ok, %LearningPath{}} -> {:error, :not_found}
+      {:error, :not_found} -> {:error, :not_found}
+    end
+  end
+
+  defp explain(scope, path, diff, fallback) do
+    names = scope |> Profiles.graph() |> Map.fetch!(:skills) |> skill_names()
+    context = %{goal_title: goal_title(scope), version: path.version}
+
+    case ask(scope, Requests.explain_replan(diff, names, context)) do
+      {:ok, %Response{value: %ReplanExplanation{sentences: sentences}, model: model}} ->
+        store = %{
+          "explanation" => sentences,
+          "model" => model,
+          "at" => DateTime.utc_now() |> DateTime.to_iso8601()
+        }
+
+        # a version that vanished mid-call can't hold it; the answer still shows
+        _ = Paths.put_path_coach(scope, path.id, store)
+        {:ok, %Result{status: :ai, value: sentences, model: model}}
+
+      {:error, %Error{} = error} ->
+        {:ok, explanation_without_answer(path, fallback, Error.shown_reason(error))}
+    end
+  end
+
+  @doc """
+  The stored explanation of a version as a `:cached` result (no reason), or
+  `nil` when it has none. Pure.
+  """
+  @spec cached_explanation(LearningPath.t()) :: Result.t() | nil
+  def cached_explanation(%LearningPath{coach: %{"explanation" => [_ | _] = sentences} = coach}),
+    do: %Result{status: :cached, value: sentences, model: coach["model"]}
+
+  def cached_explanation(%LearningPath{}), do: nil
+
+  @doc """
+  What to show when the model gave nothing for a version (also when its task
+  crashed): the stored explanation as `:cached`, else `fallback` as
+  `:fallback`, both with `reason`. Makes no call.
+  """
+  @spec explain_replan_fallback(LearningPath.t(), [String.t()], Error.reason()) :: Result.t()
+  def explain_replan_fallback(%LearningPath{} = path, fallback, reason),
+    do: explanation_without_answer(path, fallback, reason)
+
+  defp explanation_without_answer(path, fallback, reason) do
+    case cached_explanation(path) do
+      %Result{} = cached -> %Result{cached | reason: reason}
+      nil -> %Result{status: :fallback, value: fallback, reason: reason}
+    end
+  end
+
+  defp skill_names(skills), do: Map.new(skills, fn {key, skill} -> {key, skill.name} end)
+
+  defp goal_title(scope) do
+    case Profiles.get_profile(scope) do
+      %{active_goal: %{title: title}} -> title
+      _ -> "your goal"
     end
   end
 

@@ -250,6 +250,76 @@ defmodule UformWeb.PlanText do
   def replanned(done, _before, version), do: "#{done}. Path updated to version #{version}."
 
   @doc """
+  What a replan changed, in one or two sentences built from its stored `diff`,
+  for when the coach can't explain it. `names` maps skill keys to names. A
+  version that changed only the week says so; the second sentence gives the
+  change in study time and finish date.
+
+  ## Examples
+
+      iex> diff = %{"added" => [%{"key" => "docker", "to" => 2}], "removed" => [], "moved" => [], "delta_minutes" => 60, "delta_finish_days" => 0}
+      iex> UformWeb.PlanText.replan_sentences(diff, %{"docker" => "Docker"})
+      ["This version adds Docker.", "That's 1 h more study, and the finish date stays the same."]
+  """
+  @spec replan_sentences(map(), %{String.t() => String.t()}) :: [String.t()]
+  def replan_sentences(diff, names) do
+    added = diff_names(diff["added"], names)
+    removed = diff_names(diff["removed"], names)
+    moved = List.wrap(diff["moved"])
+    minutes = diff["delta_minutes"]
+    days = diff["delta_finish_days"]
+
+    changes =
+      Enum.reject(
+        [
+          added != [] && "adds " <> join(added),
+          removed != [] && "drops " <> join(removed),
+          moved != [] && "reorders #{Format.count(length(moved), "step")}"
+        ],
+        &(&1 == false)
+      )
+
+    cond do
+      changes != [] ->
+        ["This version #{join(changes)}." | change_sentence(minutes, days)]
+
+      diff["budget_changed"] == true ->
+        ["Same steps. Your week changed, so the dates moved."]
+
+      true ->
+        ["Same steps in the same order." | change_sentence(minutes, days)]
+    end
+  end
+
+  defp diff_names(items, names),
+    do: for(%{"key" => key} <- List.wrap(items), do: skill_name(names, key))
+
+  defp change_sentence(minutes, days) do
+    case {study_phrase(minutes), finish_phrase(days)} do
+      {nil, nil} -> []
+      {nil, finish} -> ["The #{finish}."]
+      {study, nil} -> ["That's #{study}."]
+      {study, finish} -> ["That's #{study}, and the #{finish}."]
+    end
+  end
+
+  defp study_phrase(minutes) when is_integer(minutes) and minutes > 0,
+    do: "#{Format.duration(minutes)} more study"
+
+  defp study_phrase(minutes) when is_integer(minutes) and minutes < 0,
+    do: "#{Format.duration(-minutes)} less study"
+
+  defp study_phrase(_none), do: nil
+
+  defp finish_phrase(days) do
+    case Format.days_shift_parts(days) do
+      {:days, count, direction} -> "finish moves #{count} #{direction}"
+      {:text, "same finish date"} -> "finish date stays the same"
+      {:text, _none} -> nil
+    end
+  end
+
+  @doc """
   The schedule at the selected pace (the headline one), or `nil` when there
   is no study time.
   """

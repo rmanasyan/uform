@@ -58,6 +58,7 @@ defmodule UformWeb.M3FlowsTest do
 
       # C4: progress shows the replan and the done step.
       {:ok, progress, _html} = live(conn, ~p"/progress")
+      render_async(progress)
       assert has_element?(progress, "#version-2", "Removed")
       assert has_element?(progress, "#version-2", "Docker")
       assert has_element?(progress, "#version-1", "First plan")

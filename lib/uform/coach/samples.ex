@@ -17,6 +17,16 @@ defmodule Uform.Coach.Samples do
 
   @goal_text "I'm a React developer moving to backend work in Elixir and Phoenix, building realtime APIs."
 
+  # What the demo's replan stored: Docker dropped, a day sooner.
+  @replan_diff %{
+    "added" => [],
+    "removed" => [%{"key" => "docker", "to" => 3}],
+    "moved" => [],
+    "delta_minutes" => -270,
+    "delta_finish_days" => -3,
+    "budget_changed" => false
+  }
+
   @doc "One request per kind that has a builder, each with `user_id: nil`."
   @spec all(Date.t()) :: [Request.t()]
   def all(today \\ ~D[2026-12-07]) do
@@ -33,7 +43,8 @@ defmodule Uform.Coach.Samples do
 
     [
       Requests.interpret_goal(@goal_text, graph),
-      Requests.transfer_notes(path_step(step), names, levels, context)
+      Requests.transfer_notes(path_step(step), names, levels, context),
+      Requests.explain_replan(@replan_diff, names, %{goal_title: template.title, version: 2})
     ]
   end
 

@@ -3,23 +3,56 @@ defmodule UformWeb.ProgressLive do
   Progress (C4): the steps done so far and every version of the path with
   what changed in it. Reads `Uform.Paths.progress/2` and
   `Uform.Paths.list_versions/1` as of `@today`; PubSub messages only re-read.
+
+  The active version's coach explanation (C5) sits above its diff in
+  `#replan-explanation`: the stored one at once, otherwise one call per
+  version, with the summary built from the diff standing in when it fails.
+  Older versions show only what was stored for them.
   """
   use UformWeb, :live_view
 
+  alias Uform.Coach
+  alias Uform.Coach.Result
   alias Uform.Paths
-  alias Uform.Paths.Progress
+  alias Uform.Paths.{LearningPath, Progress}
   alias Uform.Profiles
-  alias UformWeb.{PlanText, PlanUpdates}
+  alias UformWeb.{CoachText, PlanText, PlanUpdates}
 
   @impl true
   def mount(_params, _session, socket) do
-    socket = assign(socket, page_title: "Progress", status: :loading)
+    socket = assign(socket, page_title: "Progress", status: :loading, explanations: %{})
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
   end
 
   @impl true
   def handle_info({:profile_changed, _user_id}, socket), do: {:noreply, load(socket)}
   def handle_info({:path_changed, _path_id}, socket), do: {:noreply, load(socket)}
+
+  @impl true
+  def handle_async({:explain, id}, {:ok, {:ok, %Result{} = result}}, socket),
+    do: {:noreply, update(socket, :explanations, &Map.put(&1, id, result))}
+
+  # the version is gone: nothing to show for it
+  def handle_async({:explain, id}, {:ok, {:error, :not_found}}, socket),
+    do: {:noreply, update(socket, :explanations, &Map.delete(&1, id))}
+
+  # a crashed task (a coach bug) still shows the summary from the diff
+  def handle_async({:explain, id}, {:exit, _reason}, socket) do
+    case Enum.find(socket.assigns.versions, &(&1.id == id)) do
+      %LearningPath{} = version ->
+        result =
+          Coach.explain_replan_fallback(
+            version,
+            fallback_sentences(version, socket),
+            :unavailable
+          )
+
+        {:noreply, update(socket, :explanations, &Map.put(&1, id, result))}
+
+      nil ->
+        {:noreply, update(socket, :explanations, &Map.delete(&1, id))}
+    end
+  end
 
   ## Loading
 
@@ -28,18 +61,54 @@ defmodule UformWeb.ProgressLive do
 
     case Paths.progress(scope, today) do
       {:ok, %Progress{} = progress} ->
-        assign(socket,
+        socket
+        |> assign(
           status: :ready,
           progress: progress,
           names: PlanText.names(Profiles.graph(scope)),
           done_steps: done_steps(progress),
           versions: Paths.list_versions(scope)
         )
+        |> ensure_explanation()
 
       {:error, missing} ->
         assign(socket, status: missing)
     end
   end
+
+  # The active version's explanation: kept if already known (or being asked
+  # for, so a reload mid-call changes nothing), else the stored one, else one
+  # call. A version without a diff has nothing to explain.
+  defp ensure_explanation(socket) do
+    case Enum.find(socket.assigns.versions, &(&1.status == :active and is_map(&1.diff))) do
+      %LearningPath{} = version -> explain_version(socket, version)
+      nil -> socket
+    end
+  end
+
+  defp explain_version(socket, %LearningPath{id: id} = version) do
+    %{explanations: explanations, current_scope: scope} = socket.assigns
+
+    cond do
+      is_map_key(explanations, id) ->
+        socket
+
+      cached = Coach.cached_explanation(version) ->
+        assign(socket, explanations: Map.put(explanations, id, cached))
+
+      true ->
+        fallback = fallback_sentences(version, socket)
+
+        socket
+        |> assign(explanations: Map.put(explanations, id, :loading))
+        |> start_async({:explain, id}, fn -> Coach.explain_replan(scope, id, fallback) end,
+          supervisor: Uform.TaskSupervisor
+        )
+    end
+  end
+
+  defp fallback_sentences(version, socket),
+    do: PlanText.replan_sentences(version.diff, socket.assigns.names)
 
   # Done steps of the active path, oldest first.
   defp done_steps(%Progress{path: path}) do
@@ -83,7 +152,13 @@ defmodule UformWeb.ProgressLive do
           <div class="space-y-10">
             <.figures progress={@progress} today={@today} />
             <.done_so_far steps={@done_steps} today={@today} />
-            <.versions versions={@versions} progress={@progress} names={@names} today={@today} />
+            <.versions
+              versions={@versions}
+              progress={@progress}
+              names={@names}
+              today={@today}
+              explanations={@explanations}
+            />
           </div>
       <% end %>
     </Layouts.app>
@@ -185,6 +260,7 @@ defmodule UformWeb.ProgressLive do
   attr :progress, Progress, required: true
   attr :names, :map, required: true
   attr :today, Date, required: true
+  attr :explanations, :map, required: true
 
   defp versions(assigns) do
     ~H"""
@@ -206,6 +282,16 @@ defmodule UformWeb.ProgressLive do
             <.tag :if={version.status == :active} tone="cool">active</.tag>
             <.reading text={version_date(version, @today)} class="ml-auto text-sm text-ink-muted" />
           </div>
+          <.replan_explanation
+            :if={version.diff && explanation(version, @explanations)}
+            id={
+              if(version.status == :active,
+                do: "replan-explanation",
+                else: "replan-explanation-#{version.version}"
+              )
+            }
+            result={explanation(version, @explanations)}
+          />
           <.diff_list :if={version.diff} diff={version.diff} names={@names} class="mt-2" />
           <p :if={!version.diff} class="mt-2 text-sm text-ink-muted">
             <.first_plan version={version} progress={@progress} />
@@ -213,6 +299,59 @@ defmodule UformWeb.ProgressLive do
         </:item>
       </.timeline>
     </section>
+    """
+  end
+
+  # What to show for a version's explanation: the live state for the active
+  # one, the stored answer for the others (nothing when there is none).
+  defp explanation(version, explanations),
+    do: Map.get(explanations, version.id) || Coach.cached_explanation(version)
+
+  # The coach's account of a replan, on the AI tint: a badge, then 1-4
+  # sentences, or a skeleton the size of them while the first call runs.
+  attr :id, :string, required: true
+  attr :result, :any, required: true, doc: "a `Result` or `:loading`"
+
+  defp replan_explanation(assigns) do
+    assigns =
+      assign(assigns,
+        loading?: assigns.result == :loading,
+        sentences: if(match?(%Result{}, assigns.result), do: assigns.result.value, else: [])
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      aria-busy={to_string(@loading?)}
+      class="mt-2 rounded-card bg-ai-soft px-3 py-2.5 text-sm text-ai-soft-ink"
+    >
+      <%= case @result do %>
+        <% :loading -> %>
+          <.ai_badge id={"#{@id}-badge"} status={:loading} />
+          <div class="mt-2.5 space-y-2" aria-hidden="true">
+            <div class="skeleton skeleton-on-tint h-4 w-full" />
+            <div class="skeleton skeleton-on-tint h-4 w-4/5" />
+          </div>
+        <% %Result{status: :fallback, reason: reason} -> %>
+          <.ai_badge
+            id={"#{@id}-badge"}
+            status={:fallback}
+            reason={reason && CoachText.reason(reason)}
+            label="Standard summary"
+          />
+        <% %Result{status: status, reason: reason} -> %>
+          <.ai_badge
+            id={"#{@id}-badge"}
+            status={status}
+            reason={reason && CoachText.reason(reason)}
+          />
+      <% end %>
+      <p :if={!@loading?} class="mt-2 max-w-[54ch] text-pretty">
+        <%= for sentence <- @sentences do %>
+          <.coach_text text={CoachText.sentence(sentence)} />{" "}
+        <% end %>
+      </p>
+    </div>
     """
   end
 

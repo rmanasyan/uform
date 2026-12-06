@@ -6,7 +6,7 @@ defmodule Uform.Coach.SamplesTest do
 
   @recorded Path.expand("../../../priv/llm_fixtures/recorded", __DIR__)
 
-  @limits %{interpret_goal: 2048, transfer_notes: 3000}
+  @limits %{interpret_goal: 2048, transfer_notes: 3000, explain_replan: 1024}
 
   test "every sample has no user and the PRD's token limit" do
     for request <- Samples.all() do
