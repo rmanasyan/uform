@@ -8,7 +8,7 @@ defmodule Uform.Paths.LearningPath do
   `Uform.Paths.progress/2` for dates from today. `budget_snapshot` is the
   availability the path was built with, and `diff` (JSON-safe, nil for
   version 1) is what changed from the previous version. `coach` holds the last
-  good explanation of that change (`Uform.Coach.explain_replan/3`); it is
+  good explanation of that change (`Uform.Coach.explain_replan/4`); it is
   never cast.
   """
 

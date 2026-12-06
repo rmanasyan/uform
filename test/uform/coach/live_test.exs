@@ -5,7 +5,7 @@ defmodule Uform.Coach.LiveTest do
 
   Run it yourself in your own terminal, never from the Claude Code shell:
 
-      ANTHROPIC_API_KEY=... mix test --only live_llm test/uform/coach/live_test.exs
+      ANTHROPIC_API_KEY=... ANTHROPIC_WORKSPACE_ID=... mix test --only live_llm test/uform/coach/live_test.exs
   """
 
   use ExUnit.Case, async: false

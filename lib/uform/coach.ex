@@ -113,9 +113,10 @@ defmodule Uform.Coach do
 
   @doc """
   Writes the notes for one step of the active path. It always asks. An answer
-  is stored on the step (`coach`, unless the step is gone by then) and returned as `:ai`. A failure returns the
-  step's stored notes as `:cached` with the reason, else the standard notes as
-  `:fallback`; fallbacks are never stored. Another user's step is `:not_found`.
+  is stored on the step (`coach`, unless the step is gone by then) and
+  returned as `:ai`. A failure returns the step's stored notes as `:cached`
+  with the reason, else the standard notes as `:fallback`; fallbacks are never
+  stored. Another user's step is `:not_found`.
   """
   @spec transfer_notes(Scope.t(), Ecto.UUID.t()) :: {:ok, Result.t()} | {:error, :not_found}
   def transfer_notes(%Scope{} = scope, step_id) do
@@ -175,7 +176,8 @@ defmodule Uform.Coach do
   returns the stored explanation as `:cached` with the reason, else `fallback`
   (the caller's sentences, built from the diff) as `:fallback`; fallbacks are
   never stored. `figures` are the study time and finish change as the app
-  words them, for the prompt (see `UformWeb.PlanText.replan_figures/1`). A version with no diff, or another user's, is `:not_found`.
+  words them, for the prompt (see `UformWeb.PlanText.replan_figures/1`). A
+  version with no diff, or another user's, is `:not_found`.
   """
   @spec explain_replan(Scope.t(), Ecto.UUID.t(), [String.t()], map()) ::
           {:ok, Result.t()} | {:error, :not_found}

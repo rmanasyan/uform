@@ -71,6 +71,8 @@ defmodule UformWeb.M3FlowsTest do
     assert redirected_to(conn) == ~p"/today"
 
     {:ok, today, _html} = conn |> recycle() |> live(~p"/today")
+    # the lead step's transfer notes are asked for on mount; let them finish
+    render_async(today)
     assert has_element?(today, "#session")
     assert has_element?(today, "#budget")
 

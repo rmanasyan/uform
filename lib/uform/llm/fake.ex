@@ -1,8 +1,10 @@
 defmodule Uform.LLM.Fake do
   @moduledoc """
-  An offline adapter that answers from recorded API bodies in `priv/llm_fixtures`
-  (one `<kind>.json` per request kind). It is the default in tests and in dev
-  without a key. A missing fixture is `:unavailable`.
+  An offline adapter that answers from hand-written API bodies in
+  `priv/llm_fixtures` (one `<kind>.json` per request kind). It is the default
+  in tests and in dev without a key. A missing fixture is `:unavailable`.
+  Real answers recorded by `mix uform.llm.record` live in `recorded/` and are
+  checked by `Uform.Coach.SamplesTest`, not served.
   """
 
   @behaviour Uform.LLM

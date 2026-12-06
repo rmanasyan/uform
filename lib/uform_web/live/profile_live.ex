@@ -16,6 +16,12 @@ defmodule UformWeb.ProfileLive do
   build whose plan failed) the goal step's Save stays live at rest, so
   saving the same goal plans it: the "No path yet" state sends you there.
 
+  The goal step also takes a goal in the learner's own words ("Describe it"):
+  "Find the skills" asks the coach (`Uform.Coach.interpret_goal/2`) in an
+  async task, and its proposal (the AI's reading, or the keyword match when
+  the AI gives nothing usable) shows above the templates with an `ai_badge`.
+  Picking the proposal and saving adopts it (`Uform.Coach.adopt_goal/3`).
+
   A step change replaces the step's controls, so focus moves to the new
   step's head; a failed build or save focuses the first invalid field; and a
   removed skill's focus moves to the next row's remove button (or the
