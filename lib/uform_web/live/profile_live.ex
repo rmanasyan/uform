@@ -34,7 +34,7 @@ defmodule UformWeb.ProfileLive do
   alias Uform.Coach.Result
   alias Uform.Paths
   alias Uform.Profiles
-  alias Uform.Profiles.Profile
+  alias Uform.Profiles.{Goal, Profile}
   alias Uform.Skills.Catalog
   alias UformWeb.{CoachText, CoreComponents, PlanText, PlanUpdates}
 
@@ -189,7 +189,7 @@ defmodule UformWeb.ProfileLive do
     do: {:noreply, put_proposal(socket, result)}
 
   def handle_async(:interpret, {:ok, {:error, _reason}}, socket),
-    do: {:noreply, assign(socket, proposal: nil)}
+    do: {:noreply, socket |> assign(proposal: nil) |> unpick_proposal()}
 
   # A crashed task (a coach bug) still gets the keyword reading.
   def handle_async(:interpret, {:exit, _reason}, socket) do
@@ -344,12 +344,8 @@ defmodule UformWeb.ProfileLive do
         scope = socket.assigns.current_scope
 
         socket
-        |> assign(
-          proposal: :loading,
-          proposal_text: text,
-          proposal_picked?: false,
-          asked_at: socket.assigns.goal_picks
-        )
+        |> assign(proposal: :loading, proposal_text: text, asked_at: socket.assigns.goal_picks)
+        |> unpick_proposal()
         |> assign_describe(text, nil)
         |> start_async(:interpret, fn -> Coach.interpret_goal(scope, text) end,
           supervisor: Uform.TaskSupervisor
@@ -358,6 +354,7 @@ defmodule UformWeb.ProfileLive do
       {:error, reason} ->
         socket
         |> assign(proposal: nil)
+        |> unpick_proposal()
         |> assign_describe(text, describe_error(reason))
         |> push_event("focus", %{to: "#goal-text"})
     end
@@ -369,7 +366,7 @@ defmodule UformWeb.ProfileLive do
   # The answer arrives preselected when it has skills and the learner hasn't
   # picked another goal since asking; otherwise their choice stands.
   defp put_proposal(socket, %Result{value: nil} = result),
-    do: assign(socket, proposal: result, proposal_picked?: false)
+    do: socket |> assign(proposal: result) |> unpick_proposal()
 
   defp put_proposal(%{assigns: %{goal_picks: picks, asked_at: asked}} = socket, result)
        when picks != asked,
@@ -380,6 +377,14 @@ defmodule UformWeb.ProfileLive do
     |> assign(proposal: result, proposal_picked?: true, goal_error?: false)
     |> assign_goal(nil)
   end
+
+  # The proposal that was picked is gone (asked again, nothing matched, the
+  # call failed): unless the learner picked a template since, the saved goal
+  # is the pick again, so the step has nothing unsaved and Save rests.
+  defp unpick_proposal(%{assigns: %{goal_key: nil, saved_goal_key: saved}} = socket),
+    do: socket |> assign(proposal_picked?: false) |> assign_goal(saved)
+
+  defp unpick_proposal(socket), do: assign(socket, proposal_picked?: false)
 
   # The proposal is spent once saved: the saved goal is the one picked now.
   defp clear_proposal(socket) do
@@ -530,6 +535,11 @@ defmodule UformWeb.ProfileLive do
         put_flash(socket, :error, "Couldn't set that goal. Try describing it again.")
     end
   end
+
+  # A saved goal that isn't a template (an adopted proposal) has no radio of
+  # its own: with nothing else picked, Save keeps it and plans it.
+  defp save_goal(%{assigns: %{goal_key: nil, profile: %Profile{active_goal: %Goal{}}}} = socket),
+    do: socket |> replan() |> focus_after_save()
 
   defp save_goal(%{assigns: %{goal_key: nil}} = socket),
     do: socket |> assign(goal_error?: true) |> focus_first_invalid()

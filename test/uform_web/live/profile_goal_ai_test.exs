@@ -12,6 +12,7 @@ defmodule UformWeb.ProfileGoalAiTest do
 
   alias Uform.LLM.Fake
   alias Uform.Paths
+  alias Uform.Planning.Target
   alias Uform.Profiles
 
   setup :register_and_log_in_user
@@ -109,6 +110,66 @@ defmodule UformWeb.ProfileGoalAiTest do
     view |> form("#goal-form", %{"goal" => "frontend-developer"}) |> render_change()
     view |> form("#goal-form") |> render_submit()
     assert %{active_goal: %{source: :template}} = Profiles.get_profile(scope)
+  end
+
+  test "after a proposal, a second describe that matches nothing keeps the saved goal", %{
+    conn: conn,
+    scope: scope
+  } do
+    path_fixture(scope, ~D[2026-12-07])
+
+    script_llm(self(), %{
+      interpret_goal: fn request ->
+        if request.prompt =~ "asdf" do
+          receive do
+            :go -> error(:unavailable)
+          end
+        else
+          Fake.complete(request)
+        end
+      end
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "Backend work in Elixir and Phoenix")
+    render_async(view)
+    assert_receive {:llm_call, :interpret_goal, _first}
+    assert has_element?(view, "#goal-proposal-option[checked]")
+    assert has_element?(view, "#unsaved-changes #save-goal")
+
+    # while the second answer is on its way, nothing is picked but the saved goal
+    describe_goal(view, "asdf qwerty")
+    assert_receive {:llm_call, :interpret_goal, pid}
+    assert has_element?(view, "#goal-elixir-backend-developer[checked]")
+    refute has_element?(view, "#unsaved-changes")
+
+    send(pid, :go)
+    render_async(view)
+
+    assert has_element?(view, "#goal-proposal [data-status=fallback]", "No match")
+    assert has_element?(view, "#goal-elixir-backend-developer[checked]")
+    refute has_element?(view, "#unsaved-changes")
+    assert has_element?(view, "#save-goal[disabled]")
+  end
+
+  test "a saved goal that isn't a template, with no path, is planned by Save", %{
+    conn: conn,
+    scope: scope
+  } do
+    profile_fixture(scope)
+    attrs = %{kind: :project, title: "Ship it", description: "d", source: :ai}
+    {:ok, _} = Profiles.set_goal(scope, attrs, [%Target{key: "elixir", level: 3, origin: :ai}])
+    script_llm(self())
+
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+    assert has_element?(view, "#save-goal:not([disabled])")
+
+    view |> form("#goal-form") |> render_submit()
+
+    refute has_element?(view, "#goal-error-message")
+    assert %{version: 1} = Paths.active_path(scope)
+    assert %{active_goal: %{title: "Ship it"}} = Profiles.get_profile(scope)
   end
 
   test "blank or long text makes no call", %{conn: conn} do
