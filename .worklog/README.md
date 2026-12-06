@@ -41,7 +41,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** the PRD and milestone plans live in `docs/`, and the work is done by subagents with review gates; Claude Code hooks, subagents and commands, plus Tidewave MCP; git hooks reject unknown or misplaced `Decision:` trailers.
 - **Why:** the plans carry the design across fresh agent contexts, and the hooks make the work-log rules hard to forget. Trade-off: about an hour of setup before any product code.
 - **Agent's role:** the agent ran a brainstorming session, asked the clarifying questions and wrote the PRD. I made the product calls: the signature features, scope, auth, no daisyUI, and Dokploy. It wrote the hooks test-first.
-- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`
+- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`, `bdd4974`
 - **Looking back:** filled in on day 5
 
 ### D3. Test the pure core first, and gate every push on the same checks
@@ -113,7 +113,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** `learning_paths` versions (active or superseded) and `path_steps`; done steps carry into the next version through `Replanner.rebase/2`, with the diff stored as JSON. `study_sessions` logs done and missed time; the pure Scheduler derives the schedule from the remaining minutes and today's date. Skill keys are strings, and each user has one profile. Day 3: exports render the same derived schedule (.ics at a chosen local time, Markdown).
 - **Why:** a replan is a pure function plus one Multi, "I missed yesterday" is just a recompute from today, and no stale planned rows exist. Trade-off: the schedule is recomputed on every view, which is cheap at this size.
 - **Agent's role:** the agent derived the tables from the pure core's structs and chose derived schedules. The PRD's original table list was revised after the M1 review.
-- **Commits:** `63db438`, `30de38d`, `f7ec98d`, `6eb8e87`, `b7fdb02`, `980162d`, `d66f4d9`, `6a6803b`, `428d25a`, `fe592ca`, `2cdbf13`, `d75be19`, `947c5be`, `4b7e377`
+- **Commits:** `63db438`, `30de38d`, `f7ec98d`, `6eb8e87`, `b7fdb02`, `980162d`, `d66f4d9`, `6a6803b`, `428d25a`, `fe592ca`, `2cdbf13`, `d75be19`, `947c5be`, `4b7e377`, `fdb3ff7`, `4903079`, `ec3fba6`, `5c55116`
 - **Looking back:** filled in on day 5
 
 ### D9. Build the UI in LiveView with our own design system
@@ -125,7 +125,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** daisyUI removed; tokens in `@theme` (light only, AA contrast checked); `core_components` rewritten plus `uform_components`; a `/dev/styleguide` page; "today" comes from the browser's local date. Graph SVG is rendered on the server later (M5). Day 3: re-directed with the Hallmark skill after M3 (theme Console, light only, a new wordmark and favicon); the first pass read as generated. Gaps toggles to a server-drawn SVG graph laid out in Elixir (M5). Day 3: one `max-w-5xl` column for the bar and every page, so nothing moves between pages; from lg, Today, Path and Gaps split into a main column and a 20rem side column, and Progress into two (picked from mockups over holding app text to a reading width, or a landing page squeezed to 768 px).
 - **Why:** one language end to end, the design is ours to change, and every component state is visible in one place. Trade-off: we build and test every component ourselves.
 - **Agent's role:** I set the rule (no daisyUI). The first pass was the agent's direction with the frontend-design skill (mist, spruce and sunrise; Geologica display face; an estimate bar that hatches the time transfer saves) with its components and screens, which I judged generated. I chose the Hallmark skill and asked for light only and a one-face wordmark with only the "u" coloured; the agent ran the Hallmark redesign (theme, tokens, wordmark, components, every screen), with design and code reviews at each step, and checked contrast. For page width the agent mocked three options and then each screen's split on the live app; I picked the wide column with side columns.
-- **Commits:** `aa593e0`, `9126bc1`, `d6a63ea`, `dbee4cd`, `ef8ff1e`, `a6e27c9`, `e759101`, `23d6f62`, `eb48553`, `81a8cc3`, `ef1c04b`, `1ca6ad6`, `a70c4e7`, `f37319d`, `8a05f33`, `42c8edc`, `e2493c6`, `b3c5ae9`, `65e6e74`, `1de17e4`, `9230460`, `600fd1a`, `c5a315f`, `629a8e5`, `f02ccaf`, `add2477`, `1446d70`, `1a8312d`, `d1ca416`, `934cd1f`, `c69b546`, `169e133`, `32cd67e`, `8f56a0f`, `48fcd17`, `7bae820`, `371cf35`, `63ea789`, `b6e95d8`, `f171f70`, `679a939`, `af6e564`, `da6db93`, `25e2039`, `5023aba`, `38df280`, `e97925a`, `c75efe7`, `f07c456`, `62f07fd`, `993f210`, `02277f5`, `d4ae343`, `7ef920e`, `17c8155`
+- **Commits:** `aa593e0`, `9126bc1`, `d6a63ea`, `dbee4cd`, `ef8ff1e`, `a6e27c9`, `e759101`, `23d6f62`, `eb48553`, `81a8cc3`, `ef1c04b`, `1ca6ad6`, `a70c4e7`, `f37319d`, `8a05f33`, `42c8edc`, `e2493c6`, `b3c5ae9`, `65e6e74`, `1de17e4`, `9230460`, `600fd1a`, `c5a315f`, `629a8e5`, `f02ccaf`, `add2477`, `1446d70`, `1a8312d`, `d1ca416`, `934cd1f`, `c69b546`, `169e133`, `32cd67e`, `8f56a0f`, `48fcd17`, `7bae820`, `371cf35`, `63ea789`, `b6e95d8`, `f171f70`, `679a939`, `af6e564`, `da6db93`, `25e2039`, `5023aba`, `38df280`, `e97925a`, `c75efe7`, `f07c456`, `62f07fd`, `993f210`, `02277f5`, `d4ae343`, `7ef920e`, `17c8155`, `53b9eb9`, `4627c2f`, `81cd1ba`, `bf75619`, `cc3c3fa`, `a15ab4e`, `d660b43`, `4fe4057`, `fb566b8`, `b922658`, `dd06758`, `c30bbd4`, `b7b249c`, `17ed4fb`, `9b790e1`
 - **Looking back:** filled in on day 5
 
 ### D10. Call Claude over raw HTTP behind a behaviour, with structured outputs
@@ -137,7 +137,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** Anthropic (Req), Fake (serves hand-written fixtures; real recordings are checked by `SamplesTest`) and Chaos adapters; `claude-opus-5-5` at `effort: low`; `max_tokens` of 2048, 3000, 1024 and 2048; skill keys as a schema `enum` from the learner's graph, re-checked by Ecto embedded changesets that also clamp numbers and lengths; the API's server-side refusal fallback on by default, off by config; a goal change keeps the learner's added skills; the transfer-notes adjustment is advisory (shown, never applied to estimates).
 - **Why:** the enum makes an off-catalog skill impossible to express, changesets cover what the schema dialect can't, and Mox, `Req.Test` and fixtures keep tests free. Trade-off: we own the HTTP and the error mapping, and thinking tokens count against tight limits.
 - **Agent's role:** I chose the stack and the model; the agent chose raw HTTP via Req (there's no official Elixir SDK), planned the behaviour, schemas and limits from the API reference, and turned the server-side refusal fallback on by default as that reference recommends, telling me so.
-- **Commits:** `783ef0b`, `d273d54`, `23e165b`, `12d6707`, `ec5397b`, `b80d95b`, `e093c16`, `897e27f`, `1d6c522`, `f64a62d`, `6e28bbd`, `78cb44c`, `b014917`, `89ac9b1`, `0ed8146`, `a572013`, `27d81bf`, `b66f641`, `68c44c3`, `480e0dd`, `393cb8d`, `402ca15`, `d77dfd8`, `f9964a8`, `517d86f`, `0ccbffc`
+- **Commits:** `783ef0b`, `d273d54`, `23e165b`, `12d6707`, `ec5397b`, `b80d95b`, `e093c16`, `897e27f`, `1d6c522`, `f64a62d`, `6e28bbd`, `78cb44c`, `b014917`, `89ac9b1`, `0ed8146`, `a572013`, `27d81bf`, `b66f641`, `68c44c3`, `480e0dd`, `393cb8d`, `402ca15`, `d77dfd8`, `f9964a8`, `517d86f`, `0ccbffc`, `30a9ca0`, `1c0444b`
 - **Looking back:** filled in on day 5
 
 ### D11. Degrade every LLM call to a visible, deterministic fallback
@@ -149,7 +149,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** `start_async` calls bounded at 20 s by the facade; Req retries 429, 529 and 5xx twice, honouring `retry-after` (one beyond the cap falls back at once); a `:fuse` circuit (3 failures in 30 s, open 30 s); a daily token budget counted from `llm_calls`; `stop_reason` and changeset checks; the last good answer cached; fallbacks (keyword matcher, standard notes, a diff sentence, a self-check list); an AI, saved or fallback badge with the reason; a per-user chaos panel under `UFORM_CHAOS=1`; an LLM page in LiveDashboard for calls, tokens and failure reasons.
 - **Why:** each failure has one owner and a tested stand-in, and the chaos panel shows it live. Trade-off: fallback text is plainer, and injected faults stay per user and never open the shared circuit.
 - **Agent's role:** the PRD set the strategy. The agent mapped each status and `error.type` to a reason, added `:unavailable`, `:bad_request` and `:off_catalog` (an answer naming a skill outside the catalog) to the PRD's list, and chose per-user chaos faults.
-- **Commits:** `783ef0b`, `d273d54`, `23e165b`, `12d6707`, `ec5397b`, `b80d95b`, `e093c16`, `897e27f`, `1d6c522`, `f64a62d`, `6e28bbd`, `5bfe2bd`, `f92d1cf`, `21e5a59`, `59ca4f2`, `27a1b89`, `0bc6767`, `811ecf6`, `9da6bab`, `0ed8146`, `a572013`, `27d81bf`, `b66f641`, `68c44c3`, `480e0dd`, `393cb8d`, `f74a545`, `402ca15`, `4cbca3a`, `18002fc`, `6dc4d85`, `7799840`, `d75be19`, `5541297`, `993f210`, `4066827`, `381e860`, `94d0d8d`, `2c0e620`, `b21155e`
+- **Commits:** `783ef0b`, `d273d54`, `23e165b`, `12d6707`, `ec5397b`, `b80d95b`, `e093c16`, `897e27f`, `1d6c522`, `f64a62d`, `6e28bbd`, `5bfe2bd`, `f92d1cf`, `21e5a59`, `59ca4f2`, `27a1b89`, `0bc6767`, `811ecf6`, `9da6bab`, `0ed8146`, `a572013`, `27d81bf`, `b66f641`, `68c44c3`, `480e0dd`, `393cb8d`, `f74a545`, `402ca15`, `4cbca3a`, `18002fc`, `6dc4d85`, `7799840`, `d75be19`, `5541297`, `993f210`, `4066827`, `381e860`, `94d0d8d`, `2c0e620`, `b21155e`, `4601b44`
 - **Looking back:** filled in on day 5
 
 ### D12. Revise D9's type and brand: a serif wordmark with a full stop, readings in the grotesk
@@ -173,7 +173,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** a `mix phx.gen.release --docker` image that Dokploy builds from `main` and serves at `uform.mnsn.pro`, whose `bin/server` runs the migrations before it starts; production config that refuses to boot without `PHX_HOST`, the SMTP login or `MAIL_FROM`; mail through iCloud SMTP (`smtp.mail.me.com:587`, STARTTLS with peer verification and SNI) via `gen_smtp`, from a configured sender; limits of 10 demo guests per IP an hour (behind the right-most `X-Forwarded-For` hop) and 30 AI calls per learner per 10 minutes, which fall back as "throttled" without opening the shared circuit.
 - **Why:** the VPS is already mine, so the app and its Postgres sit on one box at no extra cost, and every push to `main` redeploys itself; failing at boot beats a deploy that quietly mails from a placeholder address. Trade-off: I run the box, and with no Docker locally the image is first built on Dokploy.
 - **Agent's role:** I chose Dokploy on my VPS and the domain; the agent planned the release, the SMTP config and the abuse guards, and smoke-tested the release locally; I paste the secrets into Dokploy.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `fdc2468`, `4601b44`, `1e2f2ae`
 - **Looking back:** filled in on day 5
 
 ### D14. Let the AI draft a skill map for any field, checked by code and reviewed by the learner
@@ -185,7 +185,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** a `Pack` embedded schema of up to 15 rows (name, level 1–4, beginner hours, prerequisites by stable row id, AI or learner origin) whose changeset caps the size, rejects duplicate names and loops (naming the skills), keeps hours inside the level's range and drops unknown prerequisites; hours become complexity as hours over the level's band total (2, 10, 30 or 70 h), clamped to 0.3–1.6, so the pack runs through the same estimator, planner and paces; the learner edits the draft with a live preview, and "Make it my goal" saves it as custom skills and a goal.
 - **Why:** code catches what the model gets wrong in shape, the learner catches what it gets wrong in substance, and one pipeline means no second planner. Trade-off: nothing transfers from the learner's stack into a new field yet, so a pack's estimates start from zero.
 - **Agent's role:** I picked "make it my goal" over preview-only; the agent designed the schema, the validation and the hours→complexity mapping.
-- **Commits:** filled in by `scripts/decisions.sh`
+- **Commits:** `4857a6c`, `30a9ca0`, `1c0444b`, `40c9748`, `130986a`, `749fe8f`, `a7b9694`
 - **Looking back:** filled in on day 5
 
 ## Anything else
