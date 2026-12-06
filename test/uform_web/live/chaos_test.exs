@@ -63,6 +63,23 @@ defmodule UformWeb.ChaosTest do
       assert has_element?(view, "#notice")
     end
 
+    test "an unknown or non-string fault changes nothing", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      render_click(view, "set_chaos", %{"fault" => "bogus"})
+      render_click(view, "set_chaos", %{"fault" => 7})
+      render_click(view, "set_chaos", %{})
+      assert Chaos.fault(user.id) == :none
+      assert has_element?(view, "#chaos-state", "off")
+    end
+
+    test "the dock names the active fault", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+      choose(view, "rate_limited")
+      assert has_element?(view, "#chaos-state", "429")
+      assert has_element?(view, "#chaos-panel fieldset legend")
+    end
+
     test "off-graph answers fall back to keywords", %{conn: conn} do
       script_llm(self())
       {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
@@ -76,7 +93,7 @@ defmodule UformWeb.ChaosTest do
 
       render_async(view, 1_500)
       assert has_element?(view, "#goal-proposal", "Matched by keywords")
-      assert has_element?(view, "#goal-proposal", "AI answer failed checks")
+      assert has_element?(view, "#goal-proposal", "AI named a skill outside the catalog")
     end
 
     test "a refusal and a timeout say so", %{conn: conn} do

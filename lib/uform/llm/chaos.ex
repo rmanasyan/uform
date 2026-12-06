@@ -5,9 +5,11 @@ defmodule Uform.LLM.Chaos do
   `Uform.LLM.chaos_enabled?/0` (`UFORM_CHAOS=1`).
 
   The agent holds one fault per user id; a request is matched to its user by
-  `request.user_id`. With `:none` (the default) the call goes to the real
-  adapter. The facade's parse, circuit and deadline all still apply, so each
-  fault takes the same path a real failure would.
+  `request.user_id`. Faults are keyed per user, not per tab, so a second tab
+  shows its old selection until it reloads. With `:none` (the default) the call goes to the real
+  adapter. The facade's parse and deadline still apply, so each fault takes the same
+  path a real failure would. Injected errors carry a `{:chaos, _}` detail and
+  never melt the shared circuit.
   """
 
   use Agent
@@ -44,13 +46,26 @@ defmodule Uform.LLM.Chaos do
   @spec complete(Request.t()) :: {:ok, Response.t()} | {:error, Error.t()}
   def complete(%Request{user_id: user_id} = request) do
     case fault(user_id) do
-      :none -> inner().complete(request)
-      :timeout -> receive do: (:never -> :ok)
-      :rate_limited -> {:error, Error.new(:rate_limited, detail: :chaos)}
-      :overloaded -> {:error, Error.new(:overloaded, detail: :chaos)}
-      :malformed_json -> malformed()
-      :refusal -> refusal()
-      :off_graph -> off_graph(request)
+      :none ->
+        inner().complete(request)
+
+      :timeout ->
+        receive do: (:never -> :ok)
+
+      :rate_limited ->
+        {:error, Error.new(:rate_limited, detail: {:chaos, {429, "rate_limit_error"}})}
+
+      :overloaded ->
+        {:error, Error.new(:overloaded, detail: {:chaos, {529, "overloaded_error"}})}
+
+      :malformed_json ->
+        malformed()
+
+      :refusal ->
+        refusal()
+
+      :off_graph ->
+        off_graph(request)
     end
   end
 
@@ -77,7 +92,7 @@ defmodule Uform.LLM.Chaos do
   defp off_graph(%Request{kind: kind} = request)
        when kind in [:interpret_goal, :transfer_notes] do
     with {:ok, %Response{json: json} = response} <- Fake.complete(request) do
-      {:ok, %{response | json: swap_keys(kind, json)}}
+      {:ok, %{response | json: swap_keys(kind, json), input_tokens: 0, output_tokens: 0}}
     end
   end
 

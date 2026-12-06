@@ -55,7 +55,8 @@ defmodule Uform.Coach do
         {:ok, %Response{value: %GoalInterpretation{} = value, model: model}} ->
           {:ok, %Result{status: :ai, value: value, model: model}}
 
-        {:error, %Error{reason: reason}} ->
+        {:error, %Error{} = error} ->
+          reason = Error.shown_reason(error)
           {:ok, keyword_result(graph, text, reason)}
       end
     end
@@ -128,7 +129,8 @@ defmodule Uform.Coach do
           store_notes(scope, step.id, store)
           {:ok, %Result{status: :ai, value: notes, model: model}}
 
-        {:error, %Error{reason: reason}} ->
+        {:error, %Error{} = error} ->
+          reason = Error.shown_reason(error)
           {:ok, notes_without_answer(scope, step, graph, reason)}
       end
     end

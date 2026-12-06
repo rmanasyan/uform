@@ -12,6 +12,7 @@ defmodule Uform.LLM.Error do
     :overloaded,
     :unauthorized,
     :invalid_output,
+    :off_catalog,
     :refused,
     :max_tokens,
     :circuit_open,
@@ -31,6 +32,7 @@ defmodule Uform.LLM.Error do
           | :overloaded
           | :unauthorized
           | :invalid_output
+          | :off_catalog
           | :refused
           | :max_tokens
           | :circuit_open
@@ -57,9 +59,22 @@ defmodule Uform.LLM.Error do
     struct!(__MODULE__, [reason: reason] ++ fields)
   end
 
-  @doc "True when this failure should count against the circuit breaker."
+  @doc """
+  True when this failure should count against the circuit breaker. Faults
+  injected by `Uform.LLM.Chaos` (detail `{:chaos, _}`) never do.
+  """
   @spec melts?(t()) :: boolean()
+  def melts?(%__MODULE__{detail: {:chaos, _}}), do: false
   def melts?(%__MODULE__{reason: reason}), do: reason in @melting
+
+  @doc """
+  The reason to show for an error. An `:invalid_output` whose detail is
+  `:off_catalog` (the answer named a skill the catalog lacks) shows as
+  `:off_catalog`.
+  """
+  @spec shown_reason(t()) :: reason()
+  def shown_reason(%__MODULE__{reason: :invalid_output, detail: :off_catalog}), do: :off_catalog
+  def shown_reason(%__MODULE__{reason: reason}), do: reason
 
   @impl true
   def message(%__MODULE__{reason: reason, detail: nil}), do: "LLM call failed: #{reason}"

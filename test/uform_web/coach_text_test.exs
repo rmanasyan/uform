@@ -9,6 +9,7 @@ defmodule UformWeb.CoachTextTest do
     assert CoachText.reason(:circuit_open) == "AI paused after errors"
     assert CoachText.reason(:bad_request) == "AI unavailable"
     assert CoachText.reason(:max_tokens) == "AI answer was cut off"
+    assert CoachText.reason(:off_catalog) == "AI named a skill outside the catalog"
   end
 
   test "every error reason has a text" do

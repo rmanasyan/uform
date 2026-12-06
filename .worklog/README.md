@@ -160,7 +160,7 @@ git log --oneline -- .worklog/README.md
 - **Context:** judges score the agent feature when calls fail, and the anti-goals forbid a stuck or blank app while the LLM is down.
 - **Options considered:** retry until success behind a spinner; hide AI blocks on error; bounded calls with a deterministic stand-in and a visible status on every AI block.
 - **Choice:** `start_async` calls bounded at 20 s by the facade; Req retries 429, 529 and 5xx twice, honouring `retry-after`; a `:fuse` circuit (3 failures in 30 s, open 30 s); a daily token budget counted from `llm_calls`; `stop_reason` and changeset checks; the last good answer cached; fallbacks (keyword matcher, standard notes, a diff sentence, a self-check list); an AI, saved or fallback badge with the reason; a per-user chaos panel under `UFORM_CHAOS=1`.
-- **Why:** each failure has one owner and a tested stand-in, and the chaos panel shows it live. Trade-off: fallback text is plainer, and one person's chaos run can open the shared circuit for 30 s.
+- **Why:** each failure has one owner and a tested stand-in, and the chaos panel shows it live. Trade-off: fallback text is plainer, and injected faults stay per user and never open the shared circuit.
 - **Agent's role:** the PRD set the strategy. The agent mapped each status and `error.type` to a reason, added `:unavailable` and `:bad_request` to the PRD's list, and chose per-user chaos faults.
 - **Commits:** filled in by `scripts/decisions.sh`
 - **Looking back:** filled in on day 5

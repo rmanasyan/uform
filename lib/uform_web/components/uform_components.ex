@@ -1187,7 +1187,8 @@ defmodule UformWeb.UformComponents do
       class={[
         "inline-flex items-center gap-1 rounded-chip border px-1.5 py-0.5 text-xs font-medium",
         @status == :ai && "border-current/20 bg-ai-soft text-ai-soft-ink",
-        @status == :cached && "border-line bg-sunk text-ink-muted",
+        @status == :cached && is_nil(@reason) && "border-line bg-sunk text-ink-muted",
+        @status == :cached && @reason && "border-current/20 bg-warn-soft text-warn-soft-ink",
         @status == :fallback && "border-current/20 bg-warn-soft text-warn-soft-ink",
         @status == :loading && "border-line bg-sunk text-ink-muted"
       ]}
@@ -2211,44 +2212,84 @@ defmodule UformWeb.UformComponents do
     refusal: "Refusal"
   ]
 
+  @chaos_short %{
+    none: "off",
+    timeout: "timeout",
+    rate_limited: "429",
+    overloaded: "529",
+    malformed_json: "malformed JSON",
+    off_graph: "off catalog",
+    refusal: "refusal"
+  }
+
   @doc """
-  The demo's chaos panel: one radio per fault `Uform.LLM.Chaos` can inject.
-  `chaos` is `%{fault: atom}`; the `UformWeb.ChaosHook` handles `set_chaos`.
-  Render it with `:if={@chaos}`.
+  The demo's chaos dock: a small fixed control at the bottom of the screen
+  (above the tab bar on phones) that always names the active fault, with the
+  options behind a disclosure. `chaos` is `%{fault: atom}`; the
+  `UformWeb.ChaosHook` handles `set_chaos`. Render it with `:if={@chaos}`.
   """
   attr :chaos, :map, required: true
 
   def chaos_panel(assigns) do
-    assigns = assign(assigns, :options, @chaos_options)
+    assigns =
+      assigns
+      |> assign(:options, @chaos_options)
+      |> assign(:short, Map.fetch!(@chaos_short, assigns.chaos.fault))
 
     ~H"""
-    <.panel id="chaos-panel" tone="sunk" class="mt-10 p-5">
-      <h2 class="font-display text-lg text-ink">Chaos</h2>
-      <p class="mt-1 text-sm text-ink-muted">
-        Make your AI calls fail on purpose. Each AI block falls back and the app keeps working.
-      </p>
-      <.form for={%{}} id="chaos-form" phx-change="set_chaos" class="mt-4 grid gap-1 sm:grid-cols-2">
-        <label
-          :for={{fault, label} <- @options}
-          for={"chaos-#{fault}"}
-          class={[
-            "flex min-h-11 cursor-pointer items-center gap-3 rounded-field px-3 py-2",
-            "transition-[background-color] duration-(--motion-fast) ease-out-soft",
-            "hover:bg-surface has-checked:bg-surface has-checked:text-ink"
-          ]}
+    <aside
+      id="chaos-panel"
+      aria-label="Chaos"
+      class={[
+        "fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-4 z-30 w-72 max-w-[calc(100vw-2rem)]",
+        "rounded-card border border-line bg-surface p-3 shadow-float shell:right-6 shell:bottom-4 shell:left-auto"
+      ]}
+    >
+      <div class="flex items-center justify-between gap-2">
+        <.disclosure
+          id="chaos-toggle"
+          aria-controls="chaos-options"
+          phx-click={
+            JS.toggle(to: "#chaos-options")
+            |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#chaos-toggle")
+          }
         >
-          <input
-            type="radio"
-            id={"chaos-#{fault}"}
-            name="fault"
-            value={fault}
-            checked={@chaos.fault == fault}
-            class="size-4 shrink-0 cursor-pointer accent-(--color-primary)"
-          />
-          <span class="text-sm">{label}</span>
-        </label>
-      </.form>
-    </.panel>
+          <span id="chaos-state" class="font-medium text-ink">Chaos: {@short}</span>
+        </.disclosure>
+        <.tag tone="warn">Demo only</.tag>
+      </div>
+      <div id="chaos-options" class="hidden">
+        <.form for={%{}} id="chaos-form" phx-change="set_chaos" class="mt-2">
+          <fieldset>
+            <legend class="text-sm text-ink-muted">
+              Make AI calls fail on purpose. Anything the AI writes falls back and the app keeps working.
+            </legend>
+            <div class="mt-2 grid gap-1">
+              <label
+                :for={{fault, label} <- @options}
+                for={"chaos-#{fault}"}
+                class={[
+                  "flex min-h-11 cursor-pointer items-center gap-3 rounded-field px-3 py-2",
+                  "transition-[background-color] duration-(--motion-fast) ease-out-soft",
+                  "not-has-checked:hover:bg-sunk",
+                  "has-checked:bg-sun-soft has-checked:text-sun-soft-ink has-checked:shadow-[inset_0_0_0_1px_var(--color-primary)]"
+                ]}
+              >
+                <input
+                  type="radio"
+                  id={"chaos-#{fault}"}
+                  name="fault"
+                  value={fault}
+                  checked={@chaos.fault == fault}
+                  class="size-4 shrink-0 cursor-pointer accent-(--color-primary)"
+                />
+                <span class="text-sm">{label}</span>
+              </label>
+            </div>
+          </fieldset>
+        </.form>
+      </div>
+    </aside>
     """
   end
 end

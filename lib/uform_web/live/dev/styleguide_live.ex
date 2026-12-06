@@ -278,6 +278,7 @@ defmodule UformWeb.Dev.StyleguideLive do
             <.ai_badge status={:ai} />
             <.ai_badge status={:cached} />
             <.ai_badge status={:cached} reason="AI took too long" />
+            <.ai_badge status={:cached} reason="AI is overloaded" />
             <.ai_badge status={:fallback} reason="timed out" />
             <.ai_badge status={:fallback} label="Matched by keywords" reason="AI took too long" />
             <.ai_badge status={:fallback} label="No match" reason="AI is unavailable" />

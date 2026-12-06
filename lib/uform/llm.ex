@@ -21,7 +21,7 @@ defmodule Uform.LLM do
 
   require Logger
 
-  alias Uform.LLM.{Circuit, Error, Request, Response, Usage}
+  alias Uform.LLM.{Chaos, Circuit, Error, Request, Response, Usage}
 
   @circuit :uform_llm
 
@@ -91,10 +91,10 @@ defmodule Uform.LLM do
           result
 
         nil ->
-          failed(request, :timeout, started)
+          failed(request, :timeout, started, chaos_detail(adapter, request))
 
         {:exit, _reason} ->
-          failed(request, :unavailable, started)
+          failed(request, :unavailable, started, nil)
       end
 
     with {:error, %Error{} = error} <- result, true <- Error.melts?(error) do
@@ -105,11 +105,19 @@ defmodule Uform.LLM do
   end
 
   # The inner task never got to write its row.
-  defp failed(request, reason, started) do
-    error = Error.new(reason, model: config(:model))
+  defp failed(request, reason, started, detail) do
+    error = Error.new(reason, model: config(:model), detail: detail)
     record(request, {:error, error}, now_ms() - started)
     {:error, error}
   end
+
+  # A deadline hit while the chaos adapter is holding the call is injected, so
+  # it must not melt the circuit either.
+  defp chaos_detail(Chaos, %Request{user_id: id}) do
+    if Chaos.fault(id) == :timeout, do: {:chaos, :timeout}
+  end
+
+  defp chaos_detail(_adapter, _request), do: nil
 
   defp complete_and_parse(adapter, request) do
     case adapter.complete(request) do
@@ -126,13 +134,33 @@ defmodule Uform.LLM do
       {:error, detail} ->
         {:error,
          Error.new(:invalid_output,
-           detail: detail,
+           detail: if(off_catalog?(detail), do: :off_catalog, else: detail),
            model: response.model,
            input_tokens: response.input_tokens,
            output_tokens: response.output_tokens
          )}
     end
   end
+
+  # True when the parse failed only because a skill key isn't in the catalog
+  # (an `:inclusion` check on a `key` or `from` field, however deeply nested).
+  defp off_catalog?(%Ecto.Changeset{} = changeset) do
+    changeset
+    |> Ecto.Changeset.traverse_errors(fn {_message, opts} -> opts[:validation] end)
+    |> off_catalog_fields?()
+  end
+
+  defp off_catalog?(_other), do: false
+
+  defp off_catalog_fields?(errors) when is_map(errors) do
+    Enum.any?(errors, fn
+      {field, [:inclusion | _]} when field in [:key, :from] -> true
+      {_field, nested} -> off_catalog_fields?(nested)
+    end)
+  end
+
+  defp off_catalog_fields?(list) when is_list(list), do: Enum.any?(list, &off_catalog_fields?/1)
+  defp off_catalog_fields?(_other), do: false
 
   defp safe_parse(fun, json) do
     case fun.(json) do

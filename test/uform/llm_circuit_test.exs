@@ -4,8 +4,10 @@ defmodule Uform.LLMCircuitTest do
 
   import Mox
 
+  alias Uform.Coach.GoalInterpretation
   alias Uform.LLM
-  alias Uform.LLM.{Circuit, Error, Mock, Request, Response}
+  alias Uform.LLM.{Chaos, Circuit, Error, Mock, Request, Response}
+  alias Uform.Skills.{Catalog, Graph}
 
   setup :set_mox_global
   setup :verify_on_exit!
@@ -38,5 +40,41 @@ defmodule Uform.LLMCircuitTest do
     for _ <- 1..3, do: assert({:error, %Error{reason: :invalid_output}} = LLM.ask(bad))
 
     assert {:error, %Error{reason: :invalid_output}} = LLM.ask(bad)
+  end
+
+  test "injected chaos faults never open the circuit" do
+    previous = Application.fetch_env!(:uform, :llm)
+    Application.put_env(:uform, :llm, Keyword.put(previous, :chaos_enabled, true))
+    on_exit(fn -> Application.put_env(:uform, :llm, previous) end)
+
+    id = Uform.AccountsFixtures.user_fixture().id
+    on_exit(fn -> Chaos.put_fault(id, :none) end)
+    req = %{request() | user_id: id}
+
+    for {fault, reason} <- [
+          overloaded: :overloaded,
+          rate_limited: :rate_limited,
+          timeout: :timeout
+        ],
+        _ <- 1..3 do
+      Chaos.put_fault(id, fault)
+      assert {:error, %Error{reason: ^reason}} = LLM.ask(req)
+    end
+
+    Chaos.put_fault(id, :none)
+    expect(Mock, :complete, fn _ -> {:ok, %Response{json: %{}}} end)
+    assert {:ok, _} = LLM.ask(req)
+  end
+
+  test "a skill key outside the catalog is an off-catalog invalid answer" do
+    expect(Mock, :complete, fn _ ->
+      {:ok, %Response{json: %{"skills" => [%{"key" => "cobol-on-mars"}]}}}
+    end)
+
+    graph = Graph.new(Catalog.dev())
+    req = %{request() | parse: &GoalInterpretation.parse(&1, graph)}
+
+    assert {:error, %Error{reason: :invalid_output, detail: :off_catalog} = error} = LLM.ask(req)
+    assert Error.shown_reason(error) == :off_catalog
   end
 end

@@ -117,4 +117,28 @@ defmodule Uform.LLM.ChaosTest do
     assert {:error, %Error{reason: :overloaded}} = Chaos.complete(request(:transfer_notes, a))
     assert {:error, %Error{reason: :unavailable}} = Chaos.complete(request(:transfer_notes, b))
   end
+
+  test "chaos errors never melt the circuit, real ones still do" do
+    id = user_id()
+
+    for fault <- [:rate_limited, :overloaded] do
+      Chaos.put_fault(id, fault)
+
+      assert {:error, %Error{detail: {:chaos, {status, _type}}} = error} =
+               Chaos.complete(request(:transfer_notes, id))
+
+      assert status in [429, 529]
+      refute Error.melts?(error)
+    end
+
+    assert Error.melts?(Error.new(:overloaded, detail: {529, "overloaded_error"}))
+  end
+
+  test "chaos responses count no tokens" do
+    id = user_id()
+    Chaos.put_fault(id, :off_graph)
+
+    assert {:ok, %{input_tokens: 0, output_tokens: 0}} =
+             Chaos.complete(request(:interpret_goal, id))
+  end
 end
