@@ -63,7 +63,10 @@ defmodule UformWeb.ProfileGoalAiTest do
   end
 
   test "when the AI fails, keywords match and say so", %{conn: conn, scope: scope} do
-    path_fixture(scope, ~D[2026-12-07])
+    # another template saved, so the described goal is a new one
+    profile_fixture(scope)
+    goal_fixture(scope, "devops-engineer")
+    {:ok, _v1} = Paths.generate(scope, ~D[2026-12-07])
     script_llm(self(), %{interpret_goal: fn _ -> error(:timeout) end})
     {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
 
@@ -81,6 +84,26 @@ defmodule UformWeb.ProfileGoalAiTest do
     refute has_element?(view, "#goal-proposal")
     assert has_element?(view, "#goal-elixir-backend-developer[checked]")
     refute has_element?(view, "#unsaved-changes")
+  end
+
+  test "describing the saved goal says so and keeps it picked", %{conn: conn, scope: scope} do
+    path_fixture(scope, ~D[2026-12-07])
+    script_llm(self(), %{interpret_goal: fn _ -> error(:timeout) end})
+    {:ok, view, _html} = live(conn, ~p"/profile?step=goal")
+
+    describe_goal(view, "I want to be an Elixir backend developer")
+    render_async(view)
+
+    # where the reading came from still shows, but there is nothing to pick:
+    # saving can't swap the template for an equal goal of its own
+    assert has_element?(view, "#goal-proposal [data-status=fallback]", "Matched by keywords")
+    assert has_element?(view, "#proposal-saved", "Elixir Backend Developer")
+    assert has_element?(view, "#proposal-saved", "already your goal")
+    refute has_element?(view, "#goal-proposal-option")
+    assert has_element?(view, "#goal-elixir-backend-developer[checked]")
+    # nothing unsaved: Save rests
+    assert has_element?(view, "#save-goal[disabled]")
+    assert %{active_goal: %{source: :template}} = Profiles.get_profile(scope)
   end
 
   test "unknown terms link to Gaps in edit mode", %{conn: conn, scope: scope} do

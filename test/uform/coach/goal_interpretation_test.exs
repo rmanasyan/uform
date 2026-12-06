@@ -153,6 +153,49 @@ defmodule Uform.Coach.GoalInterpretationTest do
              GoalInterpretation.to_targets(gi, :keywords)
   end
 
+  describe "template?/2" do
+    setup do
+      {:ok, template} = Catalog.goal_template(Catalog.dev(), "devops-engineer")
+
+      skills =
+        Enum.map(template.targets, fn t ->
+          skill(t.key, %{"target_level" => t.level, "importance" => Atom.to_string(t.importance)})
+        end)
+
+      {:ok, gi} =
+        GoalInterpretation.parse(json(%{"title" => template.title, "skills" => skills}), @graph)
+
+      %{template: template, gi: gi}
+    end
+
+    test "is true for the template's title (any case) and its skills at its levels", %{
+      template: template,
+      gi: gi
+    } do
+      assert GoalInterpretation.template?(gi, template)
+      assert GoalInterpretation.template?(%{gi | title: " devops engineer "}, template)
+      assert GoalInterpretation.template?(%{gi | skills: Enum.reverse(gi.skills)}, template)
+    end
+
+    test "is false for another title, another level, or a skill more or less", %{
+      template: template,
+      gi: gi
+    } do
+      [first | rest] = gi.skills
+      extra = %{first | key: "elixir"}
+
+      refute GoalInterpretation.template?(%{gi | title: "Platform Engineer"}, template)
+
+      refute GoalInterpretation.template?(
+               %{gi | skills: [%{first | target_level: 4} | rest]},
+               template
+             )
+
+      refute GoalInterpretation.template?(%{gi | skills: rest}, template)
+      refute GoalInterpretation.template?(%{gi | skills: [extra | gi.skills]}, template)
+    end
+  end
+
   describe "a blank title with the goal text" do
     test "becomes the goal text" do
       assert {:ok, gi} =

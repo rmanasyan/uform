@@ -22,7 +22,10 @@ defmodule UformWeb.ProfileLive do
   the AI gives nothing usable) shows above the templates with an `ai_badge`.
   Its skills are marked known against what saving would plan from: in edit
   mode the saved levels raised by steps already done (`Uform.Paths.known_levels/1`).
-  Picking the proposal and saving adopts it (`Uform.Coach.adopt_goal/3`).
+  Picking the proposal and saving adopts it (`Uform.Coach.adopt_goal/3`). A
+  reading that is the saved goal's own template says so and keeps the saved
+  goal picked: adopting it would only swap the template for an equal goal
+  of its own, and replan.
 
   A step change replaces the step's controls, so focus moves to the new
   step's head; a failed build or save focuses the first invalid field; and a
@@ -33,7 +36,7 @@ defmodule UformWeb.ProfileLive do
   use UformWeb, :live_view
 
   alias Uform.Coach
-  alias Uform.Coach.Result
+  alias Uform.Coach.{GoalInterpretation, Result}
   alias Uform.Paths
   alias Uform.Profiles
   alias Uform.Profiles.{Goal, Profile}
@@ -379,7 +382,9 @@ defmodule UformWeb.ProfileLive do
   defp describe_error(:too_long), do: "Keep it under 500 characters."
 
   # The answer arrives preselected when it has skills and the learner hasn't
-  # picked another goal since asking; otherwise their choice stands.
+  # picked another goal since asking; otherwise their choice stands. An
+  # answer that is the saved template (the learner described the goal they
+  # have) picks the saved goal instead, so the step has nothing unsaved.
   defp put_proposal(socket, %Result{value: nil} = result),
     do: socket |> assign(proposal: result) |> unpick_proposal()
 
@@ -387,11 +392,27 @@ defmodule UformWeb.ProfileLive do
        when picks != asked,
        do: assign(socket, proposal: result)
 
-  defp put_proposal(socket, %Result{} = result) do
-    socket
-    |> assign(proposal: result, proposal_picked?: true, goal_error?: false)
-    |> assign_goal(nil)
+  defp put_proposal(%{assigns: %{saved_goal_key: saved}} = socket, %Result{} = result) do
+    if saved_goal?(result, saved) do
+      socket
+      |> assign(proposal: result, proposal_picked?: false, goal_error?: false)
+      |> assign_goal(saved)
+    else
+      socket
+      |> assign(proposal: result, proposal_picked?: true, goal_error?: false)
+      |> assign_goal(nil)
+    end
   end
+
+  # Whether a reading is the saved goal's template itself.
+  defp saved_goal?(%Result{value: %GoalInterpretation{} = reading}, key) when is_binary(key) do
+    case Catalog.goal_template(Catalog.dev(), key) do
+      {:ok, template} -> GoalInterpretation.template?(reading, template)
+      :error -> false
+    end
+  end
+
+  defp saved_goal?(_proposal, _key), do: false
 
   # The proposal that was picked is gone (asked again, nothing matched, the
   # call failed): unless the learner picked a template since, the saved goal
@@ -690,6 +711,7 @@ defmodule UformWeb.ProfileLive do
             describe_form={@describe_form}
             proposal={@proposal}
             proposal_picked?={@proposal_picked?}
+            proposal_saved?={saved_goal?(@proposal, @saved_goal_key)}
             names={@names}
             unsaved?={@unsaved?}
             replannable?={@replannable?}
@@ -984,6 +1006,7 @@ defmodule UformWeb.ProfileLive do
   attr :describe_form, Phoenix.HTML.Form, required: true
   attr :proposal, :any, default: nil, doc: "nil, :loading or a `Uform.Coach.Result`"
   attr :proposal_picked?, :boolean, default: false
+  attr :proposal_saved?, :boolean, default: false
   attr :names, :map, required: true
   attr :unsaved?, :boolean, default: false
   attr :replannable?, :boolean, default: false
@@ -1056,6 +1079,7 @@ defmodule UformWeb.ProfileLive do
             mode={@mode}
             proposal={@proposal}
             picked?={@proposal_picked?}
+            saved?={@proposal_saved?}
             names={@names}
             levels={@levels}
             field_name={@goal_form[:goal].name}
@@ -1104,6 +1128,7 @@ defmodule UformWeb.ProfileLive do
   attr :mode, :atom, required: true
   attr :proposal, :any, required: true
   attr :picked?, :boolean, required: true
+  attr :saved?, :boolean, default: false
   attr :names, :map, required: true
   attr :levels, :map, default: %{}
   attr :field_name, :string, required: true
@@ -1111,7 +1136,8 @@ defmodule UformWeb.ProfileLive do
   @kind_names %{role: "Role", project: "Project", stack: "Stack"}
 
   # What the coach made of the words: loading, a goal with its skills (the
-  # AI's or the keyword match), or "No match" with nothing to choose.
+  # AI's or the keyword match), the goal already saved, or "No match" with
+  # nothing to choose.
   defp goal_proposal(%{proposal: :loading} = assigns) do
     ~H"""
     <div id="goal-proposal" class="rounded-card bg-ai-soft text-ai-soft-ink">
@@ -1136,6 +1162,30 @@ defmodule UformWeb.ProfileLive do
       <.ai_badge status={:fallback} label="No match" reason={CoachText.reason(@proposal.reason)} />
       <p class="mt-3 text-sm text-pretty">
         uform couldn't match that to the catalog. Try other words, or pick a goal below.
+      </p>
+    </div>
+    """
+  end
+
+  # The saved goal's own template: nothing to pick, so no radio; the badge
+  # still says where the reading came from.
+  defp goal_proposal(%{saved?: true, proposal: %Result{value: value}} = assigns) do
+    assigns =
+      assign(assigns,
+        value: value,
+        reason: assigns.proposal.reason && CoachText.reason(assigns.proposal.reason)
+      )
+
+    ~H"""
+    <div id="goal-proposal" class="rounded-card bg-ai-soft p-4 text-ai-soft-ink sm:p-5">
+      <%= if @proposal.status == :ai do %>
+        <.ai_badge status={:ai} />
+      <% else %>
+        <.ai_badge status={:fallback} label="Matched by keywords" reason={@reason} />
+      <% end %>
+      <p id="proposal-saved" class="mt-3 text-sm text-pretty">
+        <span class="font-medium">{@value.title}</span>
+        is already your goal, so there's nothing to change.
       </p>
     </div>
     """

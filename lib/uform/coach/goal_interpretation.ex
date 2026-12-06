@@ -13,7 +13,7 @@ defmodule Uform.Coach.GoalInterpretation do
 
   alias Uform.Coach.{Schema, Text}
   alias Uform.Planning.Target
-  alias Uform.Skills.Graph
+  alias Uform.Skills.{GoalTemplate, Graph}
 
   @kinds [:role, :project, :stack]
   @importances [:core, :recommended]
@@ -86,6 +86,20 @@ defmodule Uform.Coach.GoalInterpretation do
   def parse(_other, %Graph{}, _goal_text) do
     {:error, %__MODULE__{} |> change() |> add_error(:base, "is not an object")}
   end
+
+  @doc """
+  Whether the reading is `template` itself: its title (trimmed, any case)
+  and exactly its skills at its levels. Adopting such a reading would only
+  swap the template for an equal goal of its own.
+  """
+  @spec template?(t(), GoalTemplate.t()) :: boolean()
+  def template?(%__MODULE__{title: title, skills: skills}, %GoalTemplate{} = template) do
+    same_title? = normalize(title) == normalize(template.title)
+    levels = MapSet.new(skills, &{&1.key, &1.target_level})
+    same_title? and levels == MapSet.new(template.targets, &{&1.key, &1.level})
+  end
+
+  defp normalize(title), do: title |> String.trim() |> String.downcase()
 
   @doc "The planner targets for the skills, each marked with `origin`."
   @spec to_targets(t(), :ai | :keywords) :: [Target.t()]
