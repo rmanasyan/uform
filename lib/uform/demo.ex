@@ -18,6 +18,7 @@ defmodule Uform.Demo do
   alias Uform.Planning
   alias Uform.Planning.{Outcome, Plan, Replanner, Schedule, Scheduler, Step}
   alias Uform.Profiles
+  alias Uform.Profiles.{CustomSkill, Profile}
   alias Uform.Repo
   alias Uform.Skills.{Catalog, Graph}
 
@@ -31,6 +32,12 @@ defmodule Uform.Demo do
   # version 2 with it: optional for the goal, so dropping it is a change a
   # learner would really make.
   @dropped ["docker"]
+
+  # The keys of a step's coach map that `Uform.Coach` writes from model
+  # output: the transfer notes ("notes", with the "model" that wrote them),
+  # the syllabus and the topic cards. A reset keeps only these: never the
+  # learner's "answers" or any grade.
+  @coach_keys ~w(notes model syllabus cards)
 
   @doc """
   Creates a guest and seeds it with persona Alex as of `today`, in one
@@ -69,6 +76,72 @@ defmodule Uform.Demo do
       date_version(path, Date.add(today, -4))
       add_progress(scope, path, today)
     end
+  end
+
+  @doc """
+  Puts a learner back to persona Alex as of `today`, whatever they changed:
+  their profile (with its skills, goals, paths, steps and sessions) and
+  custom skills are deleted and `seed/2` builds them again, in one
+  transaction.
+
+  With `keep_coach: true` (the default) the AI answers already written for
+  the old active path (notes, syllabus and cards, never the learner's quiz
+  answers) are carried onto the step with the same skill and levels, so a
+  rehearsed demo needn't pay for them again. `keep_coach: false` starts
+  every step blank. Returns the new active path and how many steps kept an
+  answer.
+
+  `llm_calls` is left untouched. A running server's open pages show the old
+  data until they are reloaded.
+  """
+  @spec reset(Scope.t(), Date.t(), keyword()) ::
+          {:ok, %{path: LearningPath.t(), kept_coach: non_neg_integer()}} | {:error, term()}
+  def reset(%Scope{user: user} = scope, %Date{} = today, opts \\ []) do
+    keep? = Keyword.get(opts, :keep_coach, true)
+
+    Repo.transact(fn ->
+      kept = if keep?, do: kept_coach(scope), else: %{}
+
+      Repo.delete_all(from(p in Profile, where: p.user_id == ^user.id))
+      Repo.delete_all(from(c in CustomSkill, where: c.user_id == ^user.id))
+
+      with {:ok, path} <- seed(scope, today) do
+        count = restore_coach(path, kept)
+        {:ok, %{path: Paths.active_path(scope), kept_coach: count}}
+      end
+    end)
+  end
+
+  defp kept_coach(scope) do
+    case Paths.active_path(scope) do
+      nil ->
+        %{}
+
+      %LearningPath{steps: steps} ->
+        for step <- steps,
+            kept = Map.take(step.coach || %{}, @coach_keys),
+            kept != %{},
+            into: %{},
+            do: {{step.skill_key, step.from_level, step.to_level}, kept}
+    end
+  end
+
+  defp restore_coach(%LearningPath{id: path_id, steps: steps}, kept) do
+    Enum.count(steps, fn step ->
+      case Map.fetch(kept, {step.skill_key, step.from_level, step.to_level}) do
+        {:ok, coach} ->
+          {1, _} =
+            Repo.update_all(
+              from(s in PathStep, where: s.id == ^step.id and s.path_id == ^path_id),
+              set: [coach: coach]
+            )
+
+          true
+
+        :error ->
+          false
+      end
+    end)
   end
 
   @doc """

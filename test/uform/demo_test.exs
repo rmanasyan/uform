@@ -1,11 +1,14 @@
 defmodule Uform.DemoTest do
   use Uform.DataCase, async: true
 
+  import Ecto.Query, only: [from: 2]
+
   import Uform.AccountsFixtures
 
   alias Uform.Accounts.{Scope, User}
   alias Uform.{Demo, Paths, Profiles}
   alias Uform.Demo.Personas
+  alias Uform.Skills.{Catalog, Pack}
 
   @today ~D[2026-12-07]
 
@@ -129,5 +132,151 @@ defmodule Uform.DemoTest do
   test "seed/2 works for a confirmed email user too" do
     scope = user_scope_fixture()
     assert {:ok, _} = Demo.seed(scope, @today)
+  end
+
+  describe "reset/3" do
+    defp seeded do
+      scope = user_scope_fixture()
+      {:ok, _} = Demo.seed(scope, Date.add(@today, -10))
+      scope
+    end
+
+    defp keyed(steps), do: Map.new(steps, &{{&1.skill_key, &1.from_level, &1.to_level}, &1})
+
+    defp pottery do
+      %Pack{
+        title: "Pottery",
+        skills: [
+          %Pack.Skill{
+            id: "throwing",
+            name: "Throwing",
+            level: 2,
+            hours: 12,
+            requires: ["wedging"],
+            origin: :ai
+          },
+          %Pack.Skill{
+            id: "wedging",
+            name: "Wedging clay",
+            level: 1,
+            hours: 2,
+            origin: :ai
+          }
+        ]
+      }
+    end
+
+    test "reseeds Alex as of today, whatever the learner changed" do
+      scope = seeded()
+      other = user_scope_fixture()
+      {:ok, _} = Demo.seed(other, @today)
+
+      path = Paths.active_path(scope)
+      [pending | _] = Enum.filter(path.steps, &(&1.status == :pending))
+      {:ok, _} = Paths.complete_step(scope, pending.id)
+      {:ok, _} = Profiles.exclude_goal_skills(scope, ["kubernetes"])
+
+      {:ok, _} =
+        Profiles.create_custom_skill(scope, %{
+          "name" => "Sourdough",
+          "category" => "backend",
+          "hours" => 4,
+          "requires" => []
+        })
+
+      assert {:ok, %{path: reset}} = Demo.reset(scope, @today)
+      assert reset.version == 2
+
+      fresh = Paths.active_path(other)
+      assert keyed_status(Paths.active_path(scope).steps) == keyed_status(fresh.steps)
+      assert Profiles.list_custom_skills(scope) == []
+
+      active =
+        Repo.all(
+          from p in Uform.Paths.LearningPath,
+            join: pr in assoc(p, :profile),
+            where: pr.user_id == ^scope.user.id and p.status == :active
+        )
+
+      assert length(active) == 1
+    end
+
+    defp keyed_status(steps),
+      do: steps |> Enum.map(&{&1.skill_key, &1.from_level, &1.to_level, &1.status}) |> Enum.sort()
+
+    test "keeps the AI-written coach answers of the same steps" do
+      scope = seeded()
+
+      pending =
+        scope |> Paths.active_path() |> Map.fetch!(:steps) |> Enum.find(&(&1.status == :pending))
+
+      id = {pending.skill_key, pending.from_level, pending.to_level}
+
+      {:ok, _} =
+        Paths.put_step_coach(scope, pending.id, %{
+          "notes" => %{"a" => 1},
+          "syllabus" => %{"topics" => [%{"t" => 1}]},
+          "cards" => %{"k" => %{"cards" => []}},
+          "answers" => %{"k" => 1}
+        })
+
+      assert {:ok, %{path: path, kept_coach: 1}} = Demo.reset(scope, @today)
+      coach = path.steps |> keyed() |> Map.fetch!(id) |> Map.fetch!(:coach)
+
+      assert %{"notes" => %{"a" => 1}, "syllabus" => _, "cards" => _} = coach
+      refute Map.has_key?(coach, "answers")
+    end
+
+    test "with keep_coach: false starts every step blank" do
+      scope = seeded()
+      step = scope |> Paths.active_path() |> Map.fetch!(:steps) |> hd()
+      {:ok, _} = Paths.put_step_coach(scope, step.id, %{"notes" => %{"a" => 1}})
+
+      assert {:ok, %{path: path, kept_coach: 0}} = Demo.reset(scope, @today, keep_coach: false)
+      assert Enum.all?(path.steps, &(&1.coach in [nil, %{}]))
+    end
+
+    test "seeds a learner with no profile yet" do
+      scope = user_scope_fixture()
+      assert {:ok, %{kept_coach: 0}} = Demo.reset(scope, @today)
+      assert Paths.active_path(scope)
+    end
+
+    test "drops a skill map goal and its custom skills" do
+      scope = seeded()
+      {:ok, _} = Profiles.adopt_pack(scope, pottery())
+      assert Profiles.list_custom_skills(scope) != []
+
+      assert {:ok, _} = Demo.reset(scope, @today)
+      assert Profiles.list_custom_skills(scope) == []
+
+      assert Profiles.get_profile(scope).active_goal.title ==
+               Personas.alex().goal_template |> goal_title()
+    end
+
+    defp goal_title(template_key) do
+      {:ok, template} =
+        Catalog.goal_template(Catalog.dev(), template_key)
+
+      template.title
+    end
+
+    test "leaves other learners alone" do
+      scope = seeded()
+      other = user_scope_fixture()
+      {:ok, _} = Demo.seed(other, @today)
+      before = Paths.active_path(other)
+      step = hd(before.steps)
+      {:ok, _} = Paths.put_step_coach(other, step.id, %{"notes" => %{"a" => 1}})
+      before = Paths.active_path(other)
+
+      assert {:ok, _} = Demo.reset(scope, @today)
+
+      after_reset = Paths.active_path(other)
+      assert after_reset.id == before.id
+
+      assert Enum.map(after_reset.steps, &{&1.id, &1.coach}) ==
+               Enum.map(before.steps, &{&1.id, &1.coach})
+    end
   end
 end
