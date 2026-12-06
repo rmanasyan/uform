@@ -11,7 +11,7 @@ defmodule UformWeb.UserLive.Settings do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} width="narrow">
+    <Layouts.app flash={@flash} current_scope={@current_scope} width="narrow" active={:settings}>
       <.header>
         Account Settings
         <:subtitle :if={@guest}>
@@ -32,14 +32,16 @@ defmodule UformWeb.UserLive.Settings do
             id="email_form"
             phx-submit="update_email"
             phx-change="validate_email"
+            novalidate
           >
             <.input
               field={@email_form[:email]}
               type="email"
-              label="Email"
+              aria-labelledby="email-title"
               autocomplete="username"
               spellcheck="false"
               required
+              phx-debounce="blur"
             />
             <.button
               id="update-email"
@@ -70,6 +72,7 @@ defmodule UformWeb.UserLive.Settings do
             phx-change="validate_password"
             phx-submit="update_password"
             phx-trigger-action={@trigger_submit}
+            novalidate
           >
             <.input
               field={@password_form[:password]}
@@ -79,6 +82,7 @@ defmodule UformWeb.UserLive.Settings do
               autocomplete="new-password"
               spellcheck="false"
               required
+              phx-debounce="blur"
             />
             <.input
               field={@password_form[:password_confirmation]}
@@ -86,6 +90,7 @@ defmodule UformWeb.UserLive.Settings do
               label="Confirm new password"
               autocomplete="new-password"
               spellcheck="false"
+              phx-debounce="blur"
             />
             <.button id="update-password" phx-disable-with="Saving…" class="max-sm:w-full">
               Save Password

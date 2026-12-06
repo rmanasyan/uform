@@ -1191,12 +1191,16 @@ defmodule UformWeb.UformComponents do
   "budget_changed"}`), set like a code diff.
 
   First the change in hours and finish date as one line of readings
-  ("−13.6 h, 16 days sooner"), then up to three groups of steps: added rows
-  on the ok tint with a "+", removed rows on the danger tint with a "−",
-  moved rows on the sunk well. Each group's rows are one block as wide as
-  its longest row. A note says when the version was planned with a changed
-  week. Diffs stored before `"budget_changed"` existed lack the key and
-  render without the note. `names` maps skill keys to display names.
+  ("−13.6 h of study, finish 16 days sooner"), then up to three groups of
+  steps: added rows on the ok tint with a "+", removed rows on the danger
+  tint with a "−", and steps that moved in the order on the sunk well (the
+  stored diff keeps a moved step's level, not its old place, so that's all
+  a row can say). Each group's rows are one block as wide as its longest
+  row. With no step changes the line says so: the same steps in the same
+  order, or, when the hours moved anyway, the same steps with new
+  estimates. A note says when the version was planned with a changed week.
+  Diffs stored before `"budget_changed"` existed lack the key and render
+  without the note. `names` maps skill keys to display names.
   """
   attr :id, :string, default: nil
   attr :diff, :map, required: true
@@ -1208,7 +1212,7 @@ defmodule UformWeb.UformComponents do
       for {key, title, sign, row} <- [
             {"added", gettext("Added"), "+", "bg-ok-soft text-ok-soft-ink"},
             {"removed", gettext("Removed"), "−", "bg-danger-soft text-danger-soft-ink"},
-            {"moved", gettext("Moved"), :moved, "bg-sunk text-ink-muted"}
+            {"moved", gettext("Moved in the order"), :moved, "bg-sunk text-ink-muted"}
           ],
           (items = Map.get(assigns.diff, key, [])) != [],
           do: %{key: key, title: title, sign: sign, row: row, items: items}
@@ -1222,9 +1226,11 @@ defmodule UformWeb.UformComponents do
 
     ~H"""
     <div id={@id} class={["space-y-2.5 text-sm", @class]}>
-      <p class="text-ink-muted" phx-no-format><%= case @hours do %><% {:figure, text} -> %><.reading text={text} class="text-ink" /><% {:text, text} -> %>{text}<% end %>, <%= case @finish do %><% {:figure, figure, rest} -> %><.reading text={figure} class="text-ink" />{rest}<% {:text, text} -> %>{text}<% end %></p>
+      <p class="text-ink-muted" phx-no-format><%= case @hours do %><% {:figure, text} -> %><.reading text={text} class="text-ink" /> {gettext("of study")}<% {:text, text} -> %>{text}<% end %>, <%= case @finish do %><% {:figure, lead, figure, rest} -> %>{lead}<.reading text={figure} class="text-ink" />{rest}<% {:text, text} -> %>{text}<% end %></p>
       <p :if={@groups == []} class="text-ink-muted">
-        {gettext("Same steps in the same order.")}
+        {if match?({:figure, _}, @hours),
+          do: gettext("Same steps in the same order; their estimates changed."),
+          else: gettext("Same steps in the same order.")}
       </p>
       <p :if={@diff["budget_changed"] == true} class="text-ink-muted">
         {gettext("Planned with your updated week or deadline.")}
@@ -1254,19 +1260,22 @@ defmodule UformWeb.UformComponents do
     """
   end
 
-  # The change in study time: a signed reading, or "no change" in words.
+  # The change in study time: a signed reading ("+1.5 h" of study), or "no
+  # change" in words.
   defp hours_change(minutes) when is_integer(minutes) and minutes != 0,
     do: {:figure, Format.signed_duration(minutes)}
 
-  defp hours_change(_minutes), do: {:text, Format.signed_duration(0)}
+  defp hours_change(_minutes),
+    do: {:text, Format.signed_duration(0) <> " " <> gettext("in study time")}
 
   # The change in finish date as `Format.days_shift/1` says it, its figure
-  # ("16 days") apart from the rest (" sooner") so it can be a reading.
+  # ("16 days") apart from the words so it can be a reading: "finish 16
+  # days sooner", "same finish date", "no finish date".
   defp finish_change(days) when is_integer(days) and days > 0,
-    do: {:figure, Format.days(days), " " <> gettext("later")}
+    do: {:figure, gettext("finish") <> " ", Format.days(days), " " <> gettext("later")}
 
   defp finish_change(days) when is_integer(days) and days < 0,
-    do: {:figure, Format.days(-days), " " <> gettext("sooner")}
+    do: {:figure, gettext("finish") <> " ", Format.days(-days), " " <> gettext("sooner")}
 
   defp finish_change(days), do: {:text, Format.days_shift(days)}
 
@@ -1279,10 +1288,11 @@ defmodule UformWeb.UformComponents do
   Steps: `:done` an ok check, `:current` the bright amber, `:pending` an
   open square, `:skipped` a dashed one; the spine after a done item turns
   ok. Versions (what the planner wrote): `:active`, the version in force, a
-  solid cool point, and `:superseded`, an earlier one, a hollow point. A
-  point sits on an unbroken spine level with the item's first line (24 px),
-  so a trail of versions reads as a log, not as a list of checkboxes. Keep
-  one kind per timeline.
+  solid cool point, and `:superseded`, an earlier one, a smaller solid
+  point in the strong line colour (filled means past; never hollow, which
+  would read as an unchecked box). A point sits on an unbroken spine level
+  with the item's first line (24 px), so a trail of versions reads as a
+  log, not as a list of checkboxes. Keep one kind per timeline.
   """
   attr :id, :string, required: true
   attr :class, :any, default: nil
@@ -1313,7 +1323,7 @@ defmodule UformWeb.UformComponents do
             <span class={[
               "block",
               item[:state] == :active && "size-3 bg-cool",
-              item[:state] == :superseded && "size-2.5 border border-line-strong bg-canvas"
+              item[:state] == :superseded && "size-1.5 bg-line-strong"
             ]} />
           </span>
         <% else %>

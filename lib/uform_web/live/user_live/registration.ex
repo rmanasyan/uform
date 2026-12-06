@@ -21,7 +21,13 @@ defmodule UformWeb.UserLive.Registration do
       </.header>
 
       <div class="max-w-sm">
-        <.form for={@form} id="registration_form" phx-submit="save" phx-change="validate">
+        <.form
+          for={@form}
+          id="registration_form"
+          phx-submit="save"
+          phx-change="validate"
+          novalidate
+        >
           <.input
             field={@form[:email]}
             type="email"
@@ -30,6 +36,7 @@ defmodule UformWeb.UserLive.Registration do
             autocomplete="username"
             spellcheck="false"
             required
+            phx-debounce="blur"
             phx-mounted={JS.focus()}
           />
 
@@ -76,6 +83,7 @@ defmodule UformWeb.UserLive.Registration do
            :info,
            "An email was sent to #{user.email}, please access it to confirm your account."
          )
+         |> put_flash(:email, user.email)
          |> push_navigate(to: ~p"/users/log-in")}
 
       {:error, %Ecto.Changeset{} = changeset} ->

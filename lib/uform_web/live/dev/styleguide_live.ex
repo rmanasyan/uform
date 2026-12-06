@@ -503,7 +503,9 @@ defmodule UformWeb.Dev.StyleguideLive do
               </:item>
               <:item id="v2" state={:superseded}>
                 <p class="text-ink">Version <span class="font-mono tabular-nums">2</span></p>
-                <p class="text-sm text-ink-muted">An earlier version: a hollow point</p>
+                <p class="text-sm text-ink-muted">
+                  An earlier version: a small solid point (past, never hollow)
+                </p>
               </:item>
               <:item id="v1" state={:superseded}>
                 <p class="text-ink">Version <span class="font-mono tabular-nums">1</span></p>

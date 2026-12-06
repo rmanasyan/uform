@@ -12,67 +12,69 @@ defmodule UformWeb.UserLive.Confirmation do
         <:subtitle><span class="wrap-break-word">Welcome, {@user.email}.</span></:subtitle>
       </.header>
 
-      <.form
-        :if={!@user.confirmed_at}
-        for={@form}
-        id="confirmation_form"
-        phx-mounted={JS.focus_first()}
-        phx-submit="submit"
-        action={~p"/users/log-in?_action=confirmed"}
-        phx-trigger-action={@trigger_submit}
-      >
-        <input type="hidden" name={@form[:token].name} value={@form[:token].value} />
-        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <.button
-            id="confirm-remember"
-            name={@form[:remember_me].name}
-            value="true"
-            phx-disable-with="Confirming…"
-            variant="primary"
-          >
-            Confirm and stay logged in
-          </.button>
-          <.button id="confirm-once" phx-disable-with="Confirming…">
-            Confirm and log in only this time
-          </.button>
-        </div>
-      </.form>
-
-      <.form
-        :if={@user.confirmed_at}
-        for={@form}
-        id="login_form"
-        phx-submit="submit"
-        phx-mounted={JS.focus_first()}
-        action={~p"/users/log-in"}
-        phx-trigger-action={@trigger_submit}
-      >
-        <input type="hidden" name={@form[:token].name} value={@form[:token].value} />
-        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <%= if @current_scope do %>
-            <.button id="log-in-token" phx-disable-with="Logging in…" variant="primary">
-              Log in
-            </.button>
-          <% else %>
+      <div class="max-w-sm">
+        <.form
+          :if={!@user.confirmed_at}
+          for={@form}
+          id="confirmation_form"
+          phx-mounted={JS.focus_first()}
+          phx-submit="submit"
+          action={~p"/users/log-in?_action=confirmed"}
+          phx-trigger-action={@trigger_submit}
+        >
+          <input type="hidden" name={@form[:token].name} value={@form[:token].value} />
+          <div class="flex flex-col gap-2">
             <.button
-              id="log-in-token-remember"
+              id="confirm-remember"
               name={@form[:remember_me].name}
               value="true"
-              phx-disable-with="Logging in…"
+              phx-disable-with="Confirming…"
               variant="primary"
             >
-              Keep me logged in on this device
+              Confirm and stay logged in
             </.button>
-            <.button id="log-in-token-once" phx-disable-with="Logging in…">
-              Log me in only this time
+            <.button id="confirm-once" phx-disable-with="Confirming…">
+              Confirm and log in only this time
             </.button>
-          <% end %>
-        </div>
-      </.form>
+          </div>
+        </.form>
 
-      <p :if={!@user.confirmed_at} id="password-tip" class="mt-6 text-sm text-ink-muted">
-        Prefer a password? You can set one in Settings once you're in.
-      </p>
+        <.form
+          :if={@user.confirmed_at}
+          for={@form}
+          id="login_form"
+          phx-submit="submit"
+          phx-mounted={JS.focus_first()}
+          action={~p"/users/log-in"}
+          phx-trigger-action={@trigger_submit}
+        >
+          <input type="hidden" name={@form[:token].name} value={@form[:token].value} />
+          <div class="flex flex-col gap-2">
+            <%= if @current_scope do %>
+              <.button id="log-in-token" phx-disable-with="Logging in…" variant="primary">
+                Log in
+              </.button>
+            <% else %>
+              <.button
+                id="log-in-token-remember"
+                name={@form[:remember_me].name}
+                value="true"
+                phx-disable-with="Logging in…"
+                variant="primary"
+              >
+                Keep me logged in on this device
+              </.button>
+              <.button id="log-in-token-once" phx-disable-with="Logging in…">
+                Log me in only this time
+              </.button>
+            <% end %>
+          </div>
+        </.form>
+
+        <p :if={!@user.confirmed_at} id="password-tip" class="mt-6 text-sm text-ink-muted text-pretty">
+          Prefer a password? You can set one in Settings once you're in.
+        </p>
+      </div>
     </Layouts.app>
     """
   end

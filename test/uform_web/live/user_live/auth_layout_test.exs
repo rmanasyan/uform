@@ -23,7 +23,12 @@ defmodule UformWeb.UserLive.AuthLayoutTest do
       assert has_element?(view, "#login_form_magic #log-in-magic.bg-primary")
       refute has_element?(view, "#login_form_password .bg-primary")
       assert primaries(view) == 1
-      assert has_element?(view, "#password-login h2", "Log in with a password")
+
+      assert has_element?(
+               view,
+               "#password-login h2 #password-login-toggle",
+               "Use a password instead"
+             )
     end
 
     test "the bar marks its own Log in link as the current page", %{conn: conn} do

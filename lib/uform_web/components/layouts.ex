@@ -33,7 +33,8 @@ defmodule UformWeb.Layouts do
   `active` marks the current section tab (`:today`, `:path`, `:gaps`,
   `:progress` or `:profile`). The tabs show only to a logged-in user; a
   signed-out page passes `:log_in` or `:sign_up`, which marks the bar's
-  own link to it with `aria-current="page"`.
+  own link to it with `aria-current="page"`, and Settings passes
+  `:settings`, which marks the account menu's Settings row the same way.
   `width` is `"narrow"` for forms and `"default"` for everything else.
   `"wide"` is for a screen that earns a wider column; none does today,
   since a wider column moves the bar's edge between tabs.
@@ -113,7 +114,7 @@ defmodule UformWeb.Layouts do
           </ul>
         </nav>
         <div class="ml-auto flex items-center gap-2">
-          <.account_menu :if={@user} user={@user} guest?={@guest?} />
+          <.account_menu :if={@user} user={@user} guest?={@guest?} active={@active} />
           <div :if={!@user} class="flex items-center gap-1 sm:gap-2">
             <.button
               id="log-in-link"
@@ -215,6 +216,7 @@ defmodule UformWeb.Layouts do
 
   attr :user, :map, required: true
   attr :guest?, :boolean, required: true
+  attr :active, :atom, default: nil
 
   # A disclosure, not an ARIA menu: a button that shows and hides a panel of
   # links. Escape closes it and returns focus to the button. A guest's log
@@ -261,7 +263,12 @@ defmodule UformWeb.Layouts do
             {gettext("Add an email in Settings to keep your path and progress.")}
           </p>
         </div>
-        <.link id="settings-link" navigate={~p"/users/settings"} class={menu_row()}>
+        <.link
+          id="settings-link"
+          navigate={~p"/users/settings"}
+          aria-current={@active == :settings && "page"}
+          class={[menu_row(), "aria-[current=page]:bg-sunk aria-[current=page]:font-medium"]}
+        >
           <.icon name="hero-cog-6-tooth" class="size-4.5 text-ink-muted" />
           {if @guest?, do: gettext("Settings and save progress"), else: gettext("Settings")}
         </.link>
