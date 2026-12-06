@@ -89,10 +89,19 @@ defmodule Uform.Planning.Syllabus do
   """
   @spec kinds(pos_integer(), non_neg_integer()) :: [kind()]
   def kinds(topic_sessions, batch) do
-    sizes = batches(topic_sessions)
-    first = sizes |> Enum.take(batch) |> Enum.sum()
+    first = first_card(topic_sessions, batch)
+    size = topic_sessions |> batches() |> Enum.at(batch)
 
-    for card <- first..(first + Enum.at(sizes, batch) - 1)//1, do: kind(card, topic_sessions)
+    for card <- first..(first + size - 1)//1, do: kind(card, topic_sessions)
+  end
+
+  @doc """
+  The card (from 0, in its topic) that batch `batch` of a topic with
+  `topic_sessions` cards starts at.
+  """
+  @spec first_card(pos_integer(), non_neg_integer()) :: non_neg_integer()
+  def first_card(topic_sessions, batch) do
+    topic_sessions |> batches() |> Enum.take(batch) |> Enum.sum()
   end
 
   @doc """

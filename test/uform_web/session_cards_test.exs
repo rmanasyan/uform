@@ -51,6 +51,9 @@ defmodule UformWeb.SessionCardsTest do
     }
   end
 
+  # A batch as the coach deals it now: from card `first` of the topic `title`.
+  defp placed(%TopicCards{} = cards, first, title), do: %{cards | first: first, topic: title}
+
   defp stored(step, coach), do: %{step | coach: coach}
 
   # minutes still to study for session number `n` (from 0)
@@ -239,7 +242,115 @@ defmodule UformWeb.SessionCardsTest do
       assert view.slot.in_batch == 2
       assert view.card.check == nil
       assert view.card.task =~ "pattern matching"
-      assert view.result.status == :fallback
+      # the badge says why
+      assert %Result{status: :fallback, reason: :unavailable} = view.result
+
+      # stored like that (before batches were placed), it isn't asked for again
+      step =
+        stored(@current, %{
+          "syllabus" => StepSyllabus.to_map(syllabus()),
+          "cards" => %{"1.0" => TopicCards.to_map(batch(3, 2))}
+        })
+
+      view = SessionCards.view(step, at(step, 5), @minutes, %{}, %{}, %{})
+      assert view.card.check == nil
+      assert %Result{status: :fallback, reason: :unavailable} = view.result
+      assert wanted(step, 5, nil, nil, %{}, %{}) == [{:cards, "a", 1, 1}]
+    end
+  end
+
+  # Topic 1 ("Pattern matching") has 5 sessions now, cut [3, 2]. The batches
+  # stored below were dealt when it had 7, cut [4, 3]: "1.1" holds cards 4 to 6.
+  describe "a batch dealt for another cut" do
+    setup do
+      step =
+        stored(@current, %{
+          "syllabus" => StepSyllabus.to_map(syllabus()),
+          "cards" => %{
+            "1.1" => TopicCards.to_map(placed(batch(4, 3), 4, "Pattern matching"))
+          },
+          "answers" => %{"1.3" => 1, "1.4" => 1}
+        })
+
+      %{step: step}
+    end
+
+    test "a card is read by its place in the topic", %{step: step} do
+      # session 7 is topic 1's card 4, batch 1's second now: the stored batch's first
+      view = SessionCards.view(step, at(step, 7), @minutes, %{}, %{}, %{})
+
+      assert %{slot: %{card: 4, batch: 1, in_batch: 1}} = view
+      assert view.card.idea == "Idea 4."
+      assert view.result.status == :cached
+      assert view.picked == 1
+      assert view.tally == %{right: 1, answered: 1}
+
+      # so it isn't asked for again; the next topic's first batch is
+      assert wanted(step, 7, nil, nil, %{}, %{}) == [{:cards, "a", 2, 0}]
+    end
+
+    test "a stored batch that doesn't hold the card is asked for again", %{step: step} do
+      # session 6 is card 3, which the batch never dealt: nothing shows until it
+      # comes, and the answer stored for the old card 3 doesn't show
+      view = SessionCards.view(step, at(step, 6), @minutes, %{}, %{}, %{})
+
+      assert %{slot: %{card: 3, batch: 1, in_batch: 0}, card: nil, result: nil} = view
+      assert view.picked == nil
+      assert wanted(step, 6, nil, nil, %{}, %{}) == [{:cards, "a", 1, 1}, {:cards, "a", 2, 0}]
+
+      # it comes, dealt for this cut
+      cards = %{{"a", "1.1"} => ai(placed(batch(13, 2), 3, "Pattern matching"))}
+      view = SessionCards.view(step, at(step, 6), @minutes, %{}, cards, %{})
+      assert view.card.idea == "Idea 13."
+      assert wanted(step, 6, nil, nil, %{}, cards) == [{:cards, "a", 2, 0}]
+    end
+
+    test "a stored batch dealt for another topic is asked for again", %{step: step} do
+      # the topic list changed under it: "1.1" was dealt for another topic
+      step =
+        put_in(
+          step.coach["cards"]["1.1"],
+          TopicCards.to_map(placed(batch(3, 2), 3, "Basics"))
+        )
+
+      view = SessionCards.view(step, at(step, 6), @minutes, %{}, %{}, %{})
+
+      assert %{card: nil, result: nil, picked: nil} = view
+      assert view.tally == %{right: 0, answered: 0}
+      assert wanted(step, 6, nil, nil, %{}, %{}) == [{:cards, "a", 1, 1}, {:cards, "a", 2, 0}]
+    end
+
+    test "a batch this page asked for that doesn't hold the card is the standard one", %{
+      step: step
+    } do
+      # asked for here before the cut moved: it isn't asked for again
+      cards = %{
+        {"a", "1.1"} => %Result{
+          status: :ai,
+          value: placed(batch(4, 3), 4, "Pattern matching"),
+          model: "m"
+        }
+      }
+
+      view = SessionCards.view(step, at(step, 6), @minutes, %{}, cards, %{})
+
+      assert view.card.check == nil
+      assert view.card.task =~ "pattern matching"
+      assert %Result{status: :fallback, reason: :unavailable} = view.result
+      assert view.picked == nil
+      assert wanted(step, 6, nil, nil, %{}, cards) == [{:cards, "a", 2, 0}]
+
+      # a failed call keeps its own reason
+      failed = %{
+        {"a", "1.1"} => %Result{
+          status: :cached,
+          value: placed(batch(4, 3), 4, "Pattern matching"),
+          reason: :timeout
+        }
+      }
+
+      assert %Result{status: :fallback, reason: :timeout} =
+               SessionCards.view(step, at(step, 6), @minutes, %{}, failed, %{}).result
     end
   end
 

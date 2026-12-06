@@ -21,6 +21,7 @@ defmodule UformWeb.TodaySessionCardsTest do
   alias Uform.LLM.Fake
   alias Uform.{Paths, Profiles, Repo}
   alias Uform.Paths.PathStep
+  alias UformWeb.CoachText
 
   setup :register_and_log_in_user
 
@@ -308,6 +309,59 @@ defmodule UformWeb.TodaySessionCardsTest do
     assert_receive {:llm_call, :step_syllabus, _}, 2_000
     settle(view)
     assert calls(:topic_cards) == 0
+  end
+
+  @tag :capture_log
+  test "a model call that crashes shows the standard session", %{
+    conn: conn,
+    scope: scope,
+    step: step
+  } do
+    coach_notes_fixture(scope)
+    forget(scope, step)
+    script_llm(self(), %{step_syllabus: fn _ -> raise "boom" end})
+    {:ok, view, _html} = live(conn, ~p"/today")
+
+    assert_receive {:llm_call, :step_syllabus, _}, 2_000
+    settle(view)
+
+    assert has_element?(view, "#session-card-badge[data-status=fallback]", "Standard session")
+    assert has_element?(view, "#session-card-badge", CoachText.reason(:unavailable))
+    assert has_element?(view, "#session-card-topic", "Getting started")
+    assert has_element?(view, "#session-card-reflect")
+    assert calls(:topic_cards) == 0
+  end
+
+  # The facade catches a crash in the model call (above), so Today's own
+  # crash path runs only when the coach task itself dies, a coach bug. An
+  # answer whose model can't be stored as JSON makes the task raise as it
+  # stores the cards.
+  @tag :capture_log
+  test "a cards task that dies shows the standard session", %{
+    conn: conn,
+    scope: scope,
+    step: step
+  } do
+    coach_notes_fixture(scope)
+    forget(scope, step, "0.0")
+
+    script_llm(self(), %{
+      topic_cards: fn request ->
+        {:ok, response} = Fake.complete(request)
+        {:ok, %{response | model: {:not, :json}}}
+      end
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/today")
+
+    assert_receive {:llm_call, :topic_cards, _}, 2_000
+    settle(view)
+
+    assert has_element?(view, "#session-card-badge[data-status=fallback]", "Standard session")
+    assert has_element?(view, "#session-card-badge", CoachText.reason(:unavailable))
+    assert has_element?(view, "#session-card-topic", "Getting started")
+    refute has_element?(view, "#session-card-check")
+    refute Map.has_key?(stored_cards(scope, step), "0.0")
   end
 
   test "an invalid cards answer shows the standard session", %{

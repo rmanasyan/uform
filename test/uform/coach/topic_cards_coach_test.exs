@@ -72,6 +72,9 @@ defmodule Uform.Coach.TopicCardsCoachTest do
     assert stored["model"] == model
     assert {:ok, _, _} = DateTime.from_iso8601(stored["at"])
     assert length(stored["cards"]) == length(cards)
+    # where the batch sits: its first card's place in the topic, and the topic
+    assert stored["first"] == 0
+    assert stored["topic"] == "Everything"
 
     right = [
       "A change to an assign the template uses",
@@ -88,6 +91,36 @@ defmodule Uform.Coach.TopicCardsCoachTest do
              Coach.cached_cards(stored_step, 0, 0)
 
     assert Coach.cached_cards(stored_step, 0, 1) == nil
+  end
+
+  test "a later batch is placed at its first card", %{scope: scope, big: big} do
+    LLMFixtures.script_llm(self(), %{})
+    minutes = Uform.Profiles.get_profile(scope).session_minutes
+    [size | _] = big.est_minutes |> Syllabus.total_sessions(minutes) |> Syllabus.batches()
+
+    assert {:ok, %Result{status: :ai, value: %TopicCards{first: ^size, topic: "Everything"}}} =
+             Coach.topic_cards(scope, big.id, 0, 1)
+
+    assert {:ok, %{coach: %{"cards" => %{"0.1" => %{"first" => ^size, "topic" => "Everything"}}}}} =
+             Paths.get_step(scope, big.id)
+  end
+
+  test "a failure doesn't return a batch stored for another topic", %{scope: scope, big: big} do
+    LLMFixtures.script_llm(self(), %{})
+    {:ok, _} = Coach.topic_cards(scope, big.id, 0, 0)
+    {:ok, %{coach: %{"cards" => %{"0.0" => stored}}}} = Paths.get_step(scope, big.id)
+
+    {:ok, _} =
+      Paths.put_step_coach_in(scope, big.id, ["cards", "0.0"], %{stored | "topic" => "Other"})
+
+    LLMFixtures.script_llm(self(), %{topic_cards: fn _ -> LLMFixtures.error(:overloaded) end})
+
+    assert {:ok,
+            %Result{
+              status: :fallback,
+              reason: :overloaded,
+              value: %TopicCards{first: 0, topic: "Everything", cards: [%{check: nil} | _]}
+            }} = Coach.topic_cards(scope, big.id, 0, 0)
   end
 
   test "the prompt lists this topic's earlier tasks", %{scope: scope, big: big} do
@@ -132,8 +165,12 @@ defmodule Uform.Coach.TopicCardsCoachTest do
   } do
     LLMFixtures.script_llm(self(), %{topic_cards: fn _ -> LLMFixtures.error(:throttled) end})
 
-    assert {:ok, %Result{status: :fallback, reason: :throttled, value: %TopicCards{cards: cards}}} =
-             Coach.topic_cards(scope, big.id, 0, 0)
+    assert {:ok,
+            %Result{
+              status: :fallback,
+              reason: :throttled,
+              value: %TopicCards{cards: cards, first: 0, topic: "Everything"}
+            }} = Coach.topic_cards(scope, big.id, 0, 0)
 
     assert [%{kind: :try, check: nil, doc_url: "", idea: "Learn it all."} | _] = cards
     # the coach's topic, mid-sentence in lower case
@@ -213,6 +250,43 @@ defmodule Uform.Coach.TopicCardsCoachTest do
 
     test "refuses a card with nothing stored with :bad_choice", %{scope: scope, big: big} do
       assert Coach.record_answer(scope, big.id, 0, 4, 0) == {:error, :bad_choice}
+    end
+
+    test "refuses a card whose batch was dealt for another topic", %{scope: scope, big: big} do
+      {:ok, %{coach: %{"cards" => %{"0.0" => stored}}}} = Paths.get_step(scope, big.id)
+
+      {:ok, _} =
+        Paths.put_step_coach_in(scope, big.id, ["cards", "0.0"], %{stored | "topic" => "Other"})
+
+      assert Coach.record_answer(scope, big.id, 0, 0, 0) == {:error, :bad_choice}
+    end
+
+    test "checks the pick against the card at its place in the topic", %{scope: scope, big: big} do
+      minutes = Uform.Profiles.get_profile(scope).session_minutes
+      [size | _] = big.est_minutes |> Syllabus.total_sessions(minutes) |> Syllabus.batches()
+
+      # batch 1 dealt one card early (another cut): card `size` is its second,
+      # the one with three choices
+      card = fn choices ->
+        %{
+          "kind" => "practise",
+          "idea" => "i",
+          "task" => "t",
+          "doc_url" => "",
+          "check" => %{"question" => "q", "choices" => choices, "answer" => 0, "why" => "w"}
+        }
+      end
+
+      batch = %{
+        "cards" => [card.(~w(a b c d)), card.(~w(a b c)), card.(~w(a b c d))],
+        "first" => size - 1,
+        "topic" => "Everything"
+      }
+
+      {:ok, _} = Paths.put_step_coach_in(scope, big.id, ["cards", "0.1"], batch)
+
+      assert Coach.record_answer(scope, big.id, 0, size, 3) == {:error, :bad_choice}
+      assert {:ok, _} = Coach.record_answer(scope, big.id, 0, size, 2)
     end
 
     test "another user's step is :not_found", %{big: big} do

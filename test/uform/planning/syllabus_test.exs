@@ -57,6 +57,21 @@ defmodule Uform.Planning.SyllabusTest do
     end
   end
 
+  describe "first_card/2" do
+    test "the card a batch starts at, in its topic" do
+      assert Syllabus.first_card(5, 0) == 0
+      assert Syllabus.first_card(5, 1) == 3
+      assert Syllabus.first_card(9, 2) == 6
+    end
+
+    test "agrees with locate/2 for every batch" do
+      for sessions <- 1..20, batch <- 0..(length(Syllabus.batches(sessions)) - 1) do
+        first = Syllabus.first_card(sessions, batch)
+        assert %{batch: ^batch, in_batch: 0} = Syllabus.locate([sessions], first)
+      end
+    end
+  end
+
   describe "next_batch/2" do
     test "next in the topic, then the next topic, then nil" do
       assert Syllabus.next_batch([3, 5], Syllabus.locate([3, 5], 0)) == {1, 0}

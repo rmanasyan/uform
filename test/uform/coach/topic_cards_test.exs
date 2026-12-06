@@ -171,6 +171,38 @@ defmodule Uform.Coach.TopicCardsTest do
     assert TopicCards.load(%{}) == %TopicCards{cards: []}
   end
 
+  test "where a batch was dealt survives to_map and load" do
+    cards = %{fixture() | first: 3, topic: "Joins"}
+    map = TopicCards.to_map(cards)
+
+    assert %{"first" => 3, "topic" => "Joins"} = map
+    assert TopicCards.load(map |> Jason.encode!() |> Jason.decode!()) == cards
+    # stored before batches were placed
+    assert %TopicCards{first: nil, topic: nil} =
+             TopicCards.load(Map.drop(map, ["first", "topic"]))
+  end
+
+  describe "card_at/4" do
+    test "reads a placed batch by the card's place in the topic" do
+      cards = %{fixture() | first: 3, topic: "Joins"}
+      [_, second | _] = cards.cards
+
+      assert TopicCards.card_at(cards, "Joins", 4, 0) == {:ok, second}
+
+      for {title, card} <- [{"Joins", 2}, {"Joins", 7}, {"Indexes", 4}] do
+        assert TopicCards.card_at(cards, title, card, 1) == :not_dealt
+      end
+    end
+
+    test "reads a batch stored before placement at its place in the batch" do
+      cards = fixture()
+      [_, second | _] = cards.cards
+
+      assert TopicCards.card_at(cards, "Anything", 9, 1) == {:ok, second}
+      assert TopicCards.card_at(cards, "Anything", 9, 4) == :short
+    end
+  end
+
   test "a card with no check survives to_map and load" do
     cards = %TopicCards{
       cards: [struct!(TopicCards.Card, kind: :use, idea: "i", task: "t", doc_url: "")]

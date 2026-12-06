@@ -95,7 +95,8 @@ defmodule Uform.ProfilesFixtures do
 
   The topics are the standard phases (`Uform.Coach.Fallback.syllabus/2`)
   stored as the coach's (`"model" => "fixture"`), fitted to the step's
-  sessions at the profile's session length. Each card names its place
+  sessions at the profile's session length. Each batch is placed as the
+  coach places it (`"first"`, `"topic"`), and each card names its place
   ("The idea for topic 2, session 1.") and has a quick check whose right
   answer is choice 1.
   """
@@ -111,7 +112,12 @@ defmodule Uform.ProfilesFixtures do
             b <- 0..(length(Syllabus.batches(topic.sessions)) - 1),
             into: %{} do
           {Syllabus.batch_key(t, b),
-           %{"cards" => fixture_cards(t, topic.sessions, b), "model" => "fixture"}}
+           %{
+             "cards" => fixture_cards(t, topic.sessions, b),
+             "first" => Syllabus.first_card(topic.sessions, b),
+             "topic" => topic.title,
+             "model" => "fixture"
+           }}
         end
 
       {:ok, _} =
@@ -125,7 +131,7 @@ defmodule Uform.ProfilesFixtures do
   end
 
   defp fixture_cards(topic, topic_sessions, batch) do
-    first = topic_sessions |> Syllabus.batches() |> Enum.take(batch) |> Enum.sum()
+    first = Syllabus.first_card(topic_sessions, batch)
 
     for {kind, n} <- topic_sessions |> Syllabus.kinds(batch) |> Enum.with_index(first) do
       place = "topic #{topic + 1}, session #{n + 1}"

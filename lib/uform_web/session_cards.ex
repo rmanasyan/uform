@@ -22,6 +22,16 @@ defmodule UformWeb.SessionCards do
   `"answers"`), which every load re-reads, so nothing stored is copied into
   them. A map's entry wins over the stored one, except for an answer: the
   first pick stands, so a stored one wins.
+
+  A batch is keyed by where it falls as the topic is cut now, but a new
+  session length or a replan moves the cuts, so each card is read by its
+  place in the topic from the batch that says it holds it
+  (`Uform.Coach.TopicCards.card_at/4`). A stored batch that doesn't hold the
+  card (dealt for other cards, or another topic) counts as absent and is
+  asked for again. One this page asked for isn't asked for again, which
+  could repeat the call without end, so its card is the standard session.
+  An answer shows only on a card read that way, from a batch dealt for its
+  topic.
   """
 
   alias Uform.Coach
@@ -55,7 +65,8 @@ defmodule UformWeb.SessionCards do
     * `tally`: the topic's answers so far;
     * `result`: where the card came from, for the badge: its batch's result,
       or the topic list's when that is a fallback (whose cards are the
-      standard session, `Uform.Coach.Fallback.cards/3`).
+      standard session, `Uform.Coach.Fallback.cards/3`), or a `:fallback`
+      with the reason when its batch lacks it.
 
   `:loading` while the step has no topic list yet.
   """
@@ -67,15 +78,15 @@ defmodule UformWeb.SessionCards do
         topics = topics(step, session_minutes, syllabus)
         slot = slot(step, remaining, session_minutes, topics)
         topic = Enum.at(topics, slot.topic)
-        {result, card} = card(step, slot, topic, syllabus, cards)
+        {result, card, dealt?} = card(step, slot, topic, syllabus, cards)
 
         %{
           slot: slot,
           topic_title: topic.title,
           topic_count: length(topics),
           card: card,
-          picked: answer(step, slot.topic, slot.card, answers),
-          tally: tally(step, slot, cards, answers),
+          picked: if(dealt?, do: answer(step, slot.topic, slot.card, answers)),
+          tally: tally(step, slot, topic.title, cards, answers),
           result: result
         }
 
@@ -97,7 +108,9 @@ defmodule UformWeb.SessionCards do
   A topic list is wanted when it is absent: in no map and not stored on the
   step. A batch is wanted when it is absent and its step's topic list is
   known and the coach's: a fallback list's cards are the standard session,
-  so nothing is asked for them. Anything on its way is absent from neither.
+  so nothing is asked for them. A batch is absent when it's in no map and
+  no stored batch holds the card it's wanted for (the current card, or the
+  next batch's first). Anything on its way is absent from neither.
   """
   @spec wanted(
           PathStep.t(),
@@ -163,25 +176,39 @@ defmodule UformWeb.SessionCards do
         topics = topics(step, session_minutes, syllabus)
         slot = slot(step, remaining, session_minutes, topics)
 
-        for {topic, batch} <- batches.(topics, slot),
-            absent?(step, topic, batch, cards),
-            do: {:cards, step.id, topic, batch}
+        for place <- batches.(topics, slot),
+            absent?(step, Enum.at(topics, place.topic).title, place, cards),
+            do: {:cards, step.id, place.topic, place.batch}
 
       _loading_or_fallback ->
         []
     end
   end
 
+  # A place is a card's: its `topic`, `card` (in the topic), `batch` and
+  # `in_batch`, as a slot has them.
   defp batch_and_next(topics, slot) do
     sessions = Enum.map(topics, & &1.sessions)
-    [{slot.topic, slot.batch} | List.wrap(Syllabus.next_batch(sessions, slot))]
+
+    case Syllabus.next_batch(sessions, slot) do
+      {topic, batch} -> [slot, first_place(Enum.at(sessions, topic), topic, batch)]
+      nil -> [slot]
+    end
   end
 
-  defp batch_only(_topics, slot), do: [{slot.topic, slot.batch}]
+  defp batch_only(_topics, slot), do: [slot]
 
-  defp absent?(step, topic, batch, cards) do
-    not Map.has_key?(cards, {step.id, Syllabus.batch_key(topic, batch)}) and
-      Coach.cached_cards(step, topic, batch) == nil
+  defp first_place(topic_sessions, topic, batch),
+    do: %{
+      topic: topic,
+      batch: batch,
+      card: Syllabus.first_card(topic_sessions, batch),
+      in_batch: 0
+    }
+
+  defp absent?(step, title, place, cards) do
+    not Map.has_key?(cards, {step.id, Syllabus.batch_key(place.topic, place.batch)}) and
+      stored_card(step, title, place) == :absent
   end
 
   ## Where the session sits
@@ -195,11 +222,39 @@ defmodule UformWeb.SessionCards do
     end
   end
 
-  # A batch's result: this page's call, else the stored batch.
-  defp batch(%PathStep{id: id} = step, topic, batch, cards) do
-    case Map.fetch(cards, {id, Syllabus.batch_key(topic, batch)}) do
-      {:ok, state} -> shown(state)
-      :error -> Coach.cached_cards(step, topic, batch)
+  # The card at `place` of the topic titled `title`, read from this page's
+  # call for its batch, else from the stored batch:
+  #
+  #   * `{:ok, result, card}`: the batch holds it;
+  #   * `{:standard, reason}`: the card is the standard session, the batch
+  #     lacking it (a call's dealt for other cards, or one stored before
+  #     batches were placed that is short of it);
+  #   * `:absent`: nothing yet: the call is on its way, or nothing stored
+  #     holds the card, and `wanted/7` asks for it.
+  defp dealt(%PathStep{id: id} = step, title, place, cards) do
+    case Map.fetch(cards, {id, Syllabus.batch_key(place.topic, place.batch)}) do
+      {:ok, state} -> called_card(shown(state), title, place)
+      :error -> stored_card(step, title, place)
+    end
+  end
+
+  defp called_card(nil, _title, _place), do: :absent
+
+  defp called_card(%Result{value: %TopicCards{} = batch} = result, title, place) do
+    case TopicCards.card_at(batch, title, place.card, place.in_batch) do
+      {:ok, card} -> {:ok, result, card}
+      _not_dealt_or_short -> {:standard, result.reason || :unavailable}
+    end
+  end
+
+  defp stored_card(step, title, place) do
+    with %Result{value: batch} = result <- Coach.cached_cards(step, place.topic, place.batch),
+         {:ok, card} <- TopicCards.card_at(batch, title, place.card, place.in_batch) do
+      {:ok, result, card}
+    else
+      nil -> :absent
+      :not_dealt -> :absent
+      :short -> {:standard, :unavailable}
     end
   end
 
@@ -217,24 +272,24 @@ defmodule UformWeb.SessionCards do
 
   ## The card
 
+  # The card's result, the card, and whether a batch dealt it (so its answer
+  # may show).
   defp card(step, slot, topic, %Result{status: :fallback} = syllabus, _cards),
-    do: {syllabus, standard_card(step, slot, topic)}
+    do: {syllabus, standard_card(step, slot, topic), false}
 
   defp card(step, slot, topic, _syllabus, cards) do
-    case batch(step, slot.topic, slot.batch, cards) do
-      %Result{value: %TopicCards{cards: batch}} = result ->
-        case Enum.at(batch, slot.in_batch) do
-          nil -> {%Result{status: :fallback}, standard_card(step, slot, topic)}
-          card -> {result, card}
-        end
+    case dealt(step, topic.title, slot, cards) do
+      {:ok, result, card} ->
+        {result, card, true}
 
-      nil ->
-        {nil, nil}
+      {:standard, reason} ->
+        {%Result{status: :fallback, reason: reason}, standard_card(step, slot, topic), false}
+
+      :absent ->
+        {nil, nil, false}
     end
   end
 
-  # A batch stored for another session length can be short of the card now
-  # dealt to it; that session is the standard one.
   defp standard_card(step, slot, topic) do
     kinds = Syllabus.kinds(slot.topic_sessions, slot.batch)
     step |> Fallback.cards(topic, kinds) |> Map.fetch!(:cards) |> Enum.at(slot.in_batch)
@@ -247,27 +302,18 @@ defmodule UformWeb.SessionCards do
     if is_integer(stored), do: stored, else: Map.get(answers, {step.id, topic, card})
   end
 
-  # Right out of answered, over the topic's cards whose check is known.
-  defp tally(step, %{topic: topic, topic_sessions: sessions}, cards, answers) do
+  # Right out of answered, over the topic's cards whose check is known, each
+  # read as `view/6` reads the current one.
+  defp tally(step, %{topic: topic, topic_sessions: sessions}, title, cards, answers) do
     marks =
       for card <- 0..(sessions - 1)//1,
           index <- [answer(step, topic, card, answers)],
           is_integer(index),
-          %{answer: right} <- [check(step, topic, sessions, card, cards)],
+          place = %{Syllabus.locate([sessions], card) | topic: topic},
+          {:ok, _result, %{check: %{answer: right}}} <- [dealt(step, title, place, cards)],
           do: index == right
 
     %{right: Enum.count(marks, & &1), answered: length(marks)}
-  end
-
-  defp check(step, topic, sessions, card, cards) do
-    %{batch: b, in_batch: i} = Syllabus.locate([sessions], card)
-
-    with %Result{value: %TopicCards{cards: batch}} <- batch(step, topic, b, cards),
-         %{check: %{} = check} <- Enum.at(batch, i) do
-      check
-    else
-      _ -> nil
-    end
   end
 
   defp count(text) when is_binary(text) do

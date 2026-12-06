@@ -71,6 +71,8 @@ coach: {
 }
 ```
 
+Each stored batch also records where it was dealt: `"first"` (the card in its topic that the batch starts at) and `"topic"` (the topic's title at write time). A new session length or a replan moves the batch cuts, so a card is read by its place in the topic (`card - first`). A stored batch that doesn't hold the card, or was dealt for another topic, counts as absent and is fetched again. An answer shows only on a card read that way.
+
 `put_step_coach/3` merges only top-level keys, and a batch and its prefetch can finish together. So writes to `syllabus`, `cards` and `answers` go through a new function, `Paths.put_step_coach_in(scope, step_id, path, value)`. It sets one nested key in a single `UPDATE … SET coach = jsonb_set(…)` and is scoped to the user like `get_step/2`. Each batch has its own key, so two writes never touch the same key.
 
 ### Pure core: `Uform.Planning.Syllabus` (`lib/uform/planning/`)

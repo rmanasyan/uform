@@ -13,6 +13,13 @@ defmodule Uform.Coach.TopicCards do
 
   The schema has no nulls: "no link" is `doc_url: ""`. `check` is nil only in a
   fallback card built by code.
+
+  A batch also says where it was dealt, so a card is never read for a place
+  it wasn't written for once the topic is cut differently (a new session
+  length, a replan): `first`, the card in the topic its first card is, and
+  `topic`, the topic's title. Code sets both (`Uform.Coach.topic_cards/4`);
+  they are nil after `parse/2` and on a batch stored before they existed.
+  `card_at/4` reads a card through them.
   """
 
   use Ecto.Schema
@@ -25,6 +32,9 @@ defmodule Uform.Coach.TopicCards do
 
   @primary_key false
   embedded_schema do
+    field :first, :integer
+    field :topic, :string
+
     embeds_many :cards, Card, primary_key: false do
       field :kind, Ecto.Enum, values: [:try, :practise, :use]
       field :idea, :string
@@ -40,7 +50,11 @@ defmodule Uform.Coach.TopicCards do
     end
   end
 
-  @type t :: %__MODULE__{cards: [map()]}
+  @type t :: %__MODULE__{
+          cards: [map()],
+          first: non_neg_integer() | nil,
+          topic: String.t() | nil
+        }
 
   @doc """
   The JSON schema the model's answer must fit. Properties go out in order
@@ -102,8 +116,10 @@ defmodule Uform.Coach.TopicCards do
 
   @doc ~S|A JSON-safe map with string keys, for storing in `coach["cards"][key]`.|
   @spec to_map(t()) :: map()
-  def to_map(%__MODULE__{cards: cards}) do
+  def to_map(%__MODULE__{cards: cards, first: first, topic: topic}) do
     %{
+      "first" => first,
+      "topic" => topic,
       "cards" =>
         for c <- cards do
           %{
@@ -119,11 +135,14 @@ defmodule Uform.Coach.TopicCards do
 
   @doc """
   Rebuilds cards from a stored map, unchecked. A stored map was valid when it
-  was saved; missing keys fall back to empty values.
+  was saved; missing keys fall back to empty values (`first` and `topic` to
+  nil).
   """
   @spec load(map()) :: t()
   def load(%{} = map) do
     %__MODULE__{
+      first: if(is_integer(map["first"]), do: map["first"]),
+      topic: if(is_binary(map["topic"]), do: map["topic"]),
       cards:
         for c <- list(map["cards"]) do
           struct!(__MODULE__.Card,
@@ -136,6 +155,40 @@ defmodule Uform.Coach.TopicCards do
         end
     }
   end
+
+  @doc """
+  Card `card` (from 0, in its topic) of the topic titled `title`, from this
+  batch:
+
+    * `{:ok, card}` when the batch holds it: it was dealt for that topic and
+      from `first` to `first + length - 1`;
+    * `:not_dealt` when it was dealt for another topic or other cards;
+    * `:short` for a batch stored before `first` existed, read as it always
+      was, at `in_batch` (the card's place in its batch as the topic is cut
+      now), when it has nothing there.
+  """
+  @spec card_at(t(), String.t(), non_neg_integer(), non_neg_integer()) ::
+          {:ok, map()} | :not_dealt | :short
+  def card_at(%__MODULE__{first: nil, cards: cards}, _title, _card, in_batch) do
+    case Enum.at(cards, in_batch) do
+      nil -> :short
+      found -> {:ok, found}
+    end
+  end
+
+  def card_at(%__MODULE__{first: first, topic: topic, cards: cards}, title, card, _in_batch) do
+    if topic == title and card >= first and card < first + length(cards),
+      do: {:ok, Enum.at(cards, card - first)},
+      else: :not_dealt
+  end
+
+  @doc """
+  Whether this batch was dealt for the topic titled `title`. A batch stored
+  before batches were placed is taken as its key's topic's.
+  """
+  @spec for_topic?(t(), String.t()) :: boolean()
+  def for_topic?(%__MODULE__{first: nil}, _title), do: true
+  def for_topic?(%__MODULE__{topic: topic}, title), do: topic == title
 
   defp check_map(nil), do: nil
 
