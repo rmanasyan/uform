@@ -50,6 +50,8 @@ config :phoenix_live_view,
 config :uform, Uform.Mailer, adapter: Swoosh.Adapters.Local
 
 # Purges expired guest users once a day (disabled in test).
+config :uform, Uform.Accounts.GuestReaper, enabled: true, interval: :timer.hours(24)
+
 # The LLM layer (see Uform.LLM). The key, model and budget come from config/runtime.exs.
 config :uform, :llm,
   adapter: Uform.LLM.Anthropic,
@@ -58,9 +60,9 @@ config :uform, :llm,
   receive_timeout_ms: 18_000,
   retry_delay_ms: 1_000,
   max_retry_delay_ms: 4_000,
-  req_options: []
-
-config :uform, Uform.Accounts.GuestReaper, enabled: true, interval: :timer.hours(24)
+  req_options: [],
+  timeout_ms: 20_000,
+  circuit: true
 
 # Configure esbuild (the version is required)
 config :esbuild,

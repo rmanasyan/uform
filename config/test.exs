@@ -32,6 +32,9 @@ config :uform, Uform.Accounts.GuestReaper, enabled: false
 
 # LLM calls in tests go through Req.Test stubs, with no retry delay.
 config :uform, :llm,
+  adapter: Uform.LLM.Mock,
+  timeout_ms: 500,
+  circuit: false,
   retry_delay_ms: 0,
   req_options: [plug: {Req.Test, Uform.LLM.Anthropic}, retry_log_level: false]
 

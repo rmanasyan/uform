@@ -42,6 +42,8 @@ defmodule Uform.LLM.Anthropic do
         json: body(request, config[:model], fallback?),
         headers: headers(key, fallback?),
         receive_timeout: config[:receive_timeout_ms],
+        # retry/3 reads the raw body to spot a spend cap, so it must not be gzipped
+        compressed: false,
         retry: &retry(&1, &2, config),
         max_retries: 2
       ]
@@ -130,7 +132,7 @@ defmodule Uform.LLM.Anthropic do
         status == 429 and error_code(body) == "enforced_spend_limit_reached" -> :budget_exceeded
         status == 429 -> :rate_limited
         status in [401, 403] -> :unauthorized
-        status in [400, 404, 413] -> :bad_request
+        status in 400..499 -> :bad_request
         status == 529 -> :overloaded
         status == 504 -> :timeout
         true -> :unavailable

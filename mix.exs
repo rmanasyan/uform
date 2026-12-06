@@ -72,6 +72,7 @@ defmodule Uform.MixProject do
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test]},
+      {:fuse, "~> 2.5"},
       {:mox, "~> 1.3", only: :test}
     ]
   end

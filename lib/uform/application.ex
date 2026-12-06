@@ -6,15 +6,19 @@ defmodule Uform.Application do
   use Application
 
   alias Uform.Accounts.GuestReaper
+  alias Uform.LLM.Circuit
 
   @impl true
   def start(_type, _args) do
+    Circuit.install(:uform_llm)
+
     children =
       [
         UformWeb.Telemetry,
         Uform.Repo,
         {DNSCluster, query: Application.get_env(:uform, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Uform.PubSub},
+        {Task.Supervisor, name: Uform.TaskSupervisor},
         # Start to serve requests, typically the last entry
         UformWeb.Endpoint
       ]

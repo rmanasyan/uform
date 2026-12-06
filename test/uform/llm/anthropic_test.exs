@@ -65,6 +65,15 @@ defmodule Uform.LLM.AnthropicTest do
     assert {:ok, %{json: %{"a" => 1}}} = Anthropic.complete(request(), opts())
   end
 
+  test "asks for an uncompressed body so the spend-cap check can read it" do
+    Req.Test.expect(Anthropic, fn conn ->
+      assert Plug.Conn.get_req_header(conn, "accept-encoding") == []
+      Req.Test.json(conn, ok_body())
+    end)
+
+    assert {:ok, _} = Anthropic.complete(request(), opts())
+  end
+
   test "server_fallback: false sends no beta header and no fallbacks key" do
     Req.Test.expect(Anthropic, fn conn ->
       {:ok, raw, conn} = Plug.Conn.read_body(conn)
@@ -107,7 +116,8 @@ defmodule Uform.LLM.AnthropicTest do
       {403, "permission_error", :unauthorized},
       {400, "invalid_request_error", :bad_request},
       {404, "not_found_error", :bad_request},
-      {413, "request_too_large", :bad_request}
+      {413, "request_too_large", :bad_request},
+      {422, "invalid_request_error", :bad_request}
     ]
 
     for {status, type, reason} <- cases do

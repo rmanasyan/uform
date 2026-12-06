@@ -37,7 +37,7 @@ defmodule Uform.LLM.Request do
           prompt: String.t(),
           schema: map(),
           max_tokens: pos_integer(),
-          user_id: integer() | nil,
+          user_id: Ecto.UUID.t() | nil,
           effort: :low | :medium,
           parse: (map() -> {:ok, term()} | {:error, term()})
         }

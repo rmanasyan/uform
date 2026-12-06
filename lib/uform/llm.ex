@@ -2,13 +2,190 @@ defmodule Uform.LLM do
   @moduledoc """
   The one door to a language model.
 
-  This module is the behaviour every adapter implements (`Uform.LLM.Anthropic`,
-  `Uform.LLM.Fake`). Requests and answers are plain structs, so callers never see
-  an HTTP detail.
+  The behaviour is what every adapter implements (`Uform.LLM.Anthropic`,
+  `Uform.LLM.Fake`). `ask/1` is the facade the app calls. In order it:
+
+    1. refuses when today's token budget is spent (`:budget_exceeded`);
+    2. refuses while the circuit is open (`:circuit_open`);
+    3. runs the adapter in a supervised task under a deadline (`:timeout`,
+       or `:unavailable` if the task crashes);
+    4. validates the answer with the request's `parse` (`:invalid_output`);
+    5. melts the circuit on transport-level failures;
+    6. writes one `llm_calls` row per ask, fast-fails included.
+
+  The adapter call, the parse and the row of a call that finishes are done by
+  the inner task. The caller writes the row for a fast-fail, a timeout or a
+  crash, since the task never got to. The whole ask runs in a
+  `[:uform, :llm, :call]` telemetry span.
   """
 
-  alias Uform.LLM.{Error, Request, Response}
+  require Logger
+
+  alias Uform.LLM.{Circuit, Error, Request, Response, Usage}
+
+  @circuit :uform_llm
 
   @doc "Runs one request and returns the decoded answer, or an error with a reason."
   @callback complete(Request.t()) :: {:ok, Response.t()} | {:error, Error.t()}
+
+  @doc """
+  Asks the model. Never raises for a model failure: it returns
+  `{:error, %Uform.LLM.Error{}}` with the reason.
+  """
+  @spec ask(Request.t()) :: {:ok, Response.t()} | {:error, Error.t()}
+  def ask(%Request{} = request) do
+    :telemetry.span([:uform, :llm, :call], %{kind: request.kind}, fn ->
+      result = run(request)
+      {result, measurements(result), metadata(request, result)}
+    end)
+  end
+
+  @doc "True when the chaos adapter should replace the real one (see `Uform.LLM.Chaos`)."
+  @spec chaos_enabled?() :: boolean()
+  def chaos_enabled?, do: config(:chaos_enabled) == true
+
+  defp run(request) do
+    cond do
+      over_budget?() ->
+        fast_fail(request, :budget_exceeded)
+
+      config(:circuit) == true and Circuit.ask(@circuit) == :blown ->
+        fast_fail(request, :circuit_open)
+
+      true ->
+        call(request)
+    end
+  end
+
+  defp over_budget? do
+    case config(:daily_token_budget) do
+      budget when is_integer(budget) -> Usage.tokens_on(Date.utc_today()) >= budget
+      _ -> false
+    end
+  end
+
+  defp fast_fail(request, reason) do
+    error = Error.new(reason, model: config(:model))
+    record(request, {:error, error}, 0)
+    {:error, error}
+  end
+
+  defp call(request) do
+    started = now_ms()
+    adapter = config(:adapter)
+
+    task =
+      Task.Supervisor.async_nolink(Uform.TaskSupervisor, fn ->
+        result = complete_and_parse(adapter, request)
+        record(request, result, now_ms() - started)
+        result
+      end)
+
+    result =
+      case Task.yield(task, config(:timeout_ms)) || Task.shutdown(task, :brutal_kill) do
+        {:ok, result} ->
+          result
+
+        nil ->
+          failed(request, :timeout, started)
+
+        {:exit, _reason} ->
+          failed(request, :unavailable, started)
+      end
+
+    with {:error, %Error{} = error} <- result, true <- Error.melts?(error) do
+      Circuit.melt(@circuit)
+    end
+
+    result
+  end
+
+  # The inner task never got to write its row.
+  defp failed(request, reason, started) do
+    error = Error.new(reason, model: config(:model))
+    record(request, {:error, error}, now_ms() - started)
+    {:error, error}
+  end
+
+  defp complete_and_parse(adapter, request) do
+    case adapter.complete(request) do
+      {:ok, %Response{} = response} -> parse(request, response)
+      {:error, %Error{}} = error -> error
+    end
+  end
+
+  defp parse(request, response) do
+    case safe_parse(request.parse, response.json) do
+      {:ok, value} ->
+        {:ok, %{response | value: value}}
+
+      {:error, detail} ->
+        {:error,
+         Error.new(:invalid_output,
+           detail: detail,
+           model: response.model,
+           input_tokens: response.input_tokens,
+           output_tokens: response.output_tokens
+         )}
+    end
+  end
+
+  defp safe_parse(fun, json) do
+    case fun.(json) do
+      {:ok, _} = ok -> ok
+      {:error, _} = error -> error
+      other -> {:error, {:bad_parse_return, other}}
+    end
+  rescue
+    exception -> {:error, exception}
+  end
+
+  defp record(request, result, latency_ms) do
+    attrs =
+      case result do
+        {:ok, %Response{} = r} ->
+          %{
+            model: r.model,
+            input_tokens: r.input_tokens,
+            output_tokens: r.output_tokens,
+            outcome: :ok
+          }
+
+        {:error, %Error{} = e} ->
+          %{
+            model: e.model || config(:model),
+            input_tokens: e.input_tokens,
+            output_tokens: e.output_tokens,
+            outcome: :error,
+            error_reason: e.reason
+          }
+      end
+
+    attrs =
+      Map.merge(attrs, %{kind: request.kind, user_id: request.user_id, latency_ms: latency_ms})
+
+    case Usage.record(attrs) do
+      {:ok, _} ->
+        :ok
+
+      {:error, changeset} ->
+        Logger.warning("llm_calls row not written: #{inspect(changeset.errors)}")
+    end
+  end
+
+  defp measurements({:ok, %Response{} = r}),
+    do: %{input_tokens: r.input_tokens, output_tokens: r.output_tokens}
+
+  defp measurements({:error, %Error{} = e}),
+    do: %{input_tokens: e.input_tokens, output_tokens: e.output_tokens}
+
+  defp metadata(request, {:ok, %Response{} = r}),
+    do: %{kind: request.kind, outcome: :ok, reason: nil, model: r.model}
+
+  defp metadata(request, {:error, %Error{} = e}),
+    do: %{kind: request.kind, outcome: :error, reason: e.reason, model: e.model}
+
+  defp now_ms, do: System.monotonic_time(:millisecond)
+
+  defp config(key), do: :uform |> Application.get_env(:llm, []) |> Keyword.get(key)
 end
