@@ -14,7 +14,7 @@ defmodule Uform.Coach.TransferNotes do
   use Ecto.Schema
   import Ecto.Changeset
 
-  alias Uform.Coach.DocLinks
+  alias Uform.Coach.{DocLinks, Text}
 
   @actions [:keep, :shorten, :skip]
   @max_text 280
@@ -238,7 +238,7 @@ defmodule Uform.Coach.TransferNotes do
   defp strings(_, _), do: []
 
   defp text(value) when is_binary(value) do
-    value |> String.trim() |> String.slice(0, @max_text) |> String.trim_trailing()
+    value |> String.trim() |> Text.clamp(@max_text)
   end
 
   defp text(_), do: ""

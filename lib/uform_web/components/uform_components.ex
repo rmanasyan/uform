@@ -1277,8 +1277,8 @@ defmodule UformWeb.UformComponents do
 
   `result` is a `Uform.Coach.Result` holding `Uform.Coach.TransferNotes`,
   `:loading` (the badge over a skeleton the size of the compact answer), or
-  `{:loading, result}`, asking again: the earlier notes stay, dimmed, with
-  `aria-busy`, and "Ask again" keeps its colour with a turning arrow so focus
+  `{:loading, result}`, asking again: the earlier notes stay, at full strength, with
+  `aria-busy` and the spinners carrying the busy state, and "Ask again" keeps its colour with a turning arrow so focus
   stays on it. `minutes` is the step's estimate, for the suggestion's hours,
   and `skip_label` the label of the screen's skip control. `names` maps skill
   keys to names. All text is the model's, so it is escaped, and a link shows
@@ -1309,6 +1309,7 @@ defmodule UformWeb.UformComponents do
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <.ai_badge id={"#{@id}-badge"} status={@status} reason={@reason} />
         <.button
+          :if={@result != :loading}
           id={"#{@id}-refresh"}
           variant="ghost"
           size="sm"
@@ -1318,7 +1319,7 @@ defmodule UformWeb.UformComponents do
           aria-label={@step_name && gettext("Ask again: %{name}", name: @step_name)}
           data-busy-server
           class={[
-            "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink!",
+            "text-ai-soft-ink! not-disabled:hover:bg-ai-soft-ink/10! not-disabled:hover:text-ai-soft-ink! sm:-mr-3",
             @busy? && "cursor-progress"
           ]}
         >
@@ -1331,39 +1332,44 @@ defmodule UformWeb.UformComponents do
         </.button>
       </div>
       <%!-- the compact answer's shape: the suggestion, then two short blocks --%>
-      <div :if={@busy? and @notes == nil} class="mt-3 max-w-[65ch] space-y-4" aria-hidden="true">
+      <div :if={@busy? and @notes == nil} class="mt-3 max-w-[54ch] space-y-4" aria-hidden="true">
         <div class="space-y-2">
           <div class="skeleton skeleton-on-tint h-4 w-full" />
           <div class="skeleton skeleton-on-tint h-4 w-4/5" />
+          <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
         </div>
-        <div :for={lines <- [2, 2]} class="space-y-2">
+        <div :for={_ <- 1..2} class="space-y-2">
           <div class="skeleton skeleton-on-tint h-4 w-24" />
           <div class="skeleton skeleton-on-tint h-4 w-full" />
-          <div :if={lines == 2} class="skeleton skeleton-on-tint h-4 w-3/5" />
+          <div class="skeleton skeleton-on-tint h-4 w-3/5" />
+          <%!-- real blocks wrap to more lines on a phone --%>
+          <div class="skeleton skeleton-on-tint h-4 w-2/5 sm:hidden" />
         </div>
         <div class="skeleton skeleton-on-tint h-4 w-36" />
       </div>
       <div
         :if={@notes}
         class={[
-          "mt-3 max-w-[65ch] space-y-3 text-sm transition-opacity duration-(--motion-fast)",
-          @asking? && "opacity-60"
+          "mt-3 max-w-[54ch] space-y-3 text-sm"
         ]}
       >
-        <p :if={@adjust} id={"#{@id}-adjust"} class="text-pretty">{@adjust}</p>
+        <p :if={@adjust} id={"#{@id}-adjust"} class="text-pretty">
+          <.coach_text text={@adjust} />
+        </p>
         <div :if={@notes.micro_task} id={"#{@id}-task"}>
           <h4 class="font-medium">{gettext("Try this")}</h4>
-          <p class="mt-1 text-pretty">{@notes.micro_task}</p>
+          <p class="mt-1 text-pretty"><.coach_text text={CoachText.sentence(@notes.micro_task)} /></p>
         </div>
         <div :if={@first} id={"#{@id}-carries"}>
           <h4 class="font-medium">{gettext("Carries over")}</h4>
           <p class="mt-1 text-pretty">
-            {gettext("from")} {from_name(@first.from, @names)}: {@first.note}
+            {gettext("from")} {from_name(@first.from, @names)}: <.coach_text text={@first.note} />
           </p>
         </div>
         <div :if={@more?}>
           <.disclosure
             id={"#{@id}-more-toggle"}
+            class="text-ai-soft-ink! hover:text-ai-soft-ink!"
             aria-controls={"#{@id}-more"}
             phx-click={toggle_more(@id)}
           >
@@ -1374,7 +1380,7 @@ defmodule UformWeb.UformComponents do
               <h4 class="font-medium">{gettext("Also carries over")}</h4>
               <ul class="mt-1 space-y-1">
                 <li :for={item <- @more}>
-                  {gettext("from")} {from_name(item.from, @names)}: {item.note}
+                  {gettext("from")} {from_name(item.from, @names)}: <.coach_text text={item.note} />
                 </li>
               </ul>
             </div>
@@ -1421,7 +1427,6 @@ defmodule UformWeb.UformComponents do
       reason: reason && CoachText.reason(reason),
       notes: notes,
       busy?: busy?,
-      asking?: busy? and notes != nil,
       adjust: notes && CoachText.adjust(notes.adjust, assigns.minutes, assigns.skip_label),
       first: nil,
       more: [],
@@ -1450,6 +1455,33 @@ defmodule UformWeb.UformComponents do
     ]
   end
 
+  @doc """
+  The model's text with its Markdown code spans (`like this`) set in `<code>`.
+  The text is escaped like any other (HEEx interpolation, never `raw/1`), so
+  HTML inside a span stays text. Backticks that don't pair up stay as written.
+  """
+  attr :text, :string, required: true
+
+  def coach_text(assigns) do
+    assigns = assign(assigns, :segments, code_segments(assigns.text))
+
+    ~H"""
+    <span :for={{code?, part} <- @segments} class="contents" phx-no-format><code :if={code?} class="rounded-control bg-ai-soft-ink/10 px-1 py-0.5 font-mono text-[0.9em] break-words">{part}</code><span :if={!code?} class="contents">{part}</span></span>
+    """
+  end
+
+  # {code?, text} pieces. An odd number of pieces means every backtick has a
+  # partner; otherwise (or with an empty span) the text is one plain piece.
+  defp code_segments(text) do
+    parts = String.split(text, "`")
+    pairs = parts |> Enum.with_index() |> Enum.map(fn {part, i} -> {rem(i, 2) == 1, part} end)
+
+    if rem(length(parts), 2) == 1 and
+         not Enum.any?(pairs, fn {code?, part} -> code? and part == "" end),
+       do: pairs,
+       else: [{false, text}]
+  end
+
   defp toggle_more(id) do
     JS.toggle(to: "##{id}-more")
     |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "##{id}-more-toggle")
@@ -1464,7 +1496,7 @@ defmodule UformWeb.UformComponents do
     <div id={@id}>
       <h4 class="font-medium">{@title}</h4>
       <ul class="mt-1 list-disc space-y-1 pl-5">
-        <li :for={item <- @items}>{item}</li>
+        <li :for={item <- @items}><.coach_text text={item} /></li>
       </ul>
     </div>
     """

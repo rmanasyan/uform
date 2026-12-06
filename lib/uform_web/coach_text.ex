@@ -63,13 +63,23 @@ defmodule UformWeb.CoachText do
 
   defp join(parts), do: parts |> Enum.reject(&(&1 == "")) |> Enum.join(" ")
 
-  # The reason as a sentence of its own: trimmed, with a full stop if it has none.
-  defp sentence(text) when is_binary(text) do
+  @doc """
+  `text` as a sentence of its own: trimmed, its first letter capitalised, and a
+  full stop added unless it already ends in one (or in `…`, where a cut
+  left it). Blank gives `""`.
+  """
+  @spec sentence(term()) :: String.t()
+  def sentence(text) when is_binary(text) do
     case String.trim(text) do
-      "" -> ""
-      text -> if String.ends_with?(text, [".", "!", "?"]), do: text, else: text <> "."
+      "" ->
+        ""
+
+      text ->
+        {first, rest} = String.split_at(text, 1)
+        text = String.upcase(first) <> rest
+        if String.ends_with?(text, [".", "!", "?", "…"]), do: text, else: text <> "."
     end
   end
 
-  defp sentence(_), do: ""
+  def sentence(_), do: ""
 end

@@ -52,9 +52,30 @@ defmodule UformWeb.CoachTextTest do
                ~s|You may know this already. If so, skip it with "Skip".|
     end
 
+    test "a reason that starts its own sentence is capitalised" do
+      assert CoachText.adjust(%{action: :shorten, pct: 10, reason: "you know the start"}, 600) ==
+               "This step could take about 1 h less (10%). You know the start."
+    end
+
     test "no adjustment, or an unknown one, says nothing" do
       assert CoachText.adjust(nil) == nil
       assert CoachText.adjust(%{action: :other, pct: 5, reason: "x"}) == nil
+    end
+  end
+
+  describe "sentence/1" do
+    test "capitalises, trims and ends with a full stop" do
+      assert CoachText.sentence("  build a counter ") == "Build a counter."
+    end
+
+    test "keeps an ending that is already there, including a cut's ellipsis" do
+      assert CoachText.sentence("Done!") == "Done!"
+      assert CoachText.sentence("Scale the Deployment…") == "Scale the Deployment…"
+    end
+
+    test "blank and non-text give nothing" do
+      assert CoachText.sentence("  ") == ""
+      assert CoachText.sentence(nil) == ""
     end
   end
 end

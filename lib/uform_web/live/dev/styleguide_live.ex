@@ -445,8 +445,9 @@ defmodule UformWeb.Dev.StyleguideLive do
           <p class="mb-4 max-w-prose text-sm text-ink-muted">
             The compact form: the suggestion, the practice task and the first carry-over, the rest
             behind "More from the coach". On Today the zone sits under the step's actions; on Path
-            it bleeds under the row. The loading skeleton is drawn at the answer's size, and Ask
-            again keeps the notes, dimmed, while it runs.
+            it bleeds under the row. The loading skeleton is drawn at the answer's size (longer on
+            phones), and Ask again keeps the notes at full strength while it runs, with its spinner
+            and aria-busy carrying the state. Backtick spans are set in code.
           </p>
           <div class="grid max-w-5xl gap-6 md:grid-cols-2">
             <.coach_notes
@@ -675,7 +676,7 @@ defmodule UformWeb.Dev.StyleguideLive do
           "pct" => 20,
           "reason" => "You can skim the first half."
         },
-        "micro_task" => "Build a counter LiveView with one button.",
+        "micro_task" => "build a counter LiveView with `mix phx.new` and one button",
         "doc_links" => [
           %{"title" => "LiveView docs", "url" => "https://hexdocs.pm/phoenix_live_view"}
         ]

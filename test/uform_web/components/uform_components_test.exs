@@ -245,4 +245,37 @@ defmodule UformWeb.UformComponentsTest do
     assert doc |> LazyHTML.query("[aria-current=step]") |> Enum.count() == 1
     assert LazyHTML.text(doc) =~ "proficient"
   end
+
+  describe "coach_text/1" do
+    defp coach_html(text), do: html(&UformComponents.coach_text/1, %{text: text})
+
+    test "sets backtick spans in code and keeps the rest as text" do
+      doc = coach_html("Run `mix new calc` first, then `mix test`.")
+
+      assert doc |> LazyHTML.query("code") |> LazyHTML.text() == "mix new calcmix test"
+      assert doc |> LazyHTML.query("code") |> Enum.count() == 2
+      assert doc |> LazyHTML.text() |> String.trim() == "Run mix new calc first, then mix test."
+    end
+
+    test "an unmatched backtick stays as written, with no code" do
+      doc = coach_html("Run `mix new calc and stop")
+
+      assert doc |> LazyHTML.query("code") |> Enum.count() == 0
+      assert LazyHTML.text(doc) =~ "Run `mix new calc and stop"
+    end
+
+    test "HTML in text or inside a span is escaped, never markup" do
+      doc = coach_html("Try <b>x</b> and `<b>y</b>`")
+
+      assert doc |> LazyHTML.query("b") |> Enum.count() == 0
+      assert doc |> LazyHTML.query("code") |> LazyHTML.text() == "<b>y</b>"
+      assert LazyHTML.text(doc) =~ "<b>x</b>"
+    end
+
+    test "plain text has no code" do
+      doc = coach_html("Nothing special.")
+      assert doc |> LazyHTML.query("code") |> Enum.count() == 0
+      assert LazyHTML.text(doc) =~ "Nothing special."
+    end
+  end
 end

@@ -124,6 +124,19 @@ defmodule Uform.Coach.TransferNotesTest do
     assert String.length(notes.micro_task) == 280
   end
 
+  test "a long micro-task is cut at a sentence end or word, never mid-word" do
+    sentence = "Build a small calculator with mix new calc and test it. "
+    long = String.duplicate(sentence, 8)
+    words = String.duplicate("scale the Deployment ", 20)
+
+    assert {:ok, notes} =
+             TransferNotes.parse(json(%{"micro_task" => long, "pitfalls" => [words]}), @known)
+
+    assert String.length(notes.micro_task) <= 280
+    assert String.ends_with?(notes.micro_task, "test it.…")
+    assert hd(notes.pitfalls) =~ ~r/(scale|the|Deployment)…$/
+  end
+
   test "a from outside the enum is rejected" do
     assert {:error, _} =
              TransferNotes.parse(

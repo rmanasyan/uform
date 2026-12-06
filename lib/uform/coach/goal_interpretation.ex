@@ -11,6 +11,7 @@ defmodule Uform.Coach.GoalInterpretation do
   use Ecto.Schema
   import Ecto.Changeset
 
+  alias Uform.Coach.Text
   alias Uform.Planning.Target
   alias Uform.Skills.Graph
 
@@ -133,5 +134,5 @@ defmodule Uform.Coach.GoalInterpretation do
   defp text(value) when is_binary(value), do: String.trim(value)
   defp text(_), do: ""
 
-  defp cut(string, max), do: string |> String.slice(0, max) |> String.trim_trailing()
+  defp cut(string, max), do: Text.clamp(string, max)
 end

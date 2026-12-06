@@ -60,6 +60,8 @@ defmodule UformWeb.TodayCoachTest do
     assert_receive {:llm_call, :transfer_notes, pid}
 
     assert has_element?(view, "#coach-notes[data-step-id='#{next.id}'] [data-status=loading]")
+    # nothing to ask again about until a first answer lands
+    refute has_element?(view, "#coach-notes-refresh")
     send(pid, :go)
     render_async(view)
 
@@ -242,7 +244,7 @@ defmodule UformWeb.TodayCoachTest do
 
     coach =
       cached_coach(%{
-        "micro_task" => "<b>x</b>",
+        "micro_task" => "<b>x</b> then run `mix new calc` and `<i>z</i>`",
         "doc_links" => [
           %{"title" => "Fine", "url" => "https://hexdocs.pm/ecto"},
           %{"title" => "Script", "url" => "javascript:alert(1)"},
@@ -256,6 +258,10 @@ defmodule UformWeb.TodayCoachTest do
 
     assert has_element?(view, "#coach-notes", "<b>x</b>")
     refute has_element?(view, "#coach-notes b")
+    refute has_element?(view, "#coach-notes i")
+    # backtick spans are code, their text still escaped
+    assert has_element?(view, "#coach-notes-task code", "mix new calc")
+    assert has_element?(view, "#coach-notes-task code", "<i>z</i>")
     assert has_element?(view, ~s|#coach-notes a[href="https://hexdocs.pm/ecto"]|)
     refute has_element?(view, "#coach-notes a[href^=javascript]")
     refute has_element?(view, "#coach-notes a[href^='http:']")
