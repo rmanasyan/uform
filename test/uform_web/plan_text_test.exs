@@ -332,4 +332,52 @@ defmodule UformWeb.PlanTextTest do
       assert ["This version adds u-zig." | _] = PlanText.replan_sentences(diff, %{})
     end
   end
+
+  describe "calendar_reading/2 and checklist_reading/1" do
+    defp export_progress(sessions) do
+      steady = if sessions, do: {:ok, schedule(sessions)}, else: {:error, :no_study_time}
+
+      %{
+        progress(
+          %{sprint: {:error, :no_study_time}, steady: steady, gentle: {:error, :no_study_time}},
+          :steady
+        )
+        | step_count: 10,
+          done_count: 2
+      }
+    end
+
+    test "counts the distinct study days, from the first to the last" do
+      today = ~D[2026-12-06]
+
+      sessions =
+        for date <- [~D[2026-12-07], ~D[2026-12-07], ~D[2026-12-08], ~D[2027-05-07]],
+            do: session(date)
+
+      # a date's spaces are no-break spaces, so it never wraps apart
+      assert PlanText.calendar_reading(export_progress(sessions), today) ==
+               "3 study days, Mon\u00A07\u00A0Dec to Fri\u00A07\u00A0May\u00A02027"
+    end
+
+    test "one study day names its date" do
+      progress = export_progress([session(~D[2026-12-07]), session(~D[2026-12-07])])
+
+      assert PlanText.calendar_reading(progress, ~D[2026-12-06]) ==
+               "1 study day, Mon\u00A07\u00A0Dec"
+    end
+
+    test "no study time, or nothing left to schedule, says so" do
+      assert PlanText.calendar_reading(export_progress(nil), ~D[2026-12-06]) ==
+               "No study days scheduled"
+
+      assert PlanText.calendar_reading(export_progress([]), ~D[2026-12-06]) ==
+               "No study days scheduled"
+    end
+
+    test "the checklist counts the steps and the done ones" do
+      assert PlanText.checklist_reading(export_progress([])) == "10 steps, 2 done"
+      one = %{export_progress([]) | step_count: 1, done_count: 0}
+      assert PlanText.checklist_reading(one) == "1 step, 0 done"
+    end
+  end
 end

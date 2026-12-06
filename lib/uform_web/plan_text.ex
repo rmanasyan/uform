@@ -2,7 +2,8 @@ defmodule UformWeb.PlanText do
   @moduledoc """
   Plan-specific text and small derivations for the screens: skill names and
   origins, the reasons a skill is in the plan or skipped, the selected
-  schedule and finish date, today's session and replan messages. Pure;
+  schedule and finish date, today's session, replan messages and the
+  exports' readings. Pure;
   durations, dates and levels are formatted by `UformWeb.Format`.
   """
 
@@ -375,6 +376,43 @@ defmodule UformWeb.PlanText do
     case selected_schedule(progress) do
       %Schedule{finish_on: finish_on} -> finish_on
       nil -> nil
+    end
+  end
+
+  @doc """
+  The calendar export's reading: the selected schedule's study days, from
+  the first to the last ("110 study days, Mon 7 Dec to Fri 7 May 2027"), or
+  "No study days scheduled" when it holds none. A date never breaks across
+  lines (its spaces are no-break spaces).
+  """
+  @spec calendar_reading(Progress.t(), Date.t()) :: String.t()
+  def calendar_reading(%Progress{} = progress, %Date{} = today) do
+    case study_days(progress) do
+      [] ->
+        "No study days scheduled"
+
+      [day] ->
+        "1 study day, #{tight(Format.date(day, today))}"
+
+      [first | _] = days ->
+        "#{Format.count(length(days), "study day")}, " <>
+          "#{tight(Format.date(first, today))} to #{tight(Format.date(List.last(days), today))}"
+    end
+  end
+
+  @doc "The checklist export's reading: \"10 steps, 2 done\"."
+  @spec checklist_reading(Progress.t()) :: String.t()
+  def checklist_reading(%Progress{step_count: count, done_count: done}),
+    do: "#{Format.count(count, "step")}, #{done} done"
+
+  # The distinct dates the selected schedule studies on, in order.
+  defp study_days(progress) do
+    case selected_schedule(progress) do
+      %Schedule{sessions: sessions} ->
+        sessions |> Enum.map(& &1.date) |> Enum.uniq() |> Enum.sort(Date)
+
+      nil ->
+        []
     end
   end
 

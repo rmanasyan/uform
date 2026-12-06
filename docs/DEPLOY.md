@@ -14,7 +14,7 @@ Secrets are pasted by hand into the application's Environment tab in Dokploy, an
 |---|---|---|
 | `ANTHROPIC_API_KEY` | yes | The Anthropic API key. Without it every AI feature shows its fallback. |
 | `SECRET_KEY_BASE` | yes | Signs and encrypts cookies. Generate one with `mix phx.gen.secret`. |
-| `DATABASE_URL` | yes | The internal connection URL from Dokploy's Postgres page (the `postgresql://…` form works as is). |
+| `DATABASE_URL` | yes | The internal connection URL from Dokploy's Postgres page. Ecto reads the `postgresql://…` form as is. |
 | `SMTP_USERNAME` | yes | The full iCloud Mail address of the sending account, such as `name@icloud.com`. |
 | `SMTP_PASSWORD` | yes | An app-specific password for that account, made at account.apple.com under Sign-in and security. Never the account password. |
 | `MAIL_FROM` | yes | The sender of login links. It must be an address the account can send from: its iCloud address, an alias, or an iCloud+ custom-domain address. The name shown is "uform". |
@@ -36,22 +36,26 @@ Create an `A` record (and an `AAAA` record if the VPS has IPv6) for `uform.mnsn.
 
 ## Dokploy
 
-The exact Dokploy API calls are recorded here once the app is provisioned. The shape:
+uform was provisioned through Dokploy's REST API, with the API key kept in the git-ignored `.env.deploy` (`DOKPLOY_URL`, `DOKPLOY_API_KEY`). Every call is `POST $DOKPLOY_URL/api/<procedure>` with a JSON body, or `GET` with query parameters, and the header `x-api-key`. Ids come back in each response; none are recorded here. The same steps work in the Dokploy UI.
 
-1. Create a project, and a PostgreSQL database in it. Copy its internal connection URL for `DATABASE_URL`.
-2. Create an application in the same project:
-   - source: the GitHub repo, branch `main`, with auto-deploy on push;
-   - build type: Dockerfile, at the repo root.
-3. Add the domain `uform.mnsn.pro` to the application, with HTTPS (Let's Encrypt) and container port `4000`.
-4. Set the non-secret variables, then paste the secrets into the Environment tab.
-5. Deploy. The logs should show the migrations, then `Running UformWeb.Endpoint with Bandit`.
-6. Check `https://uform.mnsn.pro`: the landing page loads, "Try the demo" opens a guest's path, and a magic-link login works (below).
+1. `project.create` with `name: "uform"`. Its response holds the default `production` environment's id.
+2. `postgres.create` in that environment: `name: "uform-db"`, `databaseName` and `databaseUser` `"uform"`, `dockerImage: "postgres:18"`, and a `databasePassword` generated inside the call (`openssl rand -hex 24`) so it never appears in a terminal. Then `postgres.deploy`. Dokploy adds a suffix to the service name; its Postgres page shows the internal connection URL that becomes `DATABASE_URL`.
+3. `application.create` in the same environment (`name: "uform-app"`), then:
+   - `application.saveGithubProvider`: owner and repository of the GitHub repo, `branch: "main"`, `buildPath: "/"`, `triggerType: "push"`, and the `githubId` from `github.githubProviders` (Dokploy's GitHub app must be installed on the repo);
+   - `application.saveBuildType`: `buildType: "dockerfile"`, `dockerfile: "Dockerfile"`, `dockerContextPath: "."`;
+   - `application.update` with `autoDeploy: true`, so every push to `main` deploys.
+4. `domain.create`: `host: "uform.mnsn.pro"`, `path: "/"`, `port: 4000`, `https: true`, `certificateType: "letsencrypt"`, `domainType: "application"`.
+5. `application.saveEnvironment` with the non-secret variables only. This call replaces the whole environment, so it's never used once secrets are in. `SECRET_KEY_BASE` was generated and saved in the same way as the database password. The other secrets were pasted by hand in the Environment tab.
+6. `application.deploy`, then `deployment.all?applicationId=…` until the newest deployment's `status` is `done`. A first build takes about a minute and a half; later ones reuse the cached layers.
+7. Check `https://uform.mnsn.pro`: the landing page loads over HTTPS with `strict-transport-security`, "Try the demo" opens a guest's path, and a magic-link login works (below).
+
+Responses from `application.one`, `postgres.one` and similar include the environment, passwords and the app's deploy-webhook token. Filter them (for example with `jq`) before printing.
 
 ## SMTP smoke test
 
 After the first deploy, and after any change to the SMTP variables:
 
-1. Open `https://uform.mnsn.pro/users/log-in`, enter an address you can read, and ask for a login link.
+1. Open `https://uform.mnsn.pro/users/register` and sign up with an address you can read. Log-in only mails addresses that already have an account, and says the same thing either way, so use log-in only once that account exists.
 2. The email should arrive within a minute, from `MAIL_FROM`. Check the spam folder too. Its link should log you in.
 
 If it doesn't arrive, send one by hand from a shell in the running container (Dokploy's terminal for the app), which prints the result:
@@ -73,8 +77,8 @@ The guest demo doesn't send email, so judges can use the app while mail is being
 - **Migrations:** `bin/server` only migrates forward. If the bad release ran a migration the previous code can't work with, roll it back from the running container before you deploy the revert:
 
   ```sh
-  /app/bin/uform eval 'Uform.Release.rollback(Uform.Repo, 20261206105928)'
+  /app/bin/uform eval 'Uform.Release.rollback(Uform.Repo, <version>)'
   ```
 
-  The number is the version to roll back to: the newest migration the previous code has (see `priv/repo/migrations`).
+  Replace `<version>` with the version to roll back to: the timestamp of the newest migration the previous code has (see `priv/repo/migrations`).
 - **Configuration:** a bad variable only needs fixing in the Environment tab, then a redeploy.

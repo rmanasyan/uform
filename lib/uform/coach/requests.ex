@@ -5,6 +5,7 @@ defmodule Uform.Coach.Requests do
   """
 
   alias Uform.Coach.{
+    DomainDraft,
     GoalInterpretation,
     Prompts,
     Readiness,
@@ -166,6 +167,27 @@ defmodule Uform.Coach.Requests do
       max_tokens: 2048,
       effort: :low,
       parse: &ReadinessGrade.parse/1
+    }
+  end
+
+  @doc """
+  The request that drafts a skill map for `topic`, a field outside the
+  catalog (4096 tokens, medium effort, and its own 60 s deadline: a whole map
+  takes longer than the other calls' answers).
+  """
+  @spec draft_domain_pack(String.t()) :: Request.t()
+  def draft_domain_pack(topic) when is_binary(topic) do
+    %{system: system, prompt: prompt} = Prompts.draft_domain_pack(topic)
+
+    %Request{
+      kind: :draft_domain_pack,
+      system: system,
+      prompt: prompt,
+      schema: DomainDraft.json_schema(),
+      max_tokens: 4096,
+      effort: :medium,
+      timeout_ms: 60_000,
+      parse: &DomainDraft.parse(&1, topic)
     }
   end
 end

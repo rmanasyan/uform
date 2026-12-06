@@ -67,6 +67,31 @@ defmodule Uform.LLM.AnthropicTest do
     assert {:ok, %{json: %{"a" => 1}}} = Anthropic.complete(request(), opts())
   end
 
+  test "sends a request's medium effort" do
+    Req.Test.expect(Anthropic, fn conn ->
+      {:ok, raw, conn} = Plug.Conn.read_body(conn)
+
+      assert Jason.decode!(raw)["output_config"] == %{
+               "effort" => "medium",
+               "format" => %{"type" => "json_schema", "schema" => @schema}
+             }
+
+      Req.Test.json(conn, ok_body())
+    end)
+
+    assert {:ok, _} = Anthropic.complete(%{request() | effort: :medium}, opts())
+  end
+
+  test "waits the configured receive timeout, or just under the request's own deadline" do
+    opts = opts(receive_timeout_ms: 7_000, req_options: [adapter: Uform.ReqSpy])
+
+    assert {:ok, _} = Anthropic.complete(request(), opts)
+    assert_received {:req_spy, %Req.Request{options: %{receive_timeout: 7_000}}}
+
+    assert {:ok, _} = Anthropic.complete(%{request() | timeout_ms: 60_000}, opts)
+    assert_received {:req_spy, %Req.Request{options: %{receive_timeout: 58_000}}}
+  end
+
   test "asks for an uncompressed body so the spend-cap check can read it" do
     Req.Test.expect(Anthropic, fn conn ->
       assert Plug.Conn.get_req_header(conn, "accept-encoding") == []

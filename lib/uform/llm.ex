@@ -9,8 +9,9 @@ defmodule Uform.LLM do
     1. refuses when this learner is over their per-window limit (`:throttled`);
     2. refuses when today's token budget is spent (`:budget_exceeded`);
     3. refuses while the circuit is open (`:circuit_open`);
-    4. runs the adapter in a supervised task under a deadline (`:timeout`,
-       or `:unavailable` if the task crashes);
+    4. runs the adapter in a supervised task under a deadline, the request's
+       `timeout_ms` or else the configured one (`:timeout`, or
+       `:unavailable` if the task crashes);
     5. validates the answer with the request's `parse` (`:invalid_output`);
     6. melts the circuit on transport-level failures;
     7. writes one `llm_calls` row per ask, fast-fails included.
@@ -108,8 +109,10 @@ defmodule Uform.LLM do
         result
       end)
 
+    deadline = request.timeout_ms || config(:timeout_ms)
+
     result =
-      case Task.yield(task, config(:timeout_ms)) || Task.shutdown(task, :brutal_kill) do
+      case Task.yield(task, deadline) || Task.shutdown(task, :brutal_kill) do
         {:ok, result} ->
           result
 

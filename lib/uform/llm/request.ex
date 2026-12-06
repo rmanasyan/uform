@@ -2,6 +2,9 @@ defmodule Uform.LLM.Request do
   @moduledoc """
   One model call: what to ask, the JSON schema the answer must fit, a token limit
   and the function that turns the decoded JSON into a validated value.
+
+  `timeout_ms` is the call's own deadline; `nil` means the configured one
+  (`:llm` `timeout_ms`).
   """
 
   @kinds [
@@ -11,7 +14,8 @@ defmodule Uform.LLM.Request do
     :topic_cards,
     :explain_replan,
     :readiness_questions,
-    :readiness_grade
+    :readiness_grade,
+    :draft_domain_pack
   ]
 
   @enforce_keys [:kind, :system, :prompt, :schema, :max_tokens]
@@ -23,7 +27,8 @@ defmodule Uform.LLM.Request do
     :max_tokens,
     user_id: nil,
     effort: :low,
-    parse: &__MODULE__.identity/1
+    parse: &__MODULE__.identity/1,
+    timeout_ms: nil
   ]
 
   @type kind ::
@@ -34,6 +39,7 @@ defmodule Uform.LLM.Request do
           | :explain_replan
           | :readiness_questions
           | :readiness_grade
+          | :draft_domain_pack
 
   @type t :: %__MODULE__{
           kind: kind(),
@@ -43,7 +49,8 @@ defmodule Uform.LLM.Request do
           max_tokens: pos_integer(),
           user_id: Ecto.UUID.t() | nil,
           effort: :low | :medium,
-          parse: (map() -> {:ok, term()} | {:error, term()})
+          parse: (map() -> {:ok, term()} | {:error, term()}),
+          timeout_ms: pos_integer() | nil
         }
 
   @doc "The kinds of call the app makes."

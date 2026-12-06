@@ -13,7 +13,8 @@ defmodule Uform.Coach.SamplesTest do
     topic_cards: 2048,
     explain_replan: 1024,
     readiness_questions: 2048,
-    readiness_grade: 2048
+    readiness_grade: 2048,
+    draft_domain_pack: 4096
   }
 
   test "every sample has no user and the PRD's token limit" do
@@ -30,6 +31,7 @@ defmodule Uform.Coach.SamplesTest do
     assert :transfer_notes in kinds
     assert :readiness_questions in kinds
     assert :readiness_grade in kinds
+    assert :draft_domain_pack in kinds
   end
 
   test "the transfer_notes sample is Alex's liveview step" do

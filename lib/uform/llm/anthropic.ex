@@ -4,6 +4,8 @@ defmodule Uform.LLM.Anthropic do
 
   Sends one JSON-schema structured-output request and maps every failure to a
   `Uform.LLM.Error` by HTTP status and `error.type`, never by message text.
+  It waits `receive_timeout_ms` for the answer, or 2 s less than a request's
+  own `timeout_ms`.
   Req's built-in retry doesn't cover 529, so `retry/2` is our own.
   """
 
@@ -43,7 +45,7 @@ defmodule Uform.LLM.Anthropic do
         base_url: config[:base_url],
         json: body(request, config[:model], fallback?),
         headers: headers(key, fallback?, config[:workspace_id]),
-        receive_timeout: config[:receive_timeout_ms],
+        receive_timeout: receive_timeout(request, config),
         # retry/3 reads the raw body to spot a spend cap, so it must not be gzipped
         compressed: false,
         retry: &retry(&1, &2, config),
@@ -67,6 +69,14 @@ defmodule Uform.LLM.Anthropic do
         {:error, transport_error(exception)}
     end
   end
+
+  # A request with its own deadline (`timeout_ms`) waits 2 s under it (half of
+  # a deadline under 4 s), so the adapter gives up as `:timeout` before the
+  # facade kills its task.
+  defp receive_timeout(%Request{timeout_ms: ms}, _config) when is_integer(ms),
+    do: max(ms - 2_000, div(ms, 2))
+
+  defp receive_timeout(_request, config), do: config[:receive_timeout_ms]
 
   defp body(request, model, fallback?) do
     base = %{
