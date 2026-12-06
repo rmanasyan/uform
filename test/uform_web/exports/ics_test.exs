@@ -216,4 +216,29 @@ defmodule UformWeb.Exports.IcsTest do
     assert ics =~ "DTSTART:20261208T235000\r\n"
     assert ics =~ "DTEND:20261209T001000\r\n"
   end
+
+  test "times/0 offers 06:00 to 21:30 every 30 minutes" do
+    times = Ics.times()
+
+    assert hd(times) == "06:00"
+    assert List.last(times) == "21:30"
+    assert length(times) == 32
+    assert "08:30" in times
+    assert "19:00" in times
+    refute "19:15" in times
+  end
+
+  test "time/1 keeps an offered time and makes anything else 08:30" do
+    assert Ics.time("19:00") == "19:00"
+    assert Ics.time("25:99") == "08:30"
+    assert Ics.time(["19:00"]) == "08:30"
+    assert Ics.time(nil) == "08:30"
+  end
+
+  test "start/1 is the time of day an offered time names, else 08:30" do
+    assert Ics.start("19:00") == ~T[19:00:00]
+    assert Ics.start("06:00") == ~T[06:00:00]
+    assert Ics.start("25:99") == ~T[08:30:00]
+    assert Ics.start(nil) == ~T[08:30:00]
+  end
 end

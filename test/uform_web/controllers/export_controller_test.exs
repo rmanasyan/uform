@@ -6,7 +6,7 @@ defmodule UformWeb.ExportControllerTest do
 
   alias Uform.{Paths, Profiles, Repo}
   alias Uform.Paths.PathStep
-  alias UformWeb.{ExportController, PlanText}
+  alias UformWeb.PlanText
 
   describe "with a generated path" do
     setup :register_and_log_in_user
@@ -145,24 +145,6 @@ defmodule UformWeb.ExportControllerTest do
     for export <- [~p"/path/export.ics", ~p"/path/export.md"] do
       assert conn |> get(export) |> redirected_to() == ~p"/users/log-in"
     end
-  end
-
-  test "times/0 offers 06:00 to 21:30 every 30 minutes" do
-    times = ExportController.times()
-
-    assert hd(times) == "06:00"
-    assert List.last(times) == "21:30"
-    assert length(times) == 32
-    assert "08:30" in times
-    assert "19:00" in times
-    refute "19:15" in times
-  end
-
-  test "time/1 keeps an offered time and makes anything else 08:30" do
-    assert ExportController.time("19:00") == "19:00"
-    assert ExportController.time("25:99") == "08:30"
-    assert ExportController.time(["19:00"]) == "08:30"
-    assert ExportController.time(nil) == "08:30"
   end
 
   defp event_count(body), do: body |> String.split("BEGIN:VEVENT") |> length() |> Kernel.-(1)

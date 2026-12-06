@@ -29,7 +29,8 @@ defmodule UformWeb.PathLive do
   Export, under the pace (beside the steps from lg, after them on phones),
   downloads the plan from the same derived schedule
   (`UformWeb.ExportController`): a calendar, one event per study day from
-  the time the learner picks (`@export_at`), and a Markdown checklist. Both
+  the time the learner picks (`@export_form`'s `"at"`, checked by
+  `UformWeb.Exports.Ics.time/1`), and a Markdown checklist. Both
   are `download` links carrying the local `today`, which LiveView leaves
   alone: a native form submit would unload the socket, and a download never
   replaces the page. The time's form only patches the calendar link.
@@ -43,7 +44,8 @@ defmodule UformWeb.PathLive do
   alias Uform.Paths.{PathStep, Progress}
   alias Uform.Planning.Schedule
   alias Uform.Profiles
-  alias UformWeb.{CoachCalls, ExportController, PlanText, PlanUpdates, UformComponents}
+  alias UformWeb.{CoachCalls, PlanText, PlanUpdates, UformComponents}
+  alias UformWeb.Exports.Ics
 
   @paces %{"sprint" => :sprint, "steady" => :steady, "gentle" => :gentle}
 
@@ -55,7 +57,7 @@ defmodule UformWeb.PathLive do
         status: :loading,
         notes: %{},
         open_notes: MapSet.new(),
-        export_at: ExportController.time(nil)
+        export_form: export_form(nil)
       )
 
     {:ok, if(connected?(socket), do: socket |> PlanUpdates.subscribe() |> load(), else: socket)}
@@ -157,7 +159,7 @@ defmodule UformWeb.PathLive do
 
   # The calendar's first-session time, checked against the offered times.
   def handle_event("set_export_at", %{"at" => at}, socket),
-    do: {:noreply, assign(socket, :export_at, ExportController.time(at))}
+    do: {:noreply, assign(socket, :export_form, export_form(at))}
 
   def handle_event("set_export_at", _params, socket), do: {:noreply, socket}
 
@@ -380,7 +382,7 @@ defmodule UformWeb.PathLive do
             </:main>
             <:aside>
               <.plan_fit progress={@progress} deadline={@deadline} today={@today} />
-              <.export progress={@progress} today={@today} at={@export_at} />
+              <.export progress={@progress} today={@today} form={@export_form} />
             </:aside>
           </Layouts.split>
       <% end %>
@@ -636,10 +638,11 @@ defmodule UformWeb.PathLive do
   # goes native and unloads the socket) that only patches the calendar link.
   attr :progress, Progress, required: true
   attr :today, Date, required: true
-  attr :at, :string, required: true, doc: "the calendar's first-session time"
+  attr :form, Phoenix.HTML.Form, required: true, doc: "the calendar's first-session time, `at`"
 
   defp export(assigns) do
-    assigns = assign(assigns, :iso_today, Date.to_iso8601(assigns.today))
+    assigns =
+      assign(assigns, iso_today: Date.to_iso8601(assigns.today), at: assigns.form[:at].value)
 
     ~H"""
     <section id="export" aria-labelledby="export-title">
@@ -656,20 +659,19 @@ defmodule UformWeb.PathLive do
                 {PlanText.calendar_reading(@progress, @today)}
               </p>
               <.form
-                for={%{}}
+                for={@form}
                 id="export-calendar"
                 phx-change="set_export_at"
                 phx-submit="set_export_at"
                 class="mt-3 max-w-md [&>div]:mb-0 [&_.relative]:w-32"
               >
                 <.input
+                  field={@form[:at]}
                   type="select"
                   id="export-at"
-                  name="at"
-                  value={@at}
                   label="First session at"
                   hint="On each study day, your local time. The day's sessions follow back to back."
-                  options={ExportController.times()}
+                  options={Ics.times()}
                 />
               </.form>
             </div>
@@ -705,6 +707,10 @@ defmodule UformWeb.PathLive do
     </section>
     """
   end
+
+  # The export's time form, its `at` one of the offered times (params are
+  # untrusted: anything else is the default).
+  defp export_form(at), do: to_form(%{"at" => Ics.time(at)})
 
   # The steps' shape, and the pace panel's beside them, while the socket
   # connects.

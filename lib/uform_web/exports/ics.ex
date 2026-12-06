@@ -17,16 +17,38 @@ defmodule UformWeb.Exports.Ics do
 
   @max_octets 75
 
+  @times for n <- 0..31,
+             do: ~T[06:00:00] |> Time.add(n * 30, :minute) |> Calendar.strftime("%H:%M")
+  @starts Map.new(@times, &{&1, Time.from_iso8601!(&1 <> ":00")})
+  @default_time "08:30"
+
+  @doc "The start times the calendar offers, as `HH:MM`: 06:00 to 21:30 every 30 minutes."
+  @spec times() :: [String.t()]
+  def times, do: @times
+
+  @doc """
+  `at` when the calendar offers it, else 08:30: the one check on an `"at"`
+  param, for the download and for Path's time select.
+  """
+  @spec time(term()) :: String.t()
+  def time(at) when at in @times, do: at
+  def time(_at), do: @default_time
+
+  @doc "The time of day `time/1` of `at` names, as `from_progress/2`'s `:start`."
+  @spec start(term()) :: Time.t()
+  def start(at), do: Map.fetch!(@starts, time(at))
+
   @doc """
   Renders `progress` as a calendar.
 
-  Options: `:start` (a `Time`, default 08:30), `:stamp` (the `DTSTAMP`, a
-  `DateTime`, default now) and `:url` (the absolute `/today` link put in each
-  description). A plan without study time gives a calendar with no events.
+  Options: `:start` (a `Time`, default 08:30, see `start/1`), `:stamp` (the
+  `DTSTAMP`, a `DateTime`, default now) and `:url` (the absolute `/today`
+  link put in each description). A plan without study time gives a
+  calendar with no events.
   """
   @spec from_progress(Progress.t(), keyword()) :: String.t()
   def from_progress(%Progress{} = progress, opts \\ []) do
-    start = Keyword.get(opts, :start, ~T[08:30:00])
+    start = Keyword.get(opts, :start, start(@default_time))
     stamp = opts |> Keyword.get_lazy(:stamp, &DateTime.utc_now/0) |> format_stamp()
     url = Keyword.get(opts, :url)
     names = Map.new(progress.path.steps, &{&1.skill_key, &1.name})
