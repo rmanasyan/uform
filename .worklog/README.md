@@ -16,7 +16,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 | Interface (API, CLI, UI, other) | Web UI (Phoenix LiveView) |
 | Coding agent(s) and model(s) | Claude Code (desktop app) with Claude Opus 5.5, plus the public superpowers skills plugin |
 | LLM used in the agent feature | Claude Opus 5.5 (`claude-opus-5-5`) through the Messages API |
-| Extensions built, if any | Filled in at the end |
+| Extensions built, if any | Skill graph (server-drawn SVG on Gaps); calendar (.ics) and Markdown export; any-domain skill maps (AI draft, review, make it my goal); deploy at uform.mnsn.pro with rate limits |
 
 ## Decisions
 
@@ -110,7 +110,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Area:** data
 - **Context:** C4 needs done steps to survive replans, with a diff between versions. The schedule changes every time the learner misses a day or switches pace.
 - **Options considered:** mutate one path in place; store every planned session; versioned paths with immutable done steps and a time log, with schedules computed on the fly.
-- **Choice:** `learning_paths` versions (active or superseded) and `path_steps`; done steps carry into the next version through `Replanner.rebase/2`, with the diff stored as JSON. `study_sessions` logs done and missed time; the pure Scheduler derives the schedule from the remaining minutes and today's date. Skill keys are strings, and each user has one profile. Day 3: exports render the same derived schedule (.ics at a chosen local time, Markdown).
+- **Choice:** `learning_paths` versions (active or superseded) and `path_steps`; done steps carry into the next version through `Replanner.rebase/2`, with the diff stored as JSON. `study_sessions` logs done and missed time; the pure Scheduler derives the schedule from the remaining minutes and today's date. Skill keys are strings, and each user has one profile. Day 3: exports render the same derived schedule (.ics at a chosen local time, Markdown); switching between a skill map and a software goal keeps only the new goal's own done steps, and the diff marks the dropped done ones.
 - **Why:** a replan is a pure function plus one Multi, "I missed yesterday" is just a recompute from today, and no stale planned rows exist. Trade-off: the schedule is recomputed on every view, which is cheap at this size.
 - **Agent's role:** the agent derived the tables from the pure core's structs and chose derived schedules. The PRD's original table list was revised after the M1 review.
 - **Commits:** `63db438`, `30de38d`, `f7ec98d`, `6eb8e87`, `b7fdb02`, `980162d`, `d66f4d9`, `6a6803b`, `428d25a`, `fe592ca`, `2cdbf13`, `d75be19`, `947c5be`, `4b7e377`, `fdb3ff7`, `4903079`, `ec3fba6`, `5c55116`
@@ -172,7 +172,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Options considered:** Fly.io; Gigalixir; Dokploy on my VPS.
 - **Choice:** a `mix phx.gen.release --docker` image that Dokploy builds from `main` and serves at `uform.mnsn.pro`, whose `bin/server` runs the migrations before it starts; production config that refuses to boot without `PHX_HOST`, the SMTP login or `MAIL_FROM`; mail through iCloud SMTP (`smtp.mail.me.com:587`, STARTTLS with peer verification and SNI) via `gen_smtp`, from a configured sender; limits of 10 demo guests per IP an hour (behind the right-most `X-Forwarded-For` hop) and 30 AI calls per learner per 10 minutes, which fall back as "throttled" without opening the shared circuit.
 - **Why:** the VPS is already mine, so the app and its Postgres sit on one box at no extra cost, and every push to `main` redeploys itself; failing at boot beats a deploy that quietly mails from a placeholder address. Trade-off: I run the box, and with no Docker locally the image is first built on Dokploy.
-- **Agent's role:** I chose Dokploy on my VPS and the domain; the agent planned the release, the SMTP config and the abuse guards, and smoke-tested the release locally; I paste the secrets into Dokploy.
+- **Agent's role:** I chose Dokploy on my VPS and the domain; the agent planned the release, the SMTP config and the abuse guards, smoke-tested the release locally, and provisioned Dokploy through its API with my go-ahead at each step; I pasted the secrets, and rotated the API key and the deploy-webhook token after reviewers' tool output exposed them in the session logs.
 - **Commits:** `fdc2468`, `4601b44`, `1e2f2ae`
 - **Looking back:** filled in on day 5
 
@@ -182,9 +182,9 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Area:** agent feature
 - **Context:** the catalog only knows software skills, but going beyond your stack can mean another field altogether; a model can draft that field's map in seconds, but its answer can loop, run long or misjudge the hours.
 - **Options considered:** hand-curated packs; LLM-only output used directly; an LLM draft validated (size, acyclic, hours range) and edited before it joins the planner.
-- **Choice:** a `Pack` embedded schema of up to 15 rows (name, level 1–4, beginner hours, prerequisites by stable row id, AI or learner origin) whose changeset caps the size, rejects duplicate names and loops (naming the skills), keeps hours inside the level's range and drops unknown prerequisites; hours become complexity as hours over the level's band total (2, 10, 30 or 70 h), clamped to 0.3–1.6, so the pack runs through the same estimator, planner and paces; the learner edits the draft with a live preview, and "Make it my goal" saves it as custom skills and a goal.
+- **Choice:** a `Pack` embedded schema of up to 15 rows (name, level 1–4, beginner hours, prerequisites by stable row id, AI or learner origin) whose changeset caps the size, rejects duplicate names and loops (naming the skills), keeps hours inside the level's range and drops unknown prerequisites; hours become complexity as hours over the level's band total (2, 10, 30 or 70 h), clamped to 0.3–1.6, so the pack runs through the same estimator, planner and paces; the learner edits the draft with a live preview, and "Make it my goal" saves it as custom skills and a goal; a failed draft leaves a blank map to build by hand, software experience doesn't scale a map's hours, and a map's path keeps only its own done steps.
 - **Why:** code catches what the model gets wrong in shape, the learner catches what it gets wrong in substance, and one pipeline means no second planner. Trade-off: nothing transfers from the learner's stack into a new field yet, so a pack's estimates start from zero.
-- **Agent's role:** I picked "make it my goal" over preview-only; the agent designed the schema, the validation and the hours→complexity mapping.
+- **Agent's role:** I picked "make it my goal" over preview-only, and chose to drop another goal's done steps when switching to or from a map; the agent designed the schema, the validation and the hours→complexity mapping, and its reviewers drove the page's fixes (confirm before redrafting, no experience discount, two-line graph labels).
 - **Commits:** `4857a6c`, `30a9ca0`, `1c0444b`, `40c9748`, `130986a`, `749fe8f`, `a7b9694`
 - **Looking back:** filled in on day 5
 
