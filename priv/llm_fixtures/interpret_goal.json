@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_interpret_goal",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"kind\": \"role\", \"title\": \"Elixir backend developer\", \"skills\": [{\"key\": \"elixir\", \"target_level\": 3, \"importance\": \"core\", \"why\": \"The language the whole backend is written in.\"}, {\"key\": \"phoenix\", \"target_level\": 3, \"importance\": \"core\", \"why\": \"The web framework you will build the APIs with.\"}, {\"key\": \"ecto\", \"target_level\": 3, \"importance\": \"core\", \"why\": \"How Elixir apps talk to the database.\"}, {\"key\": \"postgresql\", \"target_level\": 3, \"importance\": \"core\", \"why\": \"The database most Phoenix backends run on.\"}, {\"key\": \"otp\", \"target_level\": 2, \"importance\": \"core\", \"why\": \"Processes and supervision keep a backend running.\"}, {\"key\": \"liveview\", \"target_level\": 2, \"importance\": \"recommended\", \"why\": \"Realtime pages without a separate frontend.\"}], \"unknown_terms\": [\"realtime APIs\"]}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 2400,
+    "output_tokens": 900
+  }
+}

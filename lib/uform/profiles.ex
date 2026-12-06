@@ -117,6 +117,10 @@ defmodule Uform.Profiles do
   deactivating the previous goal. `attrs` has `kind`, `title`, `description`
   and `source`. Used by the template flow and by AI or keyword interpretation.
 
+  The skills the learner added to the old goal (`origin: :user`, not
+  excluded) carry over, keeping their level and importance, unless the new
+  goal targets the same key. Exclusions don't carry over.
+
   Returns `{:error, :no_targets}` for an empty list. Every entry must be a
   `Uform.Planning.Target`; anything else is a caller bug and raises
   `FunctionClauseError` rather than being dropped.
@@ -134,37 +138,57 @@ defmodule Uform.Profiles do
   defp insert_goal(scope, profile, attrs, targets) do
     graph = graph(scope)
 
-    goal_skills =
-      Enum.map(targets, fn %Target{} = t ->
-        GoalSkill.changeset(
-          %GoalSkill{},
-          %{
-            skill_key: t.key,
-            target_level: t.level,
-            origin: t.origin,
-            importance: t.importance
-          },
-          graph
-        )
-      end)
-
-    goal =
-      %Goal{profile_id: profile.id}
-      |> Goal.changeset(attrs)
-      |> Ecto.Changeset.put_assoc(:goal_skills, goal_skills)
-
     Multi.new()
+    |> Multi.run(:carried, fn repo, _ -> {:ok, carried_targets(repo, profile, targets)} end)
     |> Multi.update_all(
       :deactivate,
       from(g in Goal, where: g.profile_id == ^profile.id and g.active),
       set: [active: false]
     )
-    |> Multi.insert(:goal, goal)
+    |> Multi.run(:goal, fn repo, %{carried: carried} ->
+      goal_skills =
+        Enum.map(targets ++ carried, fn %Target{} = t ->
+          GoalSkill.changeset(
+            %GoalSkill{},
+            %{
+              skill_key: t.key,
+              target_level: t.level,
+              origin: t.origin,
+              importance: t.importance
+            },
+            graph
+          )
+        end)
+
+      %Goal{profile_id: profile.id}
+      |> Goal.changeset(attrs)
+      |> Ecto.Changeset.put_assoc(:goal_skills, goal_skills)
+      |> repo.insert()
+    end)
     |> Repo.transact()
     |> case do
       {:ok, %{goal: goal}} -> {:ok, goal}
       {:error, _step, changeset, _changes} -> {:error, changeset}
     end
+  end
+
+  # A goal change keeps the skills the learner added: the old active goal's
+  # `origin: :user` rows that aren't excluded, unless the new goal targets the
+  # key itself (its own target wins). Exclusions stay behind: they belong to the
+  # old goal's list, and one could hide a prerequisite the new goal needs.
+  defp carried_targets(repo, profile, targets) do
+    new_keys = MapSet.new(targets, & &1.key)
+
+    from(gs in GoalSkill,
+      join: g in Goal,
+      on: g.id == gs.goal_id,
+      where: g.profile_id == ^profile.id and g.active,
+      where: gs.origin == :user and not gs.excluded,
+      order_by: gs.skill_key
+    )
+    |> repo.all()
+    |> Enum.reject(&MapSet.member?(new_keys, &1.skill_key))
+    |> Enum.map(&GoalSkill.to_target/1)
   end
 
   @doc """

@@ -1,0 +1,137 @@
+defmodule Uform.Coach.GoalInterpretation do
+  @moduledoc """
+  The model's reading of a free-text goal: a kind, a title and catalog skills
+  with a target level each, plus the terms it could not map to the catalog.
+
+  `parse/2` validates the decoded JSON against the skill graph and clamps what
+  can be clamped (lengths, duplicates, counts); it rejects what can't be
+  trusted (unknown keys, levels outside 1..4, no skills).
+  """
+
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  alias Uform.Planning.Target
+  alias Uform.Skills.Graph
+
+  @kinds [:role, :project, :stack]
+  @importances [:core, :recommended]
+  @max_skills 15
+  @max_terms 5
+
+  @primary_key false
+  embedded_schema do
+    field :kind, Ecto.Enum, values: @kinds
+    field :title, :string
+    field :unknown_terms, {:array, :string}, default: []
+
+    embeds_many :skills, Skill, primary_key: false do
+      field :key, :string
+      field :target_level, :integer
+      field :importance, Ecto.Enum, values: [:core, :recommended]
+      field :why, :string
+    end
+  end
+
+  @type t :: %__MODULE__{
+          kind: :role | :project | :stack,
+          title: String.t(),
+          unknown_terms: [String.t()],
+          skills: [map()]
+        }
+
+  @doc "The JSON schema the model's answer must fit, with `graph`'s keys as the key enum."
+  @spec json_schema(Graph.t()) :: map()
+  def json_schema(%Graph{} = graph) do
+    %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["kind", "title", "skills", "unknown_terms"],
+      "properties" => %{
+        "kind" => %{"type" => "string", "enum" => Enum.map(@kinds, &Atom.to_string/1)},
+        "title" => %{"type" => "string"},
+        "skills" => %{
+          "type" => "array",
+          "items" => %{
+            "type" => "object",
+            "additionalProperties" => false,
+            "required" => ["key", "target_level", "importance", "why"],
+            "properties" => %{
+              "key" => %{"type" => "string", "enum" => graph.skills |> Map.keys() |> Enum.sort()},
+              "target_level" => %{"type" => "integer", "enum" => [1, 2, 3, 4]},
+              "importance" => %{
+                "type" => "string",
+                "enum" => Enum.map(@importances, &Atom.to_string/1)
+              },
+              "why" => %{"type" => "string"}
+            }
+          }
+        },
+        "unknown_terms" => %{"type" => "array", "items" => %{"type" => "string"}}
+      }
+    }
+  end
+
+  @doc "Clamps and validates the decoded answer against `graph`."
+  @spec parse(map(), Graph.t()) :: {:ok, t()} | {:error, Ecto.Changeset.t()}
+  def parse(%{} = json, %Graph{} = graph) do
+    %__MODULE__{}
+    |> cast(clamp(json), [:kind, :title, :unknown_terms])
+    |> validate_required([:kind, :title])
+    |> cast_embed(:skills, required: true, with: &skill_changeset(&1, &2, graph))
+    |> apply_action(:validate)
+  end
+
+  def parse(_other, %Graph{}) do
+    {:error, %__MODULE__{} |> change() |> add_error(:base, "is not an object")}
+  end
+
+  @doc "The planner targets for the skills, each marked with `origin`."
+  @spec to_targets(t(), :ai | :keywords) :: [Target.t()]
+  def to_targets(%__MODULE__{skills: skills}, origin) when origin in [:ai, :keywords] do
+    Enum.map(skills, fn s ->
+      %Target{key: s.key, level: s.target_level, importance: s.importance, origin: origin}
+    end)
+  end
+
+  defp skill_changeset(skill, params, graph) do
+    skill
+    |> cast(params, [:key, :target_level, :importance, :why])
+    |> validate_required([:key, :target_level, :importance])
+    |> validate_inclusion(:key, Map.keys(graph.skills))
+    |> validate_number(:target_level, greater_than_or_equal_to: 1, less_than_or_equal_to: 4)
+  end
+
+  defp clamp(json) do
+    %{
+      "kind" => json["kind"],
+      "title" => json["title"] |> text() |> cut(120),
+      "unknown_terms" => terms(json["unknown_terms"]),
+      "skills" => skills(json["skills"])
+    }
+  end
+
+  defp skills(list) when is_list(list) do
+    list
+    |> Enum.filter(&is_map/1)
+    |> Enum.uniq_by(& &1["key"])
+    |> Enum.take(@max_skills)
+    |> Enum.map(&Map.put(&1, "why", &1["why"] |> text() |> cut(200)))
+  end
+
+  defp skills(_), do: []
+
+  defp terms(list) when is_list(list) do
+    list
+    |> Enum.map(&(&1 |> text() |> cut(60)))
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.take(@max_terms)
+  end
+
+  defp terms(_), do: []
+
+  defp text(value) when is_binary(value), do: String.trim(value)
+  defp text(_), do: ""
+
+  defp cut(string, max), do: string |> String.slice(0, max) |> String.trim_trailing()
+end

@@ -1,0 +1,138 @@
+defmodule Uform.Coach.GoalInterpretationTest do
+  use ExUnit.Case, async: true
+
+  alias Uform.Coach.GoalInterpretation
+  alias Uform.LLMFixtures
+  alias Uform.Planning.Target
+  alias Uform.Skills.{Catalog, Graph}
+
+  @graph Graph.new(Catalog.dev())
+
+  defp skill(key, attrs \\ %{}) do
+    Map.merge(
+      %{"key" => key, "target_level" => 2, "importance" => "core", "why" => "because"},
+      attrs
+    )
+  end
+
+  defp json(attrs \\ %{}) do
+    Map.merge(
+      %{
+        "kind" => "role",
+        "title" => "A goal",
+        "skills" => [skill("elixir")],
+        "unknown_terms" => []
+      },
+      attrs
+    )
+  end
+
+  defp objects(%{"type" => "object"} = node),
+    do: [node | node |> Map.values() |> Enum.flat_map(&objects/1)]
+
+  defp objects(%{} = node), do: node |> Map.values() |> Enum.flat_map(&objects/1)
+  defp objects(list) when is_list(list), do: Enum.flat_map(list, &objects/1)
+  defp objects(_), do: []
+
+  test "every object in the schema is closed and requires all its properties" do
+    schema = GoalInterpretation.json_schema(@graph)
+    objects = objects(schema)
+    assert length(objects) == 2
+
+    for object <- objects do
+      assert object["additionalProperties"] == false
+      assert Enum.sort(object["required"]) == object["properties"] |> Map.keys() |> Enum.sort()
+    end
+  end
+
+  test "the key enum is the graph's keys, sorted" do
+    schema = GoalInterpretation.json_schema(@graph)
+    key = schema["properties"]["skills"]["items"]["properties"]["key"]
+
+    assert key["enum"] == @graph.skills |> Map.keys() |> Enum.sort()
+
+    assert schema["properties"]["skills"]["items"]["properties"]["target_level"] ==
+             %{"type" => "integer", "enum" => [1, 2, 3, 4]}
+  end
+
+  test "the fixture parses" do
+    assert {:ok, gi} =
+             GoalInterpretation.parse(LLMFixtures.response(:interpret_goal).json, @graph)
+
+    assert gi.kind == :role
+    assert gi.title == "Elixir backend developer"
+    assert gi.unknown_terms == ["realtime APIs"]
+    assert Enum.map(gi.skills, & &1.key) == ~w(elixir phoenix ecto postgresql otp liveview)
+  end
+
+  test "a key outside the graph is rejected" do
+    assert {:error, cs} =
+             GoalInterpretation.parse(json(%{"skills" => [skill("cobol-on-mars")]}), @graph)
+
+    assert %{skills: _} = Uform.DataCase.errors_on(cs)
+  end
+
+  test "no skills, a level outside 1..4, an unknown kind and a blank title are rejected" do
+    assert {:error, _} = GoalInterpretation.parse(json(%{"skills" => []}), @graph)
+
+    assert {:error, _} =
+             GoalInterpretation.parse(
+               json(%{"skills" => [skill("elixir", %{"target_level" => 5})]}),
+               @graph
+             )
+
+    assert {:error, _} =
+             GoalInterpretation.parse(
+               json(%{"skills" => [skill("elixir", %{"target_level" => 0})]}),
+               @graph
+             )
+
+    assert {:error, _} = GoalInterpretation.parse(json(%{"kind" => "hobby"}), @graph)
+    assert {:error, _} = GoalInterpretation.parse(json(%{"title" => "   "}), @graph)
+  end
+
+  test "20 distinct skills keep 15" do
+    keys = @graph.skills |> Map.keys() |> Enum.sort() |> Enum.take(20)
+
+    assert {:ok, gi} =
+             GoalInterpretation.parse(json(%{"skills" => Enum.map(keys, &skill/1)}), @graph)
+
+    assert Enum.map(gi.skills, & &1.key) == Enum.take(keys, 15)
+  end
+
+  test "a long title and why are cut, strings trimmed" do
+    long = String.duplicate("x", 300)
+
+    assert {:ok, gi} =
+             GoalInterpretation.parse(
+               json(%{"title" => "  " <> long, "skills" => [skill("elixir", %{"why" => long})]}),
+               @graph
+             )
+
+    assert String.length(gi.title) == 120
+    assert [%{why: why}] = gi.skills
+    assert String.length(why) == 200
+  end
+
+  test "a duplicate key keeps the first" do
+    skills = [skill("elixir", %{"target_level" => 3}), skill("elixir", %{"target_level" => 1})]
+
+    assert {:ok, %{skills: [%{key: "elixir", target_level: 3}]}} =
+             GoalInterpretation.parse(json(%{"skills" => skills}), @graph)
+  end
+
+  test "unknown terms keep at most 5 of up to 60 characters" do
+    terms = ["  a  ", "", String.duplicate("t", 90), "b", "c", "d", "e", "f"]
+    assert {:ok, gi} = GoalInterpretation.parse(json(%{"unknown_terms" => terms}), @graph)
+    assert length(gi.unknown_terms) == 5
+    assert Enum.at(gi.unknown_terms, 0) == "a"
+    assert String.length(Enum.at(gi.unknown_terms, 1)) == 60
+  end
+
+  test "to_targets/2 builds targets with the given origin" do
+    {:ok, gi} = GoalInterpretation.parse(json(), @graph)
+
+    assert [%Target{key: "elixir", level: 2, importance: :core, origin: :keywords}] =
+             GoalInterpretation.to_targets(gi, :keywords)
+  end
+end
