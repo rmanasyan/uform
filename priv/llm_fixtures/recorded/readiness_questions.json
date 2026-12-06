@@ -1,0 +1,14 @@
+{
+  "content": [
+    {
+      "text": "{\"questions\":[{\"prompt\":\"Coming from React, explain where state lives in a LiveView and what actually happens between a user clicking a `phx-click` button and the page updating.\",\"look_for\":\"State lives in server-side socket assigns, the event goes over a websocket to `handle_event`, assigns are updated, and LiveView sends a minimal diff that the client patches into the DOM.\"},{\"prompt\":\"A LiveView page loads data from the database in `mount/3`, and you notice the query runs twice per page visit. Why does this happen, and how would you handle it?\",\"look_for\":\"Mount runs once for the static HTTP render and again when the websocket connects, so use `connected?(socket)` or async assigns to avoid repeated or expensive work.\"},{\"prompt\":\"You're building a list of items where each row has its own edit form with local state. Would you use a function component or a LiveComponent for the row, and why?\",\"look_for\":\"A function component is stateless markup, while a LiveComponent keeps its own state and handles its own events via `phx-target`, so it suits rows with local form state.\"}]}",
+      "type": "text"
+    }
+  ],
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "usage": {
+    "input_tokens": 877,
+    "output_tokens": 351
+  }
+}

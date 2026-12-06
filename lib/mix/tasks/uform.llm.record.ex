@@ -5,14 +5,15 @@ defmodule Mix.Tasks.Uform.Llm.Record do
   Sends each sample request (`Uform.Coach.Samples.all/0`) to the real model and
   writes the sanitized answer to `priv/llm_fixtures/recorded/<kind>.json`.
 
-      mix uform.llm.record [--check]
+      mix uform.llm.record [--check] [--only KIND]
 
   The key comes from the app's `:llm` config, which loads `.env` in dev; this
   task never reads, prints or accepts a key. It calls `Uform.LLM.Anthropic`
   directly, so chaos and the daily budget don't apply, and logs each call
   through `Uform.LLM.Usage.record/1`. Each answer must pass its request's
   `parse`. `--check` makes the calls and prints the results but writes
-  nothing. The hand-written `priv/llm_fixtures/<kind>.json` files, which the
+  nothing. `--only readiness_questions` sends that kind's sample alone, so
+  the other recordings stay as they are. The hand-written `priv/llm_fixtures/<kind>.json` files, which the
   offline adapter serves, are left alone.
 
   Exits 1 when there is no key or any kind failed. A failed call is not retried.
@@ -27,20 +28,34 @@ defmodule Mix.Tasks.Uform.Llm.Record do
 
   @impl Mix.Task
   def run(args) do
-    {opts, _rest, invalid} = OptionParser.parse(args, strict: [check: :boolean])
+    {opts, _rest, invalid} =
+      OptionParser.parse(args, strict: [check: :boolean, only: :string])
+
     if invalid != [], do: Mix.raise("Unknown or malformed option: #{inspect(invalid)}")
+    only = only_kind(opts[:only])
 
     Mix.Task.run("app.start")
 
     case Application.get_env(:uform, :llm, [])[:api_key] do
       key when is_binary(key) and key != "" ->
-        results = Enum.map(Samples.all(), &record(&1, check?: opts[:check] == true))
+        samples = Enum.filter(Samples.all(), &(only in [nil, &1.kind]))
+        results = Enum.map(samples, &record(&1, check?: opts[:check] == true))
         if Enum.any?(results, &(&1 != :ok)), do: exit({:shutdown, 1})
 
       _ ->
         Mix.shell().error(@no_key)
         exit({:shutdown, 1})
     end
+  end
+
+  # A kind is matched against the samples' own, never made into an atom.
+  defp only_kind(nil), do: nil
+
+  defp only_kind(name) do
+    kinds = Enum.map(Samples.all(), & &1.kind)
+
+    Enum.find(kinds, &(Atom.to_string(&1) == name)) ||
+      Mix.raise("Unknown kind #{inspect(name)}; one of: #{Enum.join(kinds, ", ")}")
   end
 
   defp record(%Request{kind: kind} = request, check?: check?) do

@@ -56,6 +56,17 @@ defmodule Uform.Coach.ReadinessTest do
       refute inspect(Readiness.json_schema()) =~ "maxLength"
       refute inspect(Readiness.json_schema()) =~ "minItems"
     end
+
+    # The model fills an object's properties in the order the schema sends
+    # them. Asked for look_for first (Elixir sorts a small map's keys), it
+    # sometimes gave up on the question and sent one blank item: 1 call in 5
+    # live, against none in 30 with the question first.
+    test "the schema asks for each question before what to look for" do
+      json = Jason.encode!(Readiness.json_schema())
+      {prompt, _} = :binary.match(json, ~s("prompt":))
+      {look_for, _} = :binary.match(json, ~s("look_for":))
+      assert prompt < look_for
+    end
   end
 
   describe "ReadinessGrade.parse/1" do

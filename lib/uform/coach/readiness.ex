@@ -31,7 +31,11 @@ defmodule Uform.Coach.Readiness do
   @spec count() :: pos_integer()
   def count, do: @count
 
-  @doc "The JSON schema the model's answer must fit."
+  @doc """
+  The JSON schema the model's answer must fit. Each question's properties go
+  out in order, `prompt` before `look_for`: the model fills them in that
+  order, and asked for `look_for` first it sometimes sent one blank item.
+  """
   @spec json_schema() :: map()
   def json_schema do
     %{
@@ -45,10 +49,11 @@ defmodule Uform.Coach.Readiness do
             "type" => "object",
             "additionalProperties" => false,
             "required" => ["prompt", "look_for"],
-            "properties" => %{
-              "prompt" => %{"type" => "string"},
-              "look_for" => %{"type" => "string"}
-            }
+            "properties" =>
+              Jason.OrderedObject.new([
+                {"prompt", %{"type" => "string"}},
+                {"look_for", %{"type" => "string"}}
+              ])
           }
         }
       }

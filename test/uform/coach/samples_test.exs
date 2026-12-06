@@ -36,11 +36,15 @@ defmodule Uform.Coach.SamplesTest do
     assert request.prompt =~ "reactjs"
   end
 
-  # `mix uform.llm.record` writes a file only when the answer parses. These
-  # kinds have recorded, so a missing file fails. readiness_questions has no
-  # recording yet (its one live call came back invalid) and is checked only
-  # once it has one.
-  @required [:interpret_goal, :transfer_notes, :explain_replan, :readiness_grade]
+  # `mix uform.llm.record` writes a file only when the answer parses. Every
+  # kind has recorded, so a missing file fails.
+  @required [
+    :interpret_goal,
+    :transfer_notes,
+    :explain_replan,
+    :readiness_questions,
+    :readiness_grade
+  ]
 
   test "every kind that recorded still has its recording" do
     for kind <- @required do
