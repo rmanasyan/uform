@@ -2252,6 +2252,10 @@ defmodule UformWeb.UformComponents do
     refusal: "refusal"
   }
 
+  # On phones the chip leaves 42 px for its label: these two get shorter
+  # words there (the others already fit).
+  @chaos_phone %{malformed_json: "JSON", off_graph: "off-list"}
+
   @doc """
   The demo's chaos control: a compact chip in the top bar that always names
   the active fault ("Chaos: 429"), with the options in a dropdown below the
@@ -2267,6 +2271,7 @@ defmodule UformWeb.UformComponents do
       assigns
       |> assign(:options, @chaos_options)
       |> assign(:short, Map.fetch!(@chaos_short, assigns.chaos.fault))
+      |> assign(:phone, Map.get(@chaos_phone, assigns.chaos.fault))
 
     ~H"""
     <div
@@ -2294,8 +2299,16 @@ defmodule UformWeb.UformComponents do
         ]}
       >
         <.icon name="hero-bolt-mini" class="size-4 shrink-0 text-primary" />
+        <%!-- A phone label is for the eye only: screen readers get the short one. --%>
         <span id="chaos-state" class="min-w-0 truncate whitespace-nowrap">
-          <span class="sr-only sm:not-sr-only shell:sr-only">Chaos: </span>{@short}
+          <span class="sr-only sm:not-sr-only shell:sr-only">Chaos: </span>
+          <%= if @phone do %>
+            <span class="max-sm:hidden">{@short}</span>
+            <span class="sm:hidden" aria-hidden="true">{@phone}</span>
+            <span class="sr-only sm:hidden">{@short}</span>
+          <% else %>
+            {@short}
+          <% end %>
         </span>
         <.icon
           name="hero-chevron-down-mini"

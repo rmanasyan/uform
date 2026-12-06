@@ -138,6 +138,26 @@ defmodule UformWeb.ChaosTest do
       end
     end
 
+    # On phones the chip leaves 42 px for the label: the two long ones get
+    # shorter words there, and screen readers still hear the full short label.
+    test "on phones the long labels fit the chip", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/today")
+
+      for {fault, short, phone} <- [
+            {"off_graph", "unknown skill", "off-list"},
+            {"malformed_json", "malformed JSON", "JSON"}
+          ] do
+        choose(view, fault)
+        assert has_element?(view, "#chaos-state .max-sm\\:hidden", short)
+        assert has_element?(view, "#chaos-state .sm\\:hidden[aria-hidden=true]", phone)
+        assert has_element?(view, "#chaos-state .sr-only.sm\\:hidden", short)
+      end
+
+      choose(view, "timeout")
+      refute has_element?(view, "#chaos-state .sm\\:hidden")
+      assert has_element?(view, "#chaos-state", "timeout")
+    end
+
     test "the chip names the active fault", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/today")
       choose(view, "rate_limited")
