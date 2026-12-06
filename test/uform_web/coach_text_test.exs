@@ -7,7 +7,7 @@ defmodule UformWeb.CoachTextTest do
   test "names the reasons the learner is most likely to see" do
     assert CoachText.reason(:timeout) == "AI took too long"
     assert CoachText.reason(:circuit_open) == "AI paused after errors"
-    assert CoachText.reason(:bad_request) == "AI unavailable"
+    assert CoachText.reason(:bad_request) == "AI request rejected"
     assert CoachText.reason(:max_tokens) == "AI answer was cut off"
     assert CoachText.reason(:off_catalog) == "AI named a skill outside the catalog"
   end
@@ -16,6 +16,11 @@ defmodule UformWeb.CoachTextTest do
     for reason <- Error.reasons() do
       assert CoachText.reason(reason) =~ "AI"
     end
+  end
+
+  test "every error reason has its own text" do
+    texts = Enum.map(Error.reasons(), &CoachText.reason/1)
+    assert Enum.uniq(texts) == texts
   end
 
   describe "adjust/3" do

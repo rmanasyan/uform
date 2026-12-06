@@ -1,7 +1,45 @@
 defmodule Uform.Coach.TextTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Uform.Coach.Text
+
+  # Words, spaces, sentence ends and backticks, mixed with multi-byte text:
+  # accents, a combining mark, typographic quotes, an em dash, CJK and emoji.
+  defp text do
+    [
+      StreamData.member_of([
+        " ",
+        ".",
+        "!",
+        "?",
+        "`",
+        "é",
+        "ü",
+        "ß",
+        "e\u0301",
+        "—",
+        "“",
+        "”",
+        "日本",
+        "🙂",
+        "👩‍💻"
+      ]),
+      StreamData.string(:alphanumeric, min_length: 1, max_length: 12),
+      StreamData.string(:printable, max_length: 6)
+    ]
+    |> StreamData.one_of()
+    |> StreamData.list_of(max_length: 60)
+    |> StreamData.map(&Enum.join/1)
+  end
+
+  property "a clamp is never longer than max, counted in graphemes" do
+    check all(string <- text(), max <- StreamData.integer(2..120), max_runs: 500) do
+      clamped = Text.clamp(string, max)
+      assert String.length(clamped) <= max
+      assert length(String.graphemes(clamped)) <= max
+    end
+  end
 
   test "short text is unchanged" do
     assert Text.clamp("Build a counter.", 280) == "Build a counter."

@@ -6,7 +6,7 @@ defmodule Uform.Coach.Fallback do
   text and the goal template whose title shares the most words with it.
   """
 
-  alias Uform.Coach.{GoalInterpretation, TransferNotes}
+  alias Uform.Coach.{GoalInterpretation, Text, TransferNotes}
   alias Uform.Paths.PathStep
   alias Uform.Skills.{GoalTemplate, Graph}
 
@@ -34,12 +34,11 @@ defmodule Uform.Coach.Fallback do
   step's skill whose source the learner knows (strongest first, at most 3,
   leaving out a note the step already shows as its own transfer note), no
   differences, pitfalls or links (the catalog has no doc URLs), keep as the
-  adjustment, and a generic 20-minute micro-task. `_session_minutes` is kept
-  for callers; the micro-task is 20 minutes whatever the session.
+  adjustment, and a generic 20-minute micro-task, whatever the session length.
   """
-  @spec transfer_notes(PathStep.t(), Graph.t(), %{String.t() => non_neg_integer()}, pos_integer()) ::
+  @spec transfer_notes(PathStep.t(), Graph.t(), %{String.t() => non_neg_integer()}) ::
           TransferNotes.t()
-  def transfer_notes(%PathStep{} = step, %Graph{} = graph, levels, _session_minutes) do
+  def transfer_notes(%PathStep{} = step, %Graph{} = graph, levels) do
     carries =
       graph.affinities
       |> Map.get(step.skill_key, [])
@@ -148,7 +147,7 @@ defmodule Uform.Coach.Fallback do
   defp from_skills(text, matched) do
     %GoalInterpretation{
       kind: :project,
-      title: shorten(String.trim(text)),
+      title: text |> String.trim() |> Text.clamp(80),
       unknown_terms: [],
       skills: Enum.map(matched, &skill(&1, 2, :core, "Named in your goal"))
     }
@@ -161,16 +160,5 @@ defmodule Uform.Coach.Fallback do
       importance: importance,
       why: why
     )
-  end
-
-  defp shorten(text) do
-    cut = String.slice(text, 0, 80)
-    words = String.split(cut, " ")
-
-    cond do
-      String.length(text) <= 80 -> text
-      String.at(text, 80) == " " or length(words) == 1 -> cut
-      true -> words |> Enum.drop(-1) |> Enum.join(" ")
-    end
   end
 end

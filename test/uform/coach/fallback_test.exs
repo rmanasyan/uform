@@ -2,7 +2,9 @@ defmodule Uform.Coach.FallbackTest do
   use ExUnit.Case, async: true
 
   alias Uform.Coach.{Fallback, GoalInterpretation}
-  alias Uform.Skills.{Catalog, Graph}
+  alias Uform.Coach.TransferNotes.CarriesOver
+  alias Uform.Paths.PathStep
+  alias Uform.Skills.{Affinity, Catalog, Graph, Skill}
 
   @catalog Catalog.dev()
   @graph Graph.new(@catalog)
@@ -46,15 +48,69 @@ defmodule Uform.Coach.FallbackTest do
     assert gi.title == "Learn Docker and Kubernetes for work"
   end
 
+  # Cut by Text.clamp/2, so the cut says so with an ellipsis.
   test "a long text is cut to 80 characters at a word boundary" do
     text = "Learn Docker " <> String.duplicate("and then some more words ", 8)
     assert {:ok, gi} = match(text)
     assert String.length(gi.title) <= 80
-    assert String.starts_with?(text, gi.title)
-    refute String.ends_with?(gi.title, " ")
+    assert String.ends_with?(gi.title, "…")
+    kept = String.trim_trailing(gi.title, "…")
+    assert String.starts_with?(text, kept <> " ")
+    refute String.ends_with?(kept, " ")
   end
 
   test "words that match nothing are :no_match" do
     assert match("asdf qwerty") == :no_match
+  end
+
+  describe "transfer_notes/3" do
+    # Five skills transfer into "target"; the learner knows all but "e".
+    defp notes_graph do
+      skills = for key <- ~w(a b c d e target), do: %Skill{key: key, name: String.upcase(key)}
+
+      affinities =
+        for {from, factor} <- [a: 0.1, b: 0.4, c: 0.3, d: 0.2, e: 0.6] do
+          %Affinity{from: "#{from}", to: "target", factor: factor, note: "From #{from}."}
+        end
+
+      Graph.from_parts(skills, [], affinities)
+    end
+
+    defp target_step(transfer_note \\ nil),
+      do: %PathStep{skill_key: "target", name: "Target", transfer_note: transfer_note}
+
+    @known %{"a" => 1, "b" => 2, "c" => 3, "d" => 1, "e" => 0}
+
+    test "carries over at most 3 known sources, strongest first" do
+      notes = Fallback.transfer_notes(target_step(), notes_graph(), @known)
+
+      assert notes.carries_over == [
+               %CarriesOver{from: "b", note: "From b."},
+               %CarriesOver{from: "c", note: "From c."},
+               %CarriesOver{from: "d", note: "From d."}
+             ]
+    end
+
+    test "leaves out a source the learner hasn't reached level 1 in" do
+      notes = Fallback.transfer_notes(target_step(), notes_graph(), @known)
+      refute Enum.any?(notes.carries_over, &(&1.from == "e"))
+
+      notes = Fallback.transfer_notes(target_step(), notes_graph(), %{"e" => 1})
+      assert [%CarriesOver{from: "e"}] = notes.carries_over
+    end
+
+    test "drops the note the step already shows as its own transfer note" do
+      notes = Fallback.transfer_notes(target_step(" From b. "), notes_graph(), @known)
+      assert Enum.map(notes.carries_over, & &1.from) == ~w(c d a)
+    end
+
+    test "keeps the estimate and adds nothing the catalog lacks" do
+      notes = Fallback.transfer_notes(target_step(), notes_graph(), %{})
+
+      assert notes.carries_over == []
+      assert {notes.differs, notes.pitfalls, notes.doc_links} == {[], [], []}
+      assert {notes.adjust.action, notes.adjust.pct} == {:keep, 0}
+      assert notes.micro_task =~ "Spend 20 minutes on the official Target"
+    end
   end
 end

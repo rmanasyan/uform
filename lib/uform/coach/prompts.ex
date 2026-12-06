@@ -273,7 +273,7 @@ defmodule Uform.Coach.Prompts do
   defp catalog_lines(graph) do
     graph.skills
     |> Enum.sort_by(fn {key, _} -> key end)
-    |> Enum.map_join("\n", fn {key, skill} -> "#{key}: #{skill.name}" end)
+    |> Enum.map_join("\n", fn {key, skill} -> "#{key}: #{strip_angles(skill.name)}" end)
   end
 
   defp strip_angles(text), do: String.replace(text, ["<", ">"], "")

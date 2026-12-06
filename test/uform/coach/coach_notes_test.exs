@@ -106,12 +106,23 @@ defmodule Uform.Coach.CoachNotesTest do
     liveview = %{step(path, "liveview") | transfer_note: nil}
     graph = Uform.Profiles.graph(scope)
 
-    notes = Fallback.transfer_notes(liveview, graph, Paths.known_levels(scope), 45)
+    notes = Fallback.transfer_notes(liveview, graph, Paths.known_levels(scope))
 
     assert [%{from: "reactjs", note: note} | _] = notes.carries_over
     assert note =~ ~r/\S/
-    # a 20-minute task whatever the session length
     assert notes.micro_task =~ "Spend 20 minutes"
+  end
+
+  test "a profile with no active goal still asks, naming no goal", %{scope: scope, path: path} do
+    liveview = step(path, "liveview")
+    Uform.Repo.update_all(Uform.Profiles.Goal, set: [active: false])
+
+    expect(Mock, :complete, fn %Request{prompt: prompt} ->
+      assert prompt =~ "<goal>your goal</goal>"
+      {:ok, LLMFixtures.response(:transfer_notes)}
+    end)
+
+    assert {:ok, %Result{status: :ai}} = Coach.transfer_notes(scope, liveview.id)
   end
 
   test "a stranger's step id is not_found with no call", %{path: path} do

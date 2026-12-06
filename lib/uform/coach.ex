@@ -33,6 +33,7 @@ defmodule Uform.Coach do
 
   @min_goal_chars 3
   @max_goal_chars 500
+  @max_answer_chars 1000
 
   @doc """
   Trims the goal text and checks its length: under 3 characters is `:blank`,
@@ -122,11 +123,7 @@ defmodule Uform.Coach do
       graph = Profiles.graph(scope)
       levels = Paths.known_levels(scope)
       profile = Profiles.get_profile(scope)
-
-      context = %{
-        goal_title: profile.active_goal.title,
-        session_minutes: profile.session_minutes
-      }
+      context = %{goal_title: goal_title(profile), session_minutes: profile.session_minutes}
 
       names = Map.new(graph.skills, fn {key, skill} -> {key, skill.name} end)
 
@@ -143,7 +140,7 @@ defmodule Uform.Coach do
 
         {:error, %Error{} = error} ->
           reason = Error.shown_reason(error)
-          {:ok, notes_without_answer(scope, step, graph, reason)}
+          {:ok, notes_without_answer(step, graph, levels, reason)}
       end
     end
   end
@@ -168,7 +165,7 @@ defmodule Uform.Coach do
           {:ok, Result.t()} | {:error, :not_found}
   def transfer_notes_fallback(%Scope{} = scope, step_id, reason) do
     with {:ok, step} <- Paths.get_step(scope, step_id) do
-      {:ok, notes_without_answer(scope, step, Profiles.graph(scope), reason)}
+      {:ok, notes_without_answer(step, Profiles.graph(scope), Paths.known_levels(scope), reason)}
     end
   end
 
@@ -198,7 +195,12 @@ defmodule Uform.Coach do
 
   defp explain(scope, path, diff, fallback, figures) do
     names = scope |> Profiles.graph() |> Map.fetch!(:skills) |> skill_names()
-    context = %{goal_title: goal_title(scope), version: path.version, figures: figures}
+
+    context = %{
+      goal_title: goal_title(Profiles.get_profile(scope)),
+      version: path.version,
+      figures: figures
+    }
 
     case ask(scope, Requests.explain_replan(diff, names, context)) do
       {:ok, %Response{value: %ReplanExplanation{sentences: sentences}, model: model}} ->
@@ -208,8 +210,7 @@ defmodule Uform.Coach do
           "at" => DateTime.utc_now() |> DateTime.to_iso8601()
         }
 
-        # a version that vanished mid-call can't hold it; the answer still shows
-        _ = Paths.put_path_coach(scope, path.id, store)
+        store_explanation(scope, path.id, store)
         {:ok, %Result{status: :ai, value: sentences, model: model}}
 
       {:error, %Error{} = error} ->
@@ -235,8 +236,6 @@ defmodule Uform.Coach do
   @spec explain_replan_fallback(LearningPath.t(), [String.t()], Error.reason()) :: Result.t()
   def explain_replan_fallback(%LearningPath{} = path, fallback, reason),
     do: explanation_without_answer(path, fallback, reason)
-
-  @max_answer_chars 1000
 
   @doc "The most characters one readiness answer may have."
   @spec max_answer_chars() :: pos_integer()
@@ -288,15 +287,14 @@ defmodule Uform.Coach do
   """
   @spec check_answers(term()) :: {:ok, [String.t()]} | {:error, :bad_answers}
   def check_answers(answers) when is_list(answers) do
-    if length(answers) == Readiness.count() and Enum.all?(answers, &is_binary/1) do
-      trimmed = Enum.map(answers, &String.trim/1)
-
-      if Enum.all?(trimmed, &(String.length(&1) <= @max_answer_chars)) and
-           Enum.any?(trimmed, &(&1 != "")),
-         do: {:ok, trimmed},
-         else: {:error, :bad_answers}
+    with true <- length(answers) == Readiness.count(),
+         true <- Enum.all?(answers, &is_binary/1),
+         trimmed = Enum.map(answers, &String.trim/1),
+         true <- Enum.all?(trimmed, &(String.length(&1) <= @max_answer_chars)),
+         true <- Enum.any?(trimmed, &(&1 != "")) do
+      {:ok, trimmed}
     else
-      {:error, :bad_answers}
+      false -> {:error, :bad_answers}
     end
   end
 
@@ -336,12 +334,8 @@ defmodule Uform.Coach do
 
   defp skill_names(skills), do: Map.new(skills, fn {key, skill} -> {key, skill.name} end)
 
-  defp goal_title(scope) do
-    case Profiles.get_profile(scope) do
-      %{active_goal: %{title: title}} -> title
-      _ -> "your goal"
-    end
-  end
+  defp goal_title(%{active_goal: %{title: title}}), do: title
+  defp goal_title(_profile), do: "your goal"
 
   # A step replanned away mid-call can't hold the notes; the paid answer is
   # still returned by the caller, just not stored.
@@ -352,14 +346,22 @@ defmodule Uform.Coach do
     end
   end
 
-  defp notes_without_answer(scope, step, graph, reason) do
+  # A version that vanished mid-call can't hold the explanation; the answer
+  # still shows.
+  defp store_explanation(scope, path_id, store) do
+    case Paths.put_path_coach(scope, path_id, store) do
+      {:ok, _path} -> :stored
+      {:error, :not_found} -> :path_gone
+    end
+  end
+
+  defp notes_without_answer(step, graph, levels, reason) do
     case cached_notes(step) do
       %Result{} = cached ->
         %Result{cached | reason: reason}
 
       nil ->
-        session = Profiles.get_profile(scope).session_minutes
-        value = Fallback.transfer_notes(step, graph, Paths.known_levels(scope), session)
+        value = Fallback.transfer_notes(step, graph, levels)
         %Result{status: :fallback, value: value, reason: reason}
     end
   end
