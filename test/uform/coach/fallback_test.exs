@@ -136,4 +136,20 @@ defmodule Uform.Coach.FallbackTest do
       assert Enum.all?(syllabus.topics, &(&1.carry.from == "none" and &1.carry.note == ""))
     end
   end
+
+  describe "cards/3" do
+    test "one check-less card per kind, from the topic" do
+      step = %PathStep{skill_key: "target", name: "Target"}
+      topic = %{title: "Core ideas", goal: "Learn the main ideas."}
+
+      assert %Uform.Coach.TopicCards{cards: cards} = Fallback.cards(step, topic, [:try, :use])
+
+      assert Enum.map(cards, & &1.kind) == [:try, :use]
+      assert Enum.all?(cards, &(&1.idea == "Learn the main ideas." and &1.doc_url == ""))
+      assert Enum.all?(cards, &is_nil(&1.check))
+
+      assert hd(cards).task ==
+               "Spend this session on Core ideas, using a trusted guide for Target."
+    end
+  end
 end

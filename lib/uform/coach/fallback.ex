@@ -6,7 +6,7 @@ defmodule Uform.Coach.Fallback do
   text and the goal template whose title shares the most words with it.
   """
 
-  alias Uform.Coach.{GoalInterpretation, StepSyllabus, Text, TransferNotes}
+  alias Uform.Coach.{GoalInterpretation, StepSyllabus, Text, TopicCards, TransferNotes}
   alias Uform.Paths.PathStep
   alias Uform.Skills.{GoalTemplate, Graph}
 
@@ -112,6 +112,28 @@ defmodule Uform.Coach.Fallback do
       end)
 
     %StepSyllabus{topics: topics}
+  end
+
+  @doc """
+  The standard session for each of `kinds` when the model gave no cards: the
+  topic's goal as the idea, a task that points at a trusted guide, no link and
+  no check. `topic` is anything with a `title` and a `goal`.
+  """
+  @spec cards(PathStep.t(), %{title: String.t(), goal: String.t()}, [:try | :practise | :use]) ::
+          TopicCards.t()
+  def cards(%PathStep{} = step, %{title: title, goal: goal}, kinds) when is_list(kinds) do
+    %TopicCards{
+      cards:
+        for kind <- kinds do
+          struct!(TopicCards.Card,
+            kind: kind,
+            idea: goal,
+            task: "Spend this session on #{title}, using a trusted guide for #{step.name}.",
+            doc_url: "",
+            check: nil
+          )
+        end
+    }
   end
 
   defp matched_skills(lower, graph) do
