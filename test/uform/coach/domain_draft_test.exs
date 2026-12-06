@@ -166,7 +166,9 @@ defmodule Uform.Coach.DomainDraftTest do
       assert {:error, %Ecto.Changeset{} = changeset} = DomainDraft.parse(json(skills), @topic)
 
       assert errors_on(changeset) == %{
-               skills: ["These skills build on each other in a loop: Fins, Masks"]
+               skills: [
+                 "These skills build on each other in a loop: Fins, Masks. Remove one of them."
+               ]
              }
     end
 
@@ -203,7 +205,7 @@ defmodule Uform.Coach.DomainDraftTest do
 
     test "no skills is an error" do
       assert {:error, changeset} = DomainDraft.parse(json([]), @topic)
-      assert errors_on(changeset) == %{skills: ["Add at least one skill"]}
+      assert errors_on(changeset) == %{skills: ["Add at least one skill."]}
     end
 
     test "a blank title falls back to the topic, and a long one is cut to 120 characters" do

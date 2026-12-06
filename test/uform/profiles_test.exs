@@ -466,8 +466,10 @@ defmodule Uform.ProfilesTest do
       assert Enum.map(plan.steps, &{&1.from, &1.to}) == [{0, 1}, {0, 2}, {0, 2}]
       assert {:ok, %Schedule{finish_on: %Date{} = finish_on}} = paces.steady
       assert Date.after?(finish_on, today)
-      # Alex's experience scales the estimates as it does the catalog's
-      assert Enum.all?(plan.steps, &(&1.experience_factor == 0.9))
+      # years as a developer don't count in another field: no experience factor
+      assert Enum.all?(plan.steps, &(&1.experience_factor == 1.0))
+      # so a row's planned time is about the hours it asked for
+      assert Enum.map(plan.steps, & &1.minutes) == [120, 720, 480]
     end
 
     test "is :no_profile for a user without a profile" do

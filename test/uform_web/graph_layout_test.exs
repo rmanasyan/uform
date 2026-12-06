@@ -232,6 +232,77 @@ defmodule UformWeb.GraphLayoutTest do
     end
   end
 
+  describe "label_lines: 2" do
+    defp overlap?(a, b, %GraphLayout{node_w: w, node_h: h}) do
+      a.x < b.x + w and b.x < a.x + w and a.y < b.y + h and b.y < a.y + h
+    end
+
+    test "the default is one line, and the boxes keep their size" do
+      layout = GraphLayout.layout([gnode("a", "A short name")], [])
+
+      assert {layout.node_w, layout.node_h} == {@node_w, @node_h}
+      assert GraphLayout.node_size() == GraphLayout.node_size(label_lines: 1)
+      assert [%{label: "A short name", lines: ["A short name"]}] = layout.nodes
+    end
+
+    test "wraps on word boundaries into two lines of 20, the second cut" do
+      wrap = fn label ->
+        [placed] = GraphLayout.layout([gnode("a", label)], [], label_lines: 2).nodes
+        placed.lines
+      end
+
+      assert wrap.("Strobe lighting") == ["Strobe lighting"]
+      assert wrap.("Scuba diving certification") == ["Scuba diving", "certification"]
+
+      assert wrap.("Marine life and reef etiquette for photographers") ==
+               ["Marine life and reef", "etiquette for photo…"]
+
+      # a word longer than a line breaks inside it
+      assert wrap.("Unterwasserfotografiegrundlagen kurs") ==
+               ["Unterwasserfotografi", "egrundlagen kurs"]
+
+      for label <- ["Scuba diving certification", String.duplicate("word ", 12)],
+          line <- wrap.(label),
+          do: assert(String.length(line) <= 20)
+    end
+
+    test "the boxes grow to fit, and the layout carries their size" do
+      layout = GraphLayout.layout([gnode("a"), gnode("b")], [{"a", "b"}], label_lines: 2)
+      {w, h} = GraphLayout.node_size(label_lines: 2)
+
+      assert {layout.node_w, layout.node_h} == {w, h}
+      assert h > @node_h
+      assert layout.height == 2 * 4 + h
+    end
+
+    test "an unknown option value is an argument error" do
+      assert_raise ArgumentError, fn -> GraphLayout.layout([], [], label_lines: 3) end
+    end
+
+    property "dag scenarios with long names lay out without overlap, inside the box" do
+      check all({graph, _levels, _targets} <- Generators.dag_scenario(), max_runs: 50) do
+        nodes = Enum.map(graph.skills, fn {key, s} -> gnode(key, s.name <> " and more words") end)
+        edges = for {key, reqs} <- graph.requires, {req, _min} <- reqs, do: {req, key}
+
+        layout = GraphLayout.layout(nodes, edges, label_lines: 2)
+        n = by_key(layout)
+
+        for {from, to} <- edges, do: assert(n[from].x + layout.node_w < n[to].x)
+
+        for a <- layout.nodes, b <- layout.nodes, a.key < b.key do
+          refute overlap?(a, b, layout)
+        end
+
+        for p <- layout.nodes do
+          assert p.x + layout.node_w <= layout.width
+          assert p.y + layout.node_h <= layout.height
+          assert length(p.lines) in [1, 2]
+          assert Enum.all?(p.lines, &(String.length(&1) <= 20))
+        end
+      end
+    end
+  end
+
   property "terminates and places every node on arbitrary edge lists, cycles included" do
     check all(
             keys <- list_of(member_of(~w(a b c d e f g h)), max_length: 8),

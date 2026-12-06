@@ -443,9 +443,11 @@ defmodule Uform.Profiles do
 
   @doc """
   Plans a skill map (`Uform.Skills.Pack`) on the user's week before it is
-  saved, from `today`: the pack's own graph and targets, the profile's
-  experience and availability, and no known levels, since nothing the
-  learner knows counts in a new field yet. Nothing is stored.
+  saved, from `today`: the pack's own graph and targets and the profile's
+  availability. Neither the learner's levels nor their years as a
+  developer count in a field outside software, so there are no known
+  levels and experience doesn't apply (`experience_years: nil`). Nothing
+  is stored.
   """
   @spec preview_pack(Scope.t(), Pack.t(), Date.t()) ::
           {:ok, Planning.Outcome.t()} | {:error, :no_profile | {:cycle, [String.t()]}}
@@ -458,7 +460,7 @@ defmodule Uform.Profiles do
         Planning.build(%{
           graph: Pack.to_graph(pack),
           levels: %{},
-          experience_years: profile.experience_years,
+          experience_years: nil,
           targets: Pack.targets(pack),
           excluded: MapSet.new(),
           availability: availability(profile),

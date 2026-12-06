@@ -11,7 +11,7 @@ defmodule Uform.Skills.PackTest do
 
   doctest Pack
 
-  @loop "These skills build on each other in a loop: %{names}"
+  @loop "These skills build on each other in a loop: %{names}. Remove one of them."
 
   defp row(id, name, attrs \\ %{}),
     do: Map.merge(%{"id" => id, "name" => name, "level" => 2, "hours" => 8}, attrs)
@@ -57,9 +57,9 @@ defmodule Uform.Skills.PackTest do
       rows = for i <- 1..16, do: row("r#{i}", "Skill #{i}")
 
       assert Pack.max_skills() == 15
-      assert errors_on(changeset(rows)) == %{skills: ["Keep the map to 15 skills or fewer"]}
+      assert errors_on(changeset(rows)) == %{skills: ["Keep the map to 15 skills or fewer."]}
       assert changeset(Enum.take(rows, 15)).valid?
-      assert errors_on(changeset([])) == %{skills: ["Add at least one skill"]}
+      assert errors_on(changeset([])) == %{skills: ["Add at least one skill."]}
     end
 
     test "a topic or title over 120 characters is invalid, and the title is required" do
@@ -67,31 +67,71 @@ defmodule Uform.Skills.PackTest do
       changeset = Pack.changeset(%Pack{}, %{topic: long, title: long, skills: three_skills()})
 
       assert %{topic: [_], title: [_]} = errors_on(changeset)
-      assert %{title: ["can't be blank"]} = errors_on(Pack.changeset(%Pack{}, %{title: " "}))
+
+      assert %{title: ["Give the map a title."]} =
+               errors_on(Pack.changeset(%Pack{}, %{title: " "}))
     end
 
     test "a name that slugs like an earlier one is a duplicate on the later row" do
       changeset = changeset([row("a", "Wheel throwing"), row("b", "wheel-throwing!")])
 
-      assert errors_on(changeset) == %{skills: [%{}, %{name: ["already in this map"]}]}
+      # the message names the row already in the map, and says what to do
+      assert errors_on(changeset) == %{
+               skills: [
+                 %{},
+                 %{name: ["Wheel throwing is already in this map. Rename or remove one."]}
+               ]
+             }
     end
 
     test "names are required, at most 60 characters, and need a letter or digit" do
       rows = [row("a", nil), row("b", String.duplicate("x", 61)), row("c", "?!")]
 
-      assert %{skills: [%{name: ["can't be blank"]}, %{name: [too_long]}, %{name: [no_slug]}]} =
+      assert %{skills: [%{name: ["Name the skill."]}, %{name: [too_long]}, %{name: [no_slug]}]} =
                errors_on(changeset(rows))
 
-      assert too_long =~ "60"
-      assert no_slug == "must contain letters or digits"
+      assert too_long == "Keep the name to 60 characters or fewer."
+      assert no_slug == "Use letters or digits in the name."
     end
 
     test "hours outside the level's range are invalid" do
       changeset = changeset([row("a", "Wheel throwing", %{"level" => 2, "hours" => 40})])
 
       assert errors_on(changeset) == %{
-               skills: [%{hours: ["between 3 and 16 hours for working level"]}]
+               skills: [
+                 %{
+                   hours: [
+                     "Working takes 3–16 h. Enter hours in that range, or pick proficient (9–48 h)."
+                   ]
+                 }
+               ]
              }
+
+      # the level offered is the nearest one whose range holds the hours
+      too_few = changeset([row("a", "Centering", %{"level" => 4, "hours" => 10})])
+
+      assert errors_on(too_few) == %{
+               skills: [
+                 %{
+                   hours: [
+                     "Expert takes 21–112 h. Enter hours in that range, or pick proficient (9–48 h)."
+                   ]
+                 }
+               ]
+             }
+
+      # no level holds 200 hours, so there is none to offer
+      none = changeset([row("a", "Kiln building", %{"level" => 4, "hours" => 200})])
+
+      assert errors_on(none) == %{
+               skills: [%{hours: ["Expert takes 21–112 h. Enter hours in that range."]}]
+             }
+
+      blank = changeset([row("a", "Kiln firing", %{"hours" => nil})])
+      assert errors_on(blank) == %{skills: [%{hours: ["Enter the hours a beginner needs."]}]}
+
+      not_whole = changeset([row("a", "Kiln firing", %{"hours" => "2.5"})])
+      assert errors_on(not_whole) == %{skills: [%{hours: ["Enter whole hours, like 8."]}]}
 
       assert changeset([row("a", "Kiln firing", %{"level" => 4, "hours" => 112})]).valid?
     end
@@ -106,7 +146,7 @@ defmodule Uform.Skills.PackTest do
         ])
 
       assert errors_on(changeset) == %{
-               skills: ["These skills build on each other in a loop: A, B"]
+               skills: ["These skills build on each other in a loop: A, B. Remove one of them."]
              }
 
       assert [{@loop, opts}] = Keyword.get_values(changeset.errors, :skills)
@@ -117,7 +157,9 @@ defmodule Uform.Skills.PackTest do
       changeset = changeset([row("a", "Trimming", %{"requires" => ["a"]})])
 
       assert errors_on(changeset) == %{
-               skills: ["These skills build on each other in a loop: Trimming"]
+               skills: [
+                 "These skills build on each other in a loop: Trimming. Remove one of them."
+               ]
              }
     end
 
@@ -172,13 +214,17 @@ defmodule Uform.Skills.PackTest do
       }
 
       assert errors_on(Pack.changeset(pack, %{})) == %{
-               skills: ["These skills build on each other in a loop: A, B"]
+               skills: ["These skills build on each other in a loop: A, B. Remove one of them."]
              }
 
       # The pack's own rows are cast again, so the old ones count as replaced.
       rows = Ecto.Changeset.get_embed(Pack.changeset(Pack.blank("Pottery"), %{}), :skills)
       assert [%{action: :replace}, row] = rows
-      assert errors_on(row) == %{name: ["can't be blank"], hours: ["can't be blank"]}
+
+      assert errors_on(row) == %{
+               name: ["Name the skill."],
+               hours: ["Enter the hours a beginner needs."]
+             }
     end
   end
 

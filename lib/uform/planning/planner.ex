@@ -27,7 +27,7 @@ defmodule Uform.Planning.Planner do
   when prerequisites form a cycle (those keys include any steps waiting on
   the cycle).
   """
-  @spec plan(GapAnalysis.t(), Graph.t(), %{String.t() => 0..4}, number()) ::
+  @spec plan(GapAnalysis.t(), Graph.t(), %{String.t() => 0..4}, number() | nil) ::
           {:ok, Plan.t()} | {:error, {:cycle, [String.t()]}}
   def plan(%GapAnalysis{gaps: gaps}, %Graph{} = graph, levels, experience_years) do
     pending = Map.new(gaps, &{&1.key, &1})

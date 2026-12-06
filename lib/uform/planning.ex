@@ -16,7 +16,7 @@ defmodule Uform.Planning do
   @type input :: %{
           required(:graph) => Graph.t(),
           required(:levels) => %{String.t() => 0..4},
-          required(:experience_years) => number(),
+          required(:experience_years) => number() | nil,
           required(:targets) => [Target.t()],
           required(:availability) => Availability.t(),
           required(:from) => Date.t(),
@@ -30,7 +30,8 @@ defmodule Uform.Planning do
        prerequisites with `levels`, leaving out the `excluded` keys
        (default: none);
     2. `Uform.Planning.Planner.plan/4` estimates the gaps with
-       `experience_years` and orders them;
+       `experience_years` (`nil` when experience doesn't apply) and orders
+       them;
     3. `Uform.Planning.Scheduler.compare_paces/3` schedules the plan's steps
        from `from` at every pace; `availability.pace` marks the learner's
        own choice and `availability.deadline` drives the suggestions.
