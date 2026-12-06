@@ -7,7 +7,7 @@ defmodule UformWeb.CoachTextTest do
   test "names the reasons the learner is most likely to see" do
     assert CoachText.reason(:timeout) == "AI took too long"
     assert CoachText.reason(:circuit_open) == "AI paused after errors"
-    assert CoachText.reason(:bad_request) == "AI request rejected"
+    assert CoachText.reason(:bad_request) == "AI is unavailable"
     assert CoachText.reason(:max_tokens) == "AI answer was cut off"
     assert CoachText.reason(:off_catalog) == "AI named a skill outside the catalog"
   end
@@ -18,9 +18,12 @@ defmodule UformWeb.CoachTextTest do
     end
   end
 
-  test "every error reason has its own text" do
-    texts = Enum.map(Error.reasons(), &CoachText.reason/1)
+  # A rejected request is our fault, not the learner's, and they can do no more
+  # about it than about an outage, so it reads the same as :unavailable.
+  test "every other error reason has its own text" do
+    texts = Enum.map(Error.reasons() -- [:bad_request], &CoachText.reason/1)
     assert Enum.uniq(texts) == texts
+    assert CoachText.reason(:bad_request) == CoachText.reason(:unavailable)
   end
 
   describe "adjust/3" do
