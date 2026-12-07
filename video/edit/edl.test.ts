@@ -84,6 +84,24 @@ describe('buildEdl', () => {
     ).toThrow(/over 2:58.*c1/s);
   });
 
+  test('shows a beat label from its first cue, not from the click that leads there', () => {
+    const edl = buildEdl(
+      tl(10, [{ kind: 'beat', t: 1, beat: 'c1' }, { kind: 'click', t: 1.5, x: 1, y: 1, target: 'nav', box }, { kind: 'anchor', t: 3, id: 'a' }]),
+      [beat([['k', 'a']])],
+      audio({ k: 1 }),
+    );
+    expect(edl.labels).toEqual([{ beat: 'c1', text: 'C1', outFrom: edl.anchors.a! - 0.15 }]);
+  });
+
+  test('ends a zoom at the next click or key, before its hold runs out', () => {
+    const edl = buildEdl(
+      tl(10, [{ kind: 'anchor', t: 2, id: 'a', box }, { kind: 'key', t: 3, key: 'Escape' }]),
+      [beat([['k', 'a']], [{ anchor: 'a', scale: 1.4, holdS: 3 }])],
+      audio({ k: 0.5 }),
+    );
+    expect(edl.zooms[0]!.outTo).toBeCloseTo(edl.anchors.a! + 1 - 0.05, 6);
+  });
+
   test('zooms on the anchor box from 0.3 s before it', () => {
     const edl = buildEdl(
       tl(10, [{ kind: 'anchor', t: 2, id: 'a', box }]),

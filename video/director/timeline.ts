@@ -11,6 +11,7 @@ export type Ev =
   | { kind: 'beat'; t: number; beat: BeatId }
   | { kind: 'move'; t: number; x: number; y: number }
   | { kind: 'click'; t: number; x: number; y: number; target: string; box: Box }
+  | { kind: 'key'; t: number; key: string }
   | { kind: 'type'; t0: number; t1: number; target: string; box: Box }
   | { kind: 'anchor'; t: number; id: string; box?: Box }
   | { kind: 'hold'; t0: number; t1: number; minS: number }

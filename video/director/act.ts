@@ -62,16 +62,21 @@ export class Act {
     }
   }
 
-  /** Waits for a LiveView page to connect and for its loading skeleton to go. Non-LiveView pages: just load. */
+  /**
+   * Waits for a LiveView page to connect and for its loading skeleton to go,
+   * and cuts that wait from the footage. Non-LiveView pages: just load.
+   */
   async settle(timeoutMs = 30_000): Promise<void> {
     const live = await this.page.locator('[data-phx-main]').count();
     if (live === 0) return;
-    await this.page.locator('[data-phx-main].phx-connected').waitFor({ timeout: timeoutMs });
-    await this.page.waitForFunction(
-      () => ![...document.querySelectorAll('[id$="-loading"]')].some((e) => (e as HTMLElement).offsetParent !== null),
-      undefined,
-      { timeout: timeoutMs },
-    );
+    await this.cut('page load', async () => {
+      await this.page.locator('[data-phx-main].phx-connected').waitFor({ timeout: timeoutMs });
+      await this.page.waitForFunction(
+        () => ![...document.querySelectorAll('[id$="-loading"]')].some((e) => (e as HTMLElement).offsetParent !== null),
+        undefined,
+        { timeout: timeoutMs },
+      );
+    });
     await this.guardSocket();
   }
 
@@ -87,7 +92,7 @@ export class Act {
   async goto(pathOrUrl: string): Promise<void> {
     this.check();
     await this.expectNavigation(async () => {
-      await this.page.goto(pathOrUrl);
+      await this.cut('page load', () => this.page.goto(pathOrUrl));
       await this.settle();
     });
   }
@@ -159,6 +164,7 @@ export class Act {
   async key(key: string): Promise<void> {
     this.check();
     await this.page.keyboard.press(key);
+    this.push({ kind: 'key', t: this.now(), key });
     await this.hold(0.3, 0.15);
   }
 
@@ -202,7 +208,8 @@ export class Act {
    */
   async expectNoFallback(scope?: string, allow: RegExp[] = [], timeoutMs = 90_000): Promise<void> {
     const root = scope ? this.page.locator(scope).first() : this.page.locator('body');
-    const loading = root.locator('[role=status][data-status=loading]').filter({ visible: true });
+    // Loading is a spinning badge, or a card's skeleton before its badge appears.
+    const loading = root.locator('[role=status][data-status=loading], [id$="-skeleton"]').filter({ visible: true });
     const end = Date.now() + timeoutMs;
     while ((await loading.count()) > 0) {
       if (Date.now() > end) throw new TakeError(`AI still loading in ${this.current} (${scope ?? 'page'})`);

@@ -64,6 +64,18 @@ Small timing notes from the rehearsal:
 | A badge says "Too many AI requests for now" | The per-learner limit (30 calls per 10 minutes) is used up, chaos calls included. Wait 10 minutes or restart the server, which also clears the chaos setting. |
 | A page looks stale after a reset | Reload it. |
 
+## Agent-made cut
+
+The submitted video is recorded by a Playwright script and edited in Remotion: the code is in [`video/`](../../video), the plan in [`docs/plans/2026-12-07-video.md`](../plans/2026-12-07-video.md). It follows this script's beats, but a script clicks them, so none of the timing notes above apply. From `video/`, after `npm install` and `npm run fonts`:
+
+1. **Restart the server** with chaos on and a raised local budget: the `uform-video` launch config (`UFORM_CHAOS=1 UFORM_LLM_DAILY_TOKENS=500000 mix phx.server`). A restart clears the per-learner AI limit, which a take nearly fills.
+2. **Warm up** (first time, or after `--fresh`): `npm run take -- --warmup` runs every beat without recording, so the coach answers are stored. Restart the server again.
+3. **Take:** `npm run take` resets Alex, signs in through the dev mailbox, records every beat to `takes/<stamp>/` and fails loudly, naming the beat, on anything off: a fallback badge outside C5, a reload, a missing status line. Rerun it until it passes.
+4. **Footage:** `npm run cfr -- takes/<stamp>`.
+5. **Voice:** `npm run voice` reads `script/cues.ts` in the cloned voice (the ElevenLabs key comes from the macOS Keychain, service `elevenlabs-api-key`; the voice ID from `video/.voice-id`). It stops if the voiceover runs over 155 s. `npm run voice -- --placeholder` uses macOS `say` instead.
+6. **Edit:** `npm run edl -- takes/<stamp>` fits the footage to the voice and writes `out/uform-demo.srt`.
+7. **Render:** `npm run render` writes `out/uform-demo.mp4` (1920×1080, H.264). `npm run studio` previews it.
+
 ## Deploy variant
 
 At `https://uform.mnsn.pro`, click **Try the demo**. It opens a fresh guest as Alex with no coach answers yet, so the first AI blocks load live. The chaos panel shows only if `UFORM_CHAOS=1` is set on the deploy. Guests are limited to 10 per IP an hour, and AI calls to 30 per learner every 10 minutes. That AI limit applies locally too, and the in-memory count survives a reset.

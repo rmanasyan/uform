@@ -136,10 +136,14 @@ export function buildEdl(tl: Timeline, beats: Beat[], audio: CueAudio, footage =
   const anchors: Record<string, number> = {};
   for (const [id, a] of anchorEv) anchors[id] = toOutOrNext(a.t);
 
+  // A label shows with its beat's first cue: the beat event itself is the
+  // click that leads to the beat's page, still showing the last one.
   const labels: Edl['labels'] = tl.events.flatMap((e) => {
     if (e.kind !== 'beat') return [];
-    const text = beats.find((b) => b.id === e.beat)?.label ?? e.beat;
-    return [{ beat: e.beat, text, outFrom: toOutOrNext(e.t) }];
+    const b = beats.find((b) => b.id === e.beat);
+    const first = b?.cues[0];
+    const outFrom = first ? Math.max(0, anchors[first.anchor]! - 0.15) : toOutOrNext(e.t);
+    return [{ beat: e.beat, text: b?.label ?? e.beat, outFrom }];
   });
 
   if (total > MAX_TOTAL + EPS) {
@@ -157,7 +161,12 @@ export function buildEdl(tl: Timeline, beats: Beat[], audio: CueAudio, footage =
       if (!a) throw new EdlError(`no anchor ${z.anchor} for a zoom`);
       if (!a.box) throw new EdlError(`anchor ${z.anchor} has no box to zoom on`);
       const at = anchors[z.anchor]!;
-      return { outFrom: Math.max(0, at - 0.3), outTo: Math.min(total, at - 0.3 + z.holdS), box: a.box, scale: z.scale };
+      // End before the next thing that happens: a click, a key, a new anchor or beat.
+      const next = tl.events.find(
+        (e) => (e.kind === 'click' || e.kind === 'key' || e.kind === 'anchor' || e.kind === 'beat') && e.t > a.t + 0.05,
+      );
+      const stop = next && 't' in next ? toOutOrNext(next.t) - 0.05 : total;
+      return { outFrom: Math.max(0, at - 0.3), outTo: Math.min(total, at - 0.3 + z.holdS, stop), box: a.box, scale: z.scale };
     }),
   );
 
