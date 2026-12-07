@@ -28,7 +28,7 @@ export async function ttsBeat(
   next: Beat | undefined,
   o: TtsOptions,
 ): Promise<{ mp3: string; alignment: Alignment }> {
-  const model = o.model ?? process.env.VOICE_MODEL ?? 'eleven_multilingual_v2';
+  const model = o.model ?? process.env.VOICE_MODEL ?? 'eleven_v4';
   const settings = o.settings ?? DEFAULT_SETTINGS;
   const body = {
     text: beatText(beat),
