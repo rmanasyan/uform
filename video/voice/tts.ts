@@ -1,8 +1,7 @@
-// One ElevenLabs request per beat, with character timings, cached by content.
+// One ElevenLabs request per voiceover line, with character timings, cached by content.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Beat } from '../script/cues';
 
 export type Alignment = {
   characters: string[];
@@ -20,29 +19,31 @@ export type TtsOptions = {
 };
 
 export const DEFAULT_SETTINGS = { stability: 0.5, similarity_boost: 0.8, style: 0, use_speaker_boost: true };
-export const beatText = (beat: Beat) => beat.cues.map((c) => c.say).join(' ');
-
-export async function ttsBeat(
-  beat: Beat,
-  prev: Beat | undefined,
-  next: Beat | undefined,
+/**
+ * Voices one line, with the lines around it as context so the intonation
+ * carries across, cached on the line's own text, model, settings and voice.
+ */
+export async function ttsText(
+  text: string,
+  prevText: string | undefined,
+  nextText: string | undefined,
   o: TtsOptions,
 ): Promise<{ mp3: string; alignment: Alignment; cached: boolean }> {
   const model = o.model ?? process.env.VOICE_MODEL ?? 'eleven_v4';
   const settings = o.settings ?? DEFAULT_SETTINGS;
   const body = {
-    text: beatText(beat),
+    text,
     model_id: model,
     voice_settings: settings,
-    ...(prev ? { previous_text: beatText(prev) } : {}),
-    ...(next ? { next_text: beatText(next) } : {}),
+    ...(prevText ? { previous_text: prevText } : {}),
+    ...(nextText ? { next_text: nextText } : {}),
   };
-  // Keyed on the beat's own text, not its neighbours': context changes alone don't re-voice (or re-bill) a beat.
+  // Keyed on the line's own text, not its neighbours': context changes alone don't re-voice (or re-bill) it.
   const hash = createHash('sha256')
     .update(JSON.stringify({ text: body.text, model, settings, voice: o.voiceId }))
     .digest('hex')
     .slice(0, 16);
-  const cached = join(o.cacheDir, `${beat.id}-${hash}.json`);
+  const cached = join(o.cacheDir, `line-${hash}.json`);
 
   let data: { audio_base64: string; alignment: Alignment };
   const hit = existsSync(cached);
@@ -61,7 +62,7 @@ export async function ttsBeat(
         const j = JSON.parse(text) as { detail?: { message?: string } | string };
         message = typeof j.detail === 'string' ? j.detail : (j.detail?.message ?? message);
       } catch {}
-      throw new Error(`ElevenLabs ${res.status} for beat ${beat.id}: ${message.replaceAll(o.key, '[key]')}`);
+      throw new Error(`ElevenLabs ${res.status} for "${text.slice(0, 40)}": ${message.replaceAll(o.key, '[key]')}`);
     }
     data = (await res.json()) as typeof data;
     mkdirSync(o.cacheDir, { recursive: true });

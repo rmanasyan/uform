@@ -25,8 +25,8 @@ export type Edl = {
 export class EdlError extends Error {}
 
 export const MAX_TOTAL = 178;
-const LEAD = 0.4; // a cue may start this long before its anchor
-const GAP = 0.15; // silence between cues
+export const LEAD = 0.4; // a cue may start this long before its anchor
+export const GAP = 0.05; // extra silence between cues (each clip already ends in 120 ms of its own)
 const TAIL = 0.6; // footage after the last word
 export const MIN_ZOOM = 1.5; // shorter, a zoom reads as a twitch
 export const SPILL = 0.7; // a cue may run this far into the next action (the cursor starts moving as a sentence ends)
@@ -173,8 +173,10 @@ export function buildEdl(tl: Timeline, beats: Beat[], audio: CueAudio, footage =
     const b = beats.find((b) => b.id === e.beat);
     const first = b?.cues[0];
     const outFrom = first ? Math.max(0, anchors[first.anchor]! - 0.15) : toOutOrNext(e.t);
-    return [{ beat: e.beat, text: b?.label ?? e.beat, outFrom }];
+    const changes = (b?.cues ?? []).flatMap((c) => (c.label ? [{ beat: e.beat, text: c.label, outFrom: Math.max(0, anchors[c.anchor]! - 0.15) }] : []));
+    return [{ beat: e.beat, text: b?.label ?? e.beat, outFrom }, ...changes];
   });
+  labels.sort((a, b) => a.outFrom - b.outFrom);
 
   if (total > MAX_TOTAL + EPS) {
     const per = labels.map((l, i) => `${l.beat} ${((labels[i + 1]?.outFrom ?? total) - l.outFrom).toFixed(1)} s`).join(', ');

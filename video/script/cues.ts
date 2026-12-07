@@ -3,16 +3,18 @@
 // the TTS), `caption` what the captions show. Zooms land on an anchor's box.
 import type { BeatId, Box } from '../director/timeline';
 
-export type Cue = { id: string; anchor: string; say: string; caption: string };
+/** `label`, when set, replaces the beat's label from this cue's anchor on. */
+export type Cue = { id: string; anchor: string; say: string; caption: string; label?: string };
 /** The box comes from the anchor event, unless the zoom gives its own (CSS px in the 1600×900 viewport). */
 export type Zoom = { anchor: string; scale: number; holdS: number; box?: Box };
 export type Beat = { id: BeatId; label: string; cues: Cue[]; zooms: Zoom[] };
 
 /** One cue whose spoken text is its caption, with uform's names respelled for the voice. */
-const cue = (anchor: string, caption: string): Cue => ({
+const cue = (anchor: string, caption: string, label?: string): Cue => ({
   id: anchor,
   anchor,
   caption,
+  ...(label ? { label } : {}),
   say: caption
     .replace(/uform\.mnsn\.pro/g, 'you-form dot M N S N dot pro')
     .replace(/\buform\b/g, 'you-form')
@@ -110,7 +112,8 @@ export const beats: Beat[] = [
     cues: [
       cue('ext.export', "There's more: a calendar and a checklist export,"),
       cue('ext.map', 'skill maps for fields beyond software, which the AI drafts and I review,'),
-      cue('ext.end', "and it's live at uform.mnsn.pro. uform: learn your next stack without starting over."),
+      // Back on the landing page, the extensions are over: the label closes like it opened.
+      cue('ext.end', "and it's live at uform.mnsn.pro. uform: learn your next stack without starting over.", 'uform.mnsn.pro'),
     ],
   },
 ];

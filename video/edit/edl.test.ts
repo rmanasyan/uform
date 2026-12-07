@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { Beat } from '../script/cues';
 import type { Ev, Timeline } from '../director/timeline';
 import type { CueAudio } from '../voice/split';
-import { buildEdl, EdlError, SPILL } from './edl';
+import { buildEdl, EdlError, GAP, LEAD, SPILL } from './edl';
 
 const box = { x: 100, y: 100, w: 200, h: 50 };
 // A take logs events up to its end; the helper marks that end with a last move.
@@ -55,7 +55,7 @@ describe('buildEdl', () => {
     let prevEnd = -Infinity;
     for (const p of edl.audio) {
       expect(p.outFrom).toBeGreaterThanOrEqual(edl.anchors[p.cueId === 'ka' ? 'a' : p.cueId === 'kb' ? 'b' : 'c']! - 0.4 - 1e-9);
-      expect(p.outFrom).toBeGreaterThanOrEqual(prevEnd + 0.15 - 1e-9);
+      expect(p.outFrom).toBeGreaterThanOrEqual(prevEnd + GAP - 1e-9);
       prevEnd = p.outFrom + p.dur;
     }
   });
@@ -71,7 +71,7 @@ describe('buildEdl', () => {
       audio({ ka: 1, kb: 1 }),
     );
     expect(edl.segments.filter((s) => s.kind === 'freeze')).toHaveLength(0);
-    expect(edl.anchors.b).toBeCloseTo(1.55, 6); // cue a (1 s) + 0.15 gap + 0.4 lead: exactly what it needs
+    expect(edl.anchors.b).toBeCloseTo(1 + GAP + LEAD, 6); // cue a (1 s) + gap + lead: exactly what it needs
   });
 
   test('freezes the exact shortfall when the footage is too short', () => {
@@ -82,7 +82,7 @@ describe('buildEdl', () => {
     );
     const freezes = edl.segments.filter((s) => s.kind === 'freeze');
     expect(freezes).toHaveLength(1);
-    expect(segDur(freezes[0]!)).toBeCloseTo(2.05, 6); // 2 + 0.15 + 0.4 − 0.5
+    expect(segDur(freezes[0]!)).toBeCloseTo(2 + GAP + LEAD - 0.5, 6);
   });
 
   test('keeps the anchor on screen while its cue plays: it freezes before the next click, not after it', () => {
@@ -192,6 +192,14 @@ describe('buildEdl', () => {
     expect(edl.labels).toEqual([{ beat: 'c1', text: 'C1', outFrom: edl.anchors.a! - 0.15 }]);
   });
 
+  test('a cue can change the label from its anchor on', () => {
+    const b = beat([['ka', 'a'], ['kb', 'b']]);
+    b.cues[1]!.label = 'uform.mnsn.pro';
+    const edl = buildEdl(tl(10, [{ kind: 'beat', t: 0.5, beat: 'c1' }, { kind: 'anchor', t: 1, id: 'a' }, { kind: 'anchor', t: 5, id: 'b' }]), [b], audio({ ka: 1, kb: 1 }));
+    expect(edl.labels.map((l) => l.text)).toEqual(['C1', 'uform.mnsn.pro']);
+    expect(edl.labels[1]!.outFrom).toBeCloseTo(edl.anchors.b! - 0.15, 6);
+  });
+
   test('a zoom lasts its hold: the key that ends it waits for it', () => {
     const edl = buildEdl(
       tl(10, [{ kind: 'anchor', t: 2, id: 'a', box }, { kind: 'key', t: 3.5, key: 'Escape' }]),
@@ -240,7 +248,7 @@ describe('buildEdl', () => {
           let prevEnd = -Infinity;
           edl.audio.forEach((p, i) => {
             expect(p.outFrom).toBeGreaterThanOrEqual(edl.anchors[`a${i}`]! - 0.4 - 1e-6);
-            expect(p.outFrom).toBeGreaterThanOrEqual(prevEnd + 0.15 - 1e-6);
+            expect(p.outFrom).toBeGreaterThanOrEqual(prevEnd + GAP - 1e-6);
             prevEnd = p.outFrom + p.dur;
           });
           expect(edl.segments.reduce((s, seg) => s + segDur(seg), 0)).toBeCloseTo(edl.total, 6);
