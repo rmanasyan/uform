@@ -22,6 +22,8 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
   # literal. None of them may survive the export.
   @anthropic_key "sk-" <> "ant-" <> "api03-" <> String.duplicate("q", 24)
   @elevenlabs_key "sk_" <> String.duplicate("a1b2", 12)
+  @channel_id "UC" <> String.duplicate("aB3", 7) <> "x"
+  @private_title "Quiet" <> " Harbour"
   @db_password "hunter" <> "2-db-pw"
   @smtp_password "smtp" <> "-pw-77"
   @quoted_password "quoted" <> "-pw-03"
@@ -123,6 +125,18 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     refute text =~ @redacted_thinking
     refute text =~ ~s("signature")
     refute text =~ "data:image/"
+  end
+
+  test "redacts the strings listed in --redact-file, and YouTube channel ids", ctx do
+    list = Path.join(ctx.dir, "redactions.txt")
+    File.write!(list, "# private video titles\n\n" <> @private_title <> "\n")
+    assert {_summary, 0} = export(ctx, [{:email, @github_email}, {:"redact-file", list}])
+    text = output(ctx)
+
+    refute text =~ @private_title
+    assert text =~ "video [private]"
+    refute text =~ @channel_id
+    assert text =~ "channel [channel-id]"
   end
 
   test "redacts every rule", ctx do
@@ -484,7 +498,7 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     the logs are in ~/.claude/projects/-Users-adaq-Code-uform and CI runs in /home/adaq/work. \
     Ping someone@corp.io, #{@github_email}, noreply@anthropic.com or alex@example.com. \
     GitHub id 4242424, account #{@account_id}. Adapter stays. QUILL signed off. \
-    My key is #{@anthropic_key}, the voice key #{@elevenlabs_key}. CI uses #{@token} today. A secret #{@base64_64} from phx.gen.secret, and #{@base64_44} too. \
+    My key is #{@anthropic_key}, the voice key #{@elevenlabs_key}, channel #{@channel_id}, video #{@private_title}. CI uses #{@token} today. A secret #{@base64_64} from phx.gen.secret, and #{@base64_44} too. \
     Keep KEY=$KEY, TOKEN=<token>, DB_PASSWORD="${DB_PASSWORD}" and token: $TOKEN. \
     I deployed from #{@hostname}.local, see open?file=%2FUsers%2Fadaq%2Fnotes.md.\
     """

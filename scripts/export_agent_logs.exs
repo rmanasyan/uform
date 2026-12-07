@@ -37,6 +37,10 @@ defmodule ExportAgentLogs do
     * `anthropic-key`: `sk-ant-…` keys
     * `elevenlabs-key`: `sk_…` keys (lowercase hex, which the `token` rule
       misses)
+    * `youtube-channel`: YouTube channel ids (`UC` and 22 characters)
+    * `private`: the literal strings in `--redact-file` (default
+      `agent-logs/raw/redactions.txt`, gitignored), such as private video
+      titles a tool listed
     * `url-credentials`: `user:password@` in URLs
     * `secret-assignment`: `…KEY=`, `…SECRET=`, `…TOKEN=`, `…PASSWORD=`,
       `…PASS=`, `…DATABASE_URL=` and `…ACCESS_CODE=` values, and
@@ -99,7 +103,8 @@ defmodule ExportAgentLogs do
           name: :string,
           email: :string,
           home: :string,
-          hostname: :string
+          hostname: :string,
+          redact_file: :string
         ]
       )
 
@@ -111,7 +116,7 @@ defmodule ExportAgentLogs do
     check_out!(out, index, sources)
 
     sessions = discover(sources)
-    rules = rules(identity(opts), account_ids(sessions))
+    rules = rules(identity(opts), account_ids(sessions), private_strings(opts[:redact_file]))
 
     File.rm_rf!(out)
     File.mkdir_p!(out)
@@ -208,6 +213,28 @@ defmodule ExportAgentLogs do
         opts[:hostname] || run("scutil", ["--get", "LocalHostName"]) || run("hostname", []) ||
           ""
     }
+  end
+
+  # Literal strings to redact that no pattern can know, such as private video
+  # titles a tool listed: one a line, blank lines and `#` comments skipped. The
+  # list is local (agent-logs/raw/ is gitignored) and never exported.
+  @default_redactions "agent-logs/raw/redactions.txt"
+  defp private_strings(path) do
+    file = path || @default_redactions
+
+    case File.read(file) do
+      {:ok, body} ->
+        body
+        |> String.split("\n")
+        |> Enum.map(&String.trim/1)
+        |> Enum.reject(&(&1 == "" or String.starts_with?(&1, "#")))
+
+      {:error, :enoent} when is_nil(path) ->
+        []
+
+      {:error, reason} ->
+        fail("can't read #{file}: #{:file.format_error(reason)}")
+    end
   end
 
   # The trimmed output of a command, or nil when it's missing, fails or
@@ -445,13 +472,14 @@ defmodule ExportAgentLogs do
 
   # Built once per run, in the moduledoc's order: the regexes, and the
   # identity from flags, git, $HOME and the hostname.
-  defp rules(identity, account_ids) do
+  defp rules(identity, account_ids, private) do
     user = username(identity.home)
 
     %{
       pipeline:
         Enum.concat([
           image_rules(),
+          private_rules(private),
           secret_rules(),
           email_rules(),
           account_rules(account_ids, github_id(identity.email)),
@@ -481,6 +509,12 @@ defmodule ExportAgentLogs do
       replace_if("sk-ant-", ~r/sk-ant-[A-Za-z0-9_-]{10,}/, "sk-ant-[redacted]"),
       # elevenlabs-key
       replace_if("sk_", ~r/sk_[0-9a-f]{40,}/, "sk_[redacted]"),
+      # youtube-channel
+      replace_if(
+        "UC",
+        ~r/(?<![A-Za-z0-9_-])UC[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/,
+        "[channel-id]"
+      ),
       # url-credentials
       replace_if("://", ~r/([a-z][a-z0-9+.-]*:\/\/)[^\/\s:@]+:[^\/\s@]+@/, "\\1[redacted]@"),
       # secret-assignment: upper-case env names, then any-case parameter names
@@ -585,6 +619,9 @@ defmodule ExportAgentLogs do
       replace_if("-Users-", regex("-Users-#{user}-"), "-~-")
     ]
   end
+
+  defp private_rules([]), do: []
+  defp private_rules(strings), do: [replace_all(strings, "[private]")]
 
   defp hostname_rules(hostname) do
     if String.length(hostname) < 4 or String.downcase(hostname) =~ ~r/^localhost(\.|$)/,

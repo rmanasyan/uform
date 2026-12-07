@@ -76,6 +76,19 @@ F="[^][\"'\$<{]"
 ere() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
+# Literal strings no pattern can know (private video titles a tool listed),
+# one a line in $LEAK_CHECK_REDACTIONS, else agent-logs/raw/redactions.txt
+# (gitignored); blank lines and # comments are skipped. The same list the
+# export redacts with --redact-file.
+redactions=${LEAK_CHECK_REDACTIONS:-agent-logs/raw/redactions.txt}
+private_re=
+if [ -f "$redactions" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in '' | '#'*) continue ;; esac
+    private_re=${private_re:+$private_re|}$(ere "$line")
+  done <"$redactions"
+fi
+
 git_value() { git config "$1" 2>/dev/null || git log -1 --format="$2" 2>/dev/null; }
 
 name=${LEAK_CHECK_NAME:-$(git_value user.name %an)}
@@ -275,6 +288,7 @@ host_screen() { grep_ok -iF -e "$host"; }
 github_screen() { grep_ok -F -e "$github_id"; }
 
 identity_rules() {
+  [ -z "$private_re" ] || job private dec "$1" '' "$private_re"
   [ -z "$github_id" ] ||
     job github-id dec "$1" '' "(^|$W)$github_id($W|\$)" no_filter github_screen
   [ -z "$user" ] ||
@@ -290,6 +304,7 @@ identity_rules() {
 full_rules() {
   job anthropic-key dec "$1" '' 'sk-ant-[A-Za-z0-9_-]{10,}'
   job elevenlabs-key dec "$1" '' 'sk_[0-9a-f]{40,}'
+  job youtube-channel dec "$1" '' '(^|[^A-Za-z0-9_-])UC[A-Za-z0-9_-]{22}($|[^A-Za-z0-9_-])'
   job url-credentials dec "$1" '' \
     '[a-z][a-z0-9+.-]*://[^/[:space:]:@"]+:[^/[:space:]@"]+@' no_filter url_screen
   job secret-assignment dec "$1" '' \
@@ -341,11 +356,12 @@ tracked_files() {
       cd "$root" || exit 2
       tracked_files >"$work/tracked.raw"
     fi
-    if [ -d agent-logs ]; then must find agent-logs -type f >"$work/full.raw"; fi
+    # agent-logs/raw/ is the gitignored raw side (and the redaction list): never committed.
+    if [ -d agent-logs ]; then must find agent-logs -path agent-logs/raw -prune -o -type f -print >"$work/full.raw"; fi
   else
     for path in "$@"; do
       if [ -d "$path" ]; then
-        must find "$path" -type f
+        must find "$path" -path '*agent-logs/raw' -prune -o -type f -print
       elif [ -f "$path" ]; then
         printf '%s\n' "$path"
       else

@@ -52,6 +52,8 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
 
   @planted [
     {"anthropic-key", "a key", text.("use #{key} here"), key},
+    {"youtube-channel", "a channel id", text.("see UC" <> String.duplicate("aB3", 7) <> "x now"),
+     "UC" <> String.duplicate("aB3", 7) <> "x"},
     {"elevenlabs-key", "a key", text.("key sk_" <> String.duplicate("3f9a", 12)),
      "sk_" <> String.duplicate("3f9a", 12)},
     {"url-credentials", "a password in a URL",
@@ -135,6 +137,7 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
       JSON.encode!(%{"type" => "text", "text" => "[image removed] [document removed]"}),
       JSON.encode!(%{"text" => "key sk-ant-[redacted], db postgres://[redacted]@db/uform"}),
       JSON.encode!(%{"text" => "voice key sk_[redacted]"}),
+      JSON.encode!(%{"text" => "channel [channel-id], video [private]"}),
       JSON.encode!(%{"text" => "SMTP_PASSWORD=[redacted]\nKEY=$KEY TOKEN=<token> PASS= x"}),
       JSON.encode!(%{"text" => ~s(DB_PASSWORD="${DB_PASSWORD}" API_KEY="" ?token=&page=2)}),
       JSON.encode!(%{"text" => "x-api-key: [redacted]\nAuthorization: [redacted] $TOKEN"}),
@@ -272,6 +275,27 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
                env: env,
                stderr_to_stdout: true
              )
+  end
+
+  test "flags a string from the local redaction list without echoing it", %{dir: dir} do
+    list = Path.join(dir, "redactions.txt")
+    File.write!(list, "# titles\nQuiet Harbour\nТихая гавань\n")
+    path = Path.join(dir, "private.jsonl")
+
+    File.write!(
+      path,
+      ~s({"type":"user","n":0}\n) <>
+        JSON.encode!(%{"text" => "my video Тихая гавань is up"}) <> "\n"
+    )
+
+    {out, status} =
+      System.cmd("sh", [@script, path],
+        env: [{"LEAK_CHECK_REDACTIONS", list} | @env],
+        stderr_to_stdout: true
+      )
+
+    assert status == 1
+    assert out == "#{path}:2: private\n"
   end
 
   defp check(paths) do
