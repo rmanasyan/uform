@@ -5,7 +5,7 @@
 Built for the Proxify hackathon challenge *Go beyond your stack*.
 
 - **Live demo:** [uform.mnsn.pro](https://uform.mnsn.pro). Click "Try the demo": you start as the persona Alex, no sign-up.
-- **Video:** TBD (day 4)
+- **Video:** [youtu.be/9gJYbIE5pyU](https://youtu.be/9gJYbIE5pyU) (2:50, all five capabilities, with chapters). Recorded by a Playwright script an agent wrote, edited in Remotion; the voiceover is my own voice, cloned with ElevenLabs. How it's made: [`video/`](video) and the [run-sheet](docs/demo/run-sheet.md#agent-made-cut).
 
 | | |
 |---|---|

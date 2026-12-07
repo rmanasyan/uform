@@ -35,13 +35,13 @@ Elixir
 
 - **Repo:** https://github.com/rmanasyan/uform
 - **Live demo:** https://uform.mnsn.pro (click "Try the demo", no sign-up)
-- **Video:** TBD (day 4)
+- **Video:** https://youtu.be/9gJYbIE5pyU (unlisted, 2:50; recorded by a Playwright script an agent wrote, edited in Remotion, voiceover in my cloned voice)
 
 ## Pre-submit checklist
 
 After recording (see `docs/demo/run-sheet.md`, "After recording"):
 
-- [ ] Video uploaded; the link is in `README.md` (the "Video" line) and above in this file.
+- [x] Video uploaded; the link is in `README.md` (the "Video" line) and above in this file.
 - [ ] `/export-logs` re-run, so the logs include the latest sessions, and `scripts/check_logs_clean.sh` is clean. Commit the refreshed `agent-logs/` with a `Decision: D2` trailer, then run `scripts/decisions.sh --write` and commit it as "Sync worklog commit refs".
 - [ ] `scripts/decisions.sh` shows no NONE.
 - [ ] The work log (`.worklog/README.md`) is under 200 lines.
