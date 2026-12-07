@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { PREPARED, assignAnswers } from './answers';
+import { PREPARED, assignAnswers, topicOf } from './answers';
 
 test('matches each Ecto question to its answer, whatever the order', () => {
   const qs = [
@@ -23,4 +23,10 @@ test('matches OTP questions too', () => {
   expect(a).toMatch(/slow handle_call/);
   expect(b).toMatch(/cart/);
   expect(c).toMatch(/Supervisor/);
+});
+
+test('topicOf names the quiz topic, or null for one with no prepared answers', () => {
+  expect(topicOf('Three questions about Ecto. Answer in your own words')).toBe('Ecto');
+  expect(topicOf('Three questions about OTP. Answer in your own words')).toBe('OTP');
+  expect(topicOf('Three questions about Phoenix LiveView. Answer in your own words')).toBeNull();
 });

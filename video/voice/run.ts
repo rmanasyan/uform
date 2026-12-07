@@ -45,9 +45,10 @@ if (placeholder) {
   const key = elevenKey();
   for (const [i, beat] of beats.entries()) {
     const mp3 = join(audioDir, `${beat.id}.mp3`);
-    const { alignment } = await ttsBeat(beat, beats[i - 1], beats[i + 1], {
+    const { alignment, cached } = await ttsBeat(beat, beats[i - 1], beats[i + 1], {
       key, voiceId, cacheDir: join(audioDir, 'cache'), outFile: mp3,
     });
+    console.log(`${beat.id.padEnd(5)} ${cached ? 'cached' : 'fetched'}`);
     const wav = join(audioDir, `${beat.id}.wav`);
     ff('-i', mp3, '-af', LOUDNORM, '-ar', '48000', '-ac', '1', wav);
     const firstChar = (startS: number, text: string, from: number) => {

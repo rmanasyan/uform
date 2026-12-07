@@ -27,7 +27,7 @@ export async function ttsBeat(
   prev: Beat | undefined,
   next: Beat | undefined,
   o: TtsOptions,
-): Promise<{ mp3: string; alignment: Alignment }> {
+): Promise<{ mp3: string; alignment: Alignment; cached: boolean }> {
   const model = o.model ?? process.env.VOICE_MODEL ?? 'eleven_v4';
   const settings = o.settings ?? DEFAULT_SETTINGS;
   const body = {
@@ -37,11 +37,16 @@ export async function ttsBeat(
     ...(prev ? { previous_text: beatText(prev) } : {}),
     ...(next ? { next_text: beatText(next) } : {}),
   };
-  const hash = createHash('sha256').update(JSON.stringify({ body, voice: o.voiceId })).digest('hex').slice(0, 16);
+  // Keyed on the beat's own text, not its neighbours': context changes alone don't re-voice (or re-bill) a beat.
+  const hash = createHash('sha256')
+    .update(JSON.stringify({ text: body.text, model, settings, voice: o.voiceId }))
+    .digest('hex')
+    .slice(0, 16);
   const cached = join(o.cacheDir, `${beat.id}-${hash}.json`);
 
   let data: { audio_base64: string; alignment: Alignment };
-  if (existsSync(cached)) {
+  const hit = existsSync(cached);
+  if (hit) {
     data = JSON.parse(readFileSync(cached, 'utf8'));
   } else {
     const res = await fetch(
@@ -64,5 +69,5 @@ export async function ttsBeat(
   }
   mkdirSync(dirname(o.outFile), { recursive: true });
   writeFileSync(o.outFile, Buffer.from(data.audio_base64, 'base64'));
-  return { mp3: o.outFile, alignment: data.alignment };
+  return { mp3: o.outFile, alignment: data.alignment, cached: hit };
 }

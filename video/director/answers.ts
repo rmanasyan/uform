@@ -17,6 +17,11 @@ export const PREPARED: Record<string, Prepared[]> = {
   ],
 };
 
+/** The topic the readiness sheet names ("Three questions about Ecto"), if it has prepared answers. */
+export function topicOf(sheetText: string): string | null {
+  return Object.keys(PREPARED).find((k) => sheetText.includes(`questions about ${k}.`)) ?? null;
+}
+
 const score = (question: string, p: Prepared) => (question.match(p.about) ?? []).length;
 
 /** One prepared answer per question, maximising the total keyword overlap. */

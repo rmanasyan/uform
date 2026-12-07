@@ -6,7 +6,14 @@ import type { CueAudio } from '../voice/split';
 import { buildEdl, EdlError, SPILL } from './edl';
 
 const box = { x: 100, y: 100, w: 200, h: 50 };
-const tl = (endT: number, events: Ev[]): Timeline => ({ take: 't', epoch0: 0, dsf: 1, endT, events });
+// A take logs events up to its end; the helper marks that end with a last move.
+const tl = (endT: number, events: Ev[]): Timeline => ({
+  take: 't',
+  epoch0: 0,
+  dsf: 1,
+  endT,
+  events: [...events, { kind: 'move', t: endT, x: 0, y: 0 }],
+});
 const beat = (cues: [id: string, anchor: string][], zooms: Beat['zooms'] = []): Beat => ({
   id: 'c1',
   label: 'C1',
@@ -111,6 +118,65 @@ describe('buildEdl', () => {
     expect(freeze && freeze.kind === 'freeze' ? freeze.srcAt : -1).toBeGreaterThanOrEqual(1.9);
   });
 
+  test('holds the cursor where it was before each freeze, not before the first one', () => {
+    const edl = buildEdl(
+      tl(10, [
+        { kind: 'move', t: 0.1, x: 100, y: 100 },
+        { kind: 'anchor', t: 0.2, id: 'a' },
+        { kind: 'move', t: 0.5, x: 900, y: 700 },
+        { kind: 'anchor', t: 0.6, id: 'b' },
+        { kind: 'move', t: 0.9, x: 400, y: 300 },
+        { kind: 'anchor', t: 1.0, id: 'c' },
+      ]),
+      [beat([['ka', 'a'], ['kb', 'b'], ['kc', 'c']])],
+      audio({ ka: 2, kb: 2, kc: 1 }),
+    );
+    const freezes = edl.segments.flatMap((s) => (s.kind === 'freeze' ? [s] : []));
+    expect(freezes.length).toBeGreaterThanOrEqual(2);
+    const second = freezes[1]!;
+    const hold = edl.cursor.find((k) => Math.abs(k.out - (second.outFrom + second.dur)) < 1e-6)!;
+    expect([hold.x, hold.y]).toEqual([400, 300]); // the move just before it, not the first freeze's spot
+  });
+
+  test('ends the footage at the last logged event, not at the cleanup after it', () => {
+    // Raw: nothing logged after 4 s, though the capture ran on to 20 s.
+    const raw: Timeline = { take: 't', epoch0: 0, dsf: 1, endT: 20, events: [{ kind: 'anchor', t: 1, id: 'a' }, { kind: 'hold', t0: 1.1, t1: 4, minS: 2.9 }] };
+    const edl = buildEdl(
+      raw,
+      [beat([['k', 'a']])],
+      audio({ k: 1 }),
+    );
+    for (const s of edl.segments) {
+      if (s.kind === 'clip') expect(s.srcTo).toBeLessThanOrEqual(4 + 1e-9);
+      else expect(s.srcAt).toBeLessThanOrEqual(4 + 1e-9);
+    }
+  });
+
+  test('rejects cues whose anchors come out of order', () => {
+    expect(() =>
+      buildEdl(tl(10, [{ kind: 'anchor', t: 5, id: 'a' }, { kind: 'anchor', t: 2, id: 'b' }]), [beat([['ka', 'a'], ['kb', 'b']])], audio({ ka: 1, kb: 1 })),
+    ).toThrow(/cue kb is out of order/);
+  });
+
+  test('a zoom keeps its anchor on screen for its hold, freezing before the next key if it must', () => {
+    const edl = buildEdl(
+      tl(10, [{ kind: 'anchor', t: 2, id: 'a', box }, { kind: 'key', t: 2.8, key: 'Escape' }]),
+      [beat([['k', 'a']], [{ anchor: 'a', scale: 1.3, holdS: 3 }])],
+      audio({ k: 0.5 }),
+    );
+    expect(edl.zooms).toHaveLength(1);
+    expect(edl.zooms[0]!.outTo - edl.zooms[0]!.outFrom).toBeGreaterThanOrEqual(2.9);
+  });
+
+  test('a later anchor or beat event does not end a zoom: only clicks and keys do', () => {
+    const edl = buildEdl(
+      tl(10, [{ kind: 'anchor', t: 2, id: 'a', box }, { kind: 'beat', t: 2.5, beat: 'c2' }, { kind: 'anchor', t: 3, id: 'b' }]),
+      [beat([['ka', 'a'], ['kb', 'b']], [{ anchor: 'a', scale: 1.3, holdS: 3 }])],
+      audio({ ka: 0.5, kb: 0.5 }),
+    );
+    expect(edl.zooms[0]!.outTo - edl.zooms[0]!.outFrom).toBeCloseTo(3, 6);
+  });
+
   test('fails over 2:58 and lists the beats', () => {
     expect(() =>
       buildEdl(tl(200, [{ kind: 'beat', t: 0, beat: 'c1' }, { kind: 'anchor', t: 1, id: 'a' }]), [beat([['k', 'a']])], audio({ k: 1 })),
@@ -126,13 +192,13 @@ describe('buildEdl', () => {
     expect(edl.labels).toEqual([{ beat: 'c1', text: 'C1', outFrom: edl.anchors.a! - 0.15 }]);
   });
 
-  test('ends a zoom at the next click or key, before its hold runs out', () => {
+  test('a zoom lasts its hold: the key that ends it waits for it', () => {
     const edl = buildEdl(
-      tl(10, [{ kind: 'anchor', t: 2, id: 'a', box }, { kind: 'key', t: 3, key: 'Escape' }]),
+      tl(10, [{ kind: 'anchor', t: 2, id: 'a', box }, { kind: 'key', t: 3.5, key: 'Escape' }]),
       [beat([['k', 'a']], [{ anchor: 'a', scale: 1.4, holdS: 3 }])],
       audio({ k: 0.5 }),
     );
-    expect(edl.zooms[0]!.outTo).toBeCloseTo(edl.anchors.a! + 1 - 0.05, 6);
+    expect(edl.zooms[0]!.outTo - edl.zooms[0]!.outFrom).toBeCloseTo(2.95, 6); // ends 0.05 s before the key
   });
 
   test('zooms on a box of its own when the anchor has none', () => {

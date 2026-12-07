@@ -2,7 +2,7 @@
 // injected 529 that falls back visibly, then a live quiz, graded.
 import { execFileSync } from 'node:child_process';
 import { TakeError, type Act } from '../act';
-import { PREPARED, assignAnswers } from '../answers';
+import { PREPARED, assignAnswers, topicOf } from '../answers';
 
 // The page doesn't show the right choice before a pick, and today's card moves
 // on between takes, so look the answer up by the card's question in the dev
@@ -92,7 +92,8 @@ export default async function c5(a: Act): Promise<void> {
   await a.mark('c5.quiz', '#readiness-form');
   await a.hold(1.5, 0.6);
   const sheet = (await a.page.locator('#readiness-sheet').textContent()) ?? '';
-  const topic = Object.keys(PREPARED).find((k) => sheet.includes(`questions about ${k}`)) ?? 'OTP';
+  const topic = topicOf(sheet);
+  if (!topic) throw new TakeError(`c5: no prepared answers for this quiz (${sheet.match(/questions about [^.]+/)?.[0] ?? 'unknown topic'}); add them to answers.ts`);
   const prompts = await a.page.locator('[id^="question-"][id$="-prompt"]').allTextContents();
   const answers = assignAnswers(prompts, PREPARED[topic]!);
   // Quick typing: three paragraphs at a reading pace would stall the beat.

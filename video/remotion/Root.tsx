@@ -13,7 +13,8 @@ const empty: Edl = { footage: 'footage.mp4', total: 1, segments: [], audio: [], 
 // Rendering passes the edit list as props; Studio falls back to public/edl.json.
 const fromEdl: CalculateMetadataFunction<Edl> = async ({ props }) => {
   const edl: Edl = props.segments.length > 0 ? props : await fetch(staticFile('edl.json')).then((r) => r.json());
-  return { durationInFrames: Math.ceil(edl.total * canvas.fps), props: edl };
+  // Round, as the segments do, so the last frame always has footage under it.
+  return { durationInFrames: Math.max(1, Math.round(edl.total * canvas.fps)), props: edl };
 };
 
 export const Root: React.FC = () => (

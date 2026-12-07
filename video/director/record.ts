@@ -78,23 +78,18 @@ try {
 } catch (e) {
   failed = e;
   await page.screenshot({ path: join(dir, 'failure.png') }).catch(() => {});
-} finally {
-  await page.goto(`${BASE}/today`).catch(() => {});
-  await chaosOff(page).catch(() => {});
-  if (cap) {
-    const r = await cap.stop();
-    const timeline: Timeline = {
-      take: stamp,
-      epoch0: cap.epoch0(),
-      dsf: 1,
-      endT: (Date.now() - cap.epoch0()) / 1000,
-      events: a.events(),
-    };
-    writeFileSync(join(dir, 'timeline.json'), JSON.stringify(timeline, null, 1));
-    console.log(`frames ${r.frames}, fps p10 ${r.fpsP10}`);
-  }
-  await browser.close();
 }
+// Stop recording before the cleanup trip back to /today, so it never lands in the footage.
+if (cap) {
+  const endT = (Date.now() - cap.epoch0()) / 1000;
+  const r = await cap.stop();
+  const timeline: Timeline = { take: stamp, epoch0: cap.epoch0(), dsf: 1, endT, events: a.events() };
+  writeFileSync(join(dir, 'timeline.json'), JSON.stringify(timeline, null, 1));
+  console.log(`frames ${r.frames}, fps p10 ${r.fpsP10}`);
+}
+await page.goto(`${BASE}/today`).catch(() => {});
+await chaosOff(page).catch(() => {});
+await browser.close();
 
 const secs = Math.round((Date.now() - started) / 1000);
 if (failed) {
