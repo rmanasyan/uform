@@ -192,7 +192,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Why:** a scripted take reruns identically, and the edit removes the LLM waits without talking over them; a stock voice reads as generated and the script is in first person; the tooling is TypeScript, my home stack. Trade-off: a day of tooling on the last full day, and a cloned voice to disclose (the README will say so).
 - **Agent's role:** I had the idea of making the video with agents and an ElevenLabs voiceover, and chose the cloned voice over a stock one, footage only, and a scripted director over live driving; the agent proposed the pipeline (CDP capture, the timeline, the edit list, Remotion) and the Keychain-only key; a fresh plan-review subagent found that the C5 readiness sheet is modal (Escape before Chaos), that an avfoundation fallback can't fit the 1440x932-point screen, and that the edit list must trim holds, not only freeze; the agent also found that the leak check's generic token rule misses an ElevenLabs key (lowercase hex) and added a rule.
 - **Commits:** `48270da`, `c34ccd8`, `6baf9d1`, `f68f12a`, `61d0449`, `42784a7`, `dbd4039`, `646229d`, `fc28524`, `8fc5447`, `5fc63bf`, `50af17f`, `8d7aec8`, `b6c37cf`, `e7abc21`, `c97b441`
-- **Looking back:** _to be written after the video_
+- **Looking back:** Same call: the scripted take reran identically, and the video was up on day 4, before the manual fallback's go/no-go. Two costs came late: voicing a whole beat per request ran lines together, so 18 of 32 clips carried a neighbour's sound, and one cut held 52 s of frozen frames. I'd voice line by line and time the script against the footage first.
 
 ## Anything else
 
