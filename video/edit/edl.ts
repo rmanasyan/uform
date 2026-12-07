@@ -1,0 +1,179 @@
+// The edit list: fits the take's footage to the voiceover. Pure: timeline,
+// cues and their audio in; segments, audio placements, captions, labels,
+// zooms and cursor keys out. See docs/plans/2026-12-07-video.md, Task 7.
+import type { Box, BeatId, Ev, Timeline } from '../director/timeline';
+import type { Beat, Cue } from '../script/cues';
+import type { CueAudio } from '../voice/split';
+
+export type Segment =
+  | { kind: 'clip'; srcFrom: number; srcTo: number; outFrom: number }
+  | { kind: 'freeze'; srcAt: number; outFrom: number; dur: number };
+
+export type Edl = {
+  footage: string;
+  total: number;
+  segments: Segment[];
+  audio: { cueId: string; file: string; outFrom: number; dur: number }[];
+  captions: { text: string; outFrom: number; outTo: number }[];
+  labels: { beat: BeatId; text: string; outFrom: number }[];
+  zooms: { outFrom: number; outTo: number; box: Box; scale: number }[];
+  cursor: { out: number; x: number; y: number; click: boolean }[];
+  /** each anchor's output time */
+  anchors: Record<string, number>;
+};
+
+export class EdlError extends Error {}
+
+export const MAX_TOTAL = 178;
+const LEAD = 0.4; // a cue may start this long before its anchor
+const GAP = 0.15; // silence between cues
+const TAIL = 0.6; // footage after the last word
+const EPS = 1e-9;
+
+type Range = [number, number];
+
+/** [s, e) minus the given ranges, as sorted kept intervals. */
+function subtract(s: number, e: number, removed: Range[]): Range[] {
+  let kept: Range[] = [[s, e]];
+  for (const [a, b] of removed) {
+    kept = kept.flatMap(([x, y]): Range[] => {
+      if (b <= x || a >= y) return [[x, y]];
+      const out: Range[] = [];
+      if (a > x) out.push([x, a]);
+      if (b < y) out.push([b, y]);
+      return out;
+    });
+  }
+  return kept.filter(([x, y]) => y - x > EPS);
+}
+
+const length = (rs: Range[]) => rs.reduce((n, [a, b]) => n + (b - a), 0);
+
+export function buildEdl(tl: Timeline, beats: Beat[], audio: CueAudio, footage = 'footage.mp4'): Edl {
+  const anchorEv = new Map<string, Extract<Ev, { kind: 'anchor' }>>();
+  for (const e of tl.events) if (e.kind === 'anchor') anchorEv.set(e.id, e);
+  const cuts: Range[] = tl.events.flatMap((e): Range[] => (e.kind === 'cut' ? [[e.t0, e.t1]] : []));
+  const holds = tl.events.flatMap((e) => (e.kind === 'hold' ? [e] : []));
+
+  for (const [id, a] of anchorEv) {
+    if (cuts.some(([c0, c1]) => a.t > c0 + EPS && a.t < c1 - EPS)) throw new EdlError(`anchor ${id} is inside a cut`);
+  }
+
+  const cues: { cue: Cue; t: number; dur: number }[] = [];
+  for (const cue of beats.flatMap((b) => b.cues)) {
+    const a = anchorEv.get(cue.anchor);
+    if (!a) throw new EdlError(`no anchor ${cue.anchor} for cue ${cue.id}`);
+    const au = audio[cue.id];
+    if (!au) throw new EdlError(`no audio for cue ${cue.id}`);
+    const prev = cues.at(-1);
+    if (prev && a.t < prev.t - EPS) throw new EdlError(`cue ${cue.id} is out of order (its anchor comes before ${prev.cue.id}'s)`);
+    cues.push({ cue, t: a.t, dur: au.durS });
+  }
+
+  // Stretches: [0, first anchor) without a cue, then one per cue up to the next anchor.
+  const starts = [0, ...cues.map((c) => c.t)];
+  const stretches = starts.map((s, i) => ({ s, e: starts[i + 1] ?? tl.endT, cue: i === 0 ? undefined : cues[i - 1] }));
+
+  const segments: Segment[] = [];
+  const placements: Edl['audio'] = [];
+  const map: { srcFrom: number; srcTo: number; outFrom: number }[] = [];
+  const freezeAt: { out: number; dur: number }[] = [];
+  let out = 0;
+  let prevEnd = Number.NEGATIVE_INFINITY;
+
+  stretches.forEach(({ s, e, cue }, i) => {
+    const anchorOut = out;
+    let need = 0;
+    if (cue) {
+      const start = Math.max(anchorOut - LEAD, prevEnd + GAP, 0);
+      const end = start + cue.dur;
+      prevEnd = end;
+      placements.push({ cueId: cue.cue.id, file: audio[cue.cue.id]!.file, outFrom: start, dur: cue.dur });
+      const last = i === stretches.length - 1;
+      // The next anchor lands GAP + LEAD after this cue ends, so the next cue can lead it by LEAD.
+      need = Math.max(0, last ? end + TAIL - anchorOut : end + GAP + LEAD - anchorOut);
+    }
+    const inStretch = (t: number) => t >= s - EPS && t < e - EPS;
+    const stretchCuts = cuts.filter(([a, b]) => b > s && a < e);
+    const footageLen = length(subtract(s, e, stretchCuts));
+
+    // Trim the holds that start here, from their tails, proportionally.
+    const mine = holds
+      .filter((h) => inStretch(h.t0))
+      .map((h) => ({ t0: h.t0, t1: Math.min(h.t1, e), minS: h.minS }))
+      .map((h) => ({ ...h, room: Math.max(0, h.t1 - h.t0 - h.minS) }));
+    const room = mine.reduce((n, h) => n + h.room, 0);
+    const trim = Math.min(room, Math.max(0, footageLen - need));
+    const trimmed: Range[] = room > EPS ? mine.filter((h) => h.room > EPS).map((h): Range => [h.t1 - (h.room * trim) / room, h.t1]) : [];
+
+    for (const [a, b] of subtract(s, e, [...stretchCuts, ...trimmed])) {
+      segments.push({ kind: 'clip', srcFrom: a, srcTo: b, outFrom: out });
+      map.push({ srcFrom: a, srcTo: b, outFrom: out });
+      out += b - a;
+    }
+    const shortfall = need - (out - anchorOut);
+    if (shortfall > EPS) {
+      const lastClip = map.at(-1);
+      const srcAt = lastClip ? Math.max(lastClip.srcFrom, lastClip.srcTo - 1 / 30) : s;
+      segments.push({ kind: 'freeze', srcAt, outFrom: out, dur: shortfall });
+      freezeAt.push({ out, dur: shortfall });
+      out += shortfall;
+    }
+  });
+
+  const total = out;
+  const toOut = (t: number): number | null => {
+    for (const m of map) if (t >= m.srcFrom - EPS && t < m.srcTo + EPS) return m.outFrom + Math.min(t, m.srcTo) - m.srcFrom;
+    return null;
+  };
+  const toOutOrNext = (t: number): number => {
+    const direct = toOut(t);
+    if (direct !== null) return direct;
+    const next = map.find((m) => m.srcFrom >= t);
+    return next ? next.outFrom : total;
+  };
+
+  const anchors: Record<string, number> = {};
+  for (const [id, a] of anchorEv) anchors[id] = toOutOrNext(a.t);
+
+  const labels: Edl['labels'] = tl.events.flatMap((e) => {
+    if (e.kind !== 'beat') return [];
+    const text = beats.find((b) => b.id === e.beat)?.label ?? e.beat;
+    return [{ beat: e.beat, text, outFrom: toOutOrNext(e.t) }];
+  });
+
+  if (total > MAX_TOTAL + EPS) {
+    const per = labels.map((l, i) => `${l.beat} ${((labels[i + 1]?.outFrom ?? total) - l.outFrom).toFixed(1)} s`).join(', ');
+    throw new EdlError(`the cut runs over 2:58: ${total.toFixed(1)} s (${per || 'no beats'})`);
+  }
+
+  const captions: Edl['captions'] = placements.flatMap((p) =>
+    (audio[p.cueId]?.chunks ?? []).map((c) => ({ text: c.text, outFrom: p.outFrom + c.startS, outTo: p.outFrom + c.endS })),
+  );
+
+  const zooms: Edl['zooms'] = beats.flatMap((b) =>
+    b.zooms.map((z) => {
+      const a = anchorEv.get(z.anchor);
+      if (!a) throw new EdlError(`no anchor ${z.anchor} for a zoom`);
+      if (!a.box) throw new EdlError(`anchor ${z.anchor} has no box to zoom on`);
+      const at = anchors[z.anchor]!;
+      return { outFrom: Math.max(0, at - 0.3), outTo: Math.min(total, at - 0.3 + z.holdS), box: a.box, scale: z.scale };
+    }),
+  );
+
+  const cursor: Edl['cursor'] = [];
+  for (const e of tl.events) {
+    if (e.kind !== 'move' && e.kind !== 'click') continue;
+    const o = toOut(e.t);
+    if (o !== null) cursor.push({ out: o, x: e.x, y: e.y, click: e.kind === 'click' });
+  }
+  cursor.sort((a, b) => a.out - b.out);
+  // Hold the cursor still through each freeze.
+  for (const f of freezeAt) {
+    const before = [...cursor].reverse().find((k) => k.out <= f.out + EPS);
+    if (before) cursor.push({ out: f.out + f.dur, x: before.x, y: before.y, click: false });
+  }
+  cursor.sort((a, b) => a.out - b.out);
+
+  return { footage, total, segments, audio: placements, captions, labels, zooms, cursor, anchors };
+}
