@@ -44,3 +44,17 @@ npm-debug.log
 # Local Claude Code settings and raw session logs (only sanitized logs are committed)
 .claude/settings.local.json
 /agent-logs/raw/
+
+# Demo video: footage, audio, renders, auth state and the voice ID stay local
+/video/node_modules/
+/video/takes/
+/video/audio/
+/video/out/
+/video/public/footage.mp4
+/video/public/audio/
+/video/public/fonts/
+/video/public/edl.json
+/video/.auth/
+/video/.voice-id
+/video/**/*.m4a
+/video/**/*.wav

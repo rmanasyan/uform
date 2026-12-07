@@ -1,0 +1,35 @@
+{
+  "name": "uform-video",
+  "private": true,
+  "type": "module",
+  "description": "The uform demo video: a Playwright director, an ElevenLabs voiceover and a Remotion edit. See docs/plans/2026-12-07-video.md.",
+  "scripts": {
+    "take": "tsx director/record.ts",
+    "cfr": "tsx director/tocfr.ts",
+    "voice": "tsx voice/run.ts",
+    "edl": "tsx edit/run.ts",
+    "render": "remotion render remotion/index.ts UformDemo out/uform-demo.mp4 --props=public/edl.json --codec=h264 --crf=18 --audio-bitrate=192k",
+    "smoke": "remotion render remotion/index.ts Smoke out/smoke.mp4",
+    "studio": "remotion studio remotion/index.ts --no-open",
+    "fonts": "tsx scripts/fonts.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/fonts": "4.0.549",
+    "@remotion/media-utils": "4.0.549",
+    "playwright": "1.65.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "fast-check": "^4",
+    "tsx": "^4",
+    "typescript": "^5",
+    "vitest": "^3"
+  }
+}
