@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { Beat } from '../script/cues';
 import type { Ev, Timeline } from '../director/timeline';
 import type { CueAudio } from '../voice/split';
-import { buildEdl, EdlError } from './edl';
+import { buildEdl, EdlError, SPILL } from './edl';
 
 const box = { x: 100, y: 100, w: 200, h: 50 };
 const tl = (endT: number, events: Ev[]): Timeline => ({ take: 't', epoch0: 0, dsf: 1, endT, events });
@@ -92,7 +92,7 @@ describe('buildEdl', () => {
     );
     const a = edl.audio[0]!;
     const click = edl.cursor.find((k) => k.click)!;
-    expect(click.out).toBeGreaterThanOrEqual(a.outFrom + a.dur - 0.3 - 1e-6);
+    expect(click.out).toBeGreaterThanOrEqual(a.outFrom + a.dur - SPILL - 1e-6);
     const freeze = edl.segments.find((s) => s.kind === 'freeze');
     expect(freeze && freeze.kind === 'freeze' && freeze.srcAt < 1.1).toBe(true);
   });
@@ -133,6 +133,16 @@ describe('buildEdl', () => {
       audio({ k: 0.5 }),
     );
     expect(edl.zooms[0]!.outTo).toBeCloseTo(edl.anchors.a! + 1 - 0.05, 6);
+  });
+
+  test('zooms on a box of its own when the anchor has none', () => {
+    const own = { x: 300, y: 200, w: 500, h: 400 };
+    const edl = buildEdl(
+      tl(10, [{ kind: 'anchor', t: 2, id: 'a' }]),
+      [beat([['k', 'a']], [{ anchor: 'a', scale: 1.1, holdS: 4, box: own }])],
+      audio({ k: 1 }),
+    );
+    expect(edl.zooms[0]!.box).toEqual(own);
   });
 
   test('zooms on the anchor box from 0.3 s before it', () => {

@@ -28,7 +28,7 @@ export const MAX_TOTAL = 178;
 const LEAD = 0.4; // a cue may start this long before its anchor
 const GAP = 0.15; // silence between cues
 const TAIL = 0.6; // footage after the last word
-const SPILL = 0.3; // a cue may run this far into the next action
+export const SPILL = 0.7; // a cue may run this far into the next action (the cursor starts moving as a sentence ends)
 const EPS = 1e-9;
 
 type Range = [number, number];
@@ -181,14 +181,15 @@ export function buildEdl(tl: Timeline, beats: Beat[], audio: CueAudio, footage =
     b.zooms.map((z) => {
       const a = anchorEv.get(z.anchor);
       if (!a) throw new EdlError(`no anchor ${z.anchor} for a zoom`);
-      if (!a.box) throw new EdlError(`anchor ${z.anchor} has no box to zoom on`);
+      const box = z.box ?? a.box;
+      if (!box) throw new EdlError(`anchor ${z.anchor} has no box to zoom on`);
       const at = anchors[z.anchor]!;
       // End before the next thing that happens: a click, a key, a new anchor or beat.
       const next = tl.events.find(
         (e) => (e.kind === 'click' || e.kind === 'key' || e.kind === 'anchor' || e.kind === 'beat') && e.t > a.t + 0.05,
       );
       const stop = next && 't' in next ? toOutOrNext(next.t) - 0.05 : total;
-      return { outFrom: Math.max(0, at - 0.3), outTo: Math.min(total, at - 0.3 + z.holdS, stop), box: a.box, scale: z.scale };
+      return { outFrom: Math.max(0, at - 0.3), outTo: Math.min(total, at - 0.3 + z.holdS, stop), box, scale: z.scale };
     }),
   );
 

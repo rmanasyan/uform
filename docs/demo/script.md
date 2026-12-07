@@ -4,6 +4,8 @@ The take runs locally as the seeded learner `alex@example.com`, with chaos on an
 
 The voiceover is about 385 words: about 2:45 at an easy 140 words a minute. Times are where each beat starts; cut waits in editing rather than talking over them.
 
+The agent-made cut (see the run-sheet) reads a trimmed version of this voiceover from [`video/script/cues.ts`](../../video/script/cues.ts), about 330 words, so the footage fits it under 3:00.
+
 | Time | Beat | On screen | Voiceover |
 |---|---|---|---|
 | 0:00 | Hook | The landing page at `uform.mnsn.pro`. Scroll once past "Skip what you know" and "Fits your week". | "This is uform: you plus form. Give it your skills and a goal, and it plans a learning path in short sessions that fit your week. Meet Alex, a frontend developer heading for Elixir backend work." |
