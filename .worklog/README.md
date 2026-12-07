@@ -35,7 +35,7 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Choice:** the PRD and milestone plans live in `docs/`, and the work is done by subagents with review gates; Claude Code hooks, subagents and commands, plus Tidewave MCP; git hooks reject unknown or misplaced `Decision:` trailers; day 3: session logs exported as the conversation only (images, signatures and internal records dropped, secrets and identity redacted at run time), with a leak check in pre-commit and CI.
 - **Why:** the plans carry the design across fresh agent contexts, and the hooks make the work-log rules hard to forget. Trade-off: about an hour of setup before any product code.
 - **Agent's role:** the agent ran a brainstorming session, asked the clarifying questions and wrote the PRD. I made the product calls: the signature features, scope, auth, no daisyUI, and Dokploy. It wrote the hooks test-first.
-- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`, `bdd4974`, `c2131ef`, `683aef6`, `dfb2793`, `eb1192a`, `918f615`, `3bfdc1a`, `695a50f`
+- **Commits:** `862d179`, `181ab14`, `72128c0`, `6765129`, `c2ce54d`, `b47d930`, `bdd4974`, `c2131ef`, `683aef6`, `dfb2793`, `eb1192a`, `918f615`, `3bfdc1a`, `695a50f`, `5e7bfd8`, `5897887`
 - **Looking back:** Worth the hour: the plan and ledger files carried rulings across fresh agent contexts, and the hook kept each decision's commits listable. I'd isolate parallel worktrees from day one; they shared one dev AI budget and set off each other's live reloads.
 
 ### D3. Test the pure core first, and gate every push on the same checks
