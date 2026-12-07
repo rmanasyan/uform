@@ -1,12 +1,6 @@
 # Work log
 
-Record the decisions that shaped your solution, and why you made them. Pick real choices you had to weigh, not every small step. Judges and reviewers read this alongside your code, demo and agent files.
-
-## Linking decisions to your git history
-
-1. Each decision has an ID (`D1`, `D2`, …) in the order it was made.
-2. It is logged here in the same commit as the first code that carries it out, or earlier.
-3. Every commit that carries it out ends with a `Decision: Dn` trailer (one line per decision). The `.githooks/commit-msg` hook enforces this, and `scripts/decisions.sh` lists the commits for each decision. By hand, `git log --grep="Decision: D4" --oneline` lists one decision's commits, and `git log --oneline -- .worklog/README.md` shows this log's history.
+Record the decisions that shaped your solution, and why you made them. Pick real choices you had to weigh, not every small step. Judges and reviewers read this alongside your code, demo and agent files. Linking decisions to git: each decision has an ID (`D1`, `D2`, …) in the order it was made; it is logged here in the same commit as the first code that carries it out, or earlier; every commit that carries it out ends with a `Decision: Dn` trailer (one line per decision), enforced by `.githooks/commit-msg`. `scripts/decisions.sh` lists the commits for each decision; by hand, `git log --grep="Decision: D4" --oneline` lists one decision's commits, and `git log --oneline -- .worklog/README.md` shows this log's history.
 
 ## About your build
 
@@ -188,10 +182,18 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 - **Commits:** `4857a6c`, `30a9ca0`, `1c0444b`, `40c9748`, `130986a`, `749fe8f`, `a7b9694`, `f7b19ef`, `2ee8849`, `a09f052`, `6f6699e`, `2f0384d`, `0cb3a01`, `3e84db2`, `6c383fb`, `2ae508f`, `a5db4c0`, `5bf6047`, `43a643d`
 - **Looking back:** Code checking shape and the learner checking substance worked; a live draft took about 7 s through the same planner. The gap is transfer: nothing from a learner's stack carries into a new field. Next I'd let the model propose affinities, validated like the rest.
 
+### D15. Make the demo video with agents: a scripted Playwright take, a cloned voice and a Remotion edit
+
+- **When:** day 4
+- **Area:** demo video
+- **Context:** judges watch the video first, and its first criterion is that it shows all five core capabilities working; the kit's rule is "up to 3 minutes, screen recording only". The PRD had planned a manual take with my own voice.
+- **Options considered:** a manual take (QuickTime) with a live voiceover; Claude driving the browser live while the screen is recorded; a deterministic Playwright director script with an ElevenLabs voice (stock, or my clone), edited in Remotion.
+- **Choice:** a TypeScript Playwright director drives headless Chromium through the script's beats, capturing frames at 2x over CDP and logging a timeline of mouse moves, clicks, anchors, holds and the cut AI waits; the voiceover is my cloned voice (ElevenLabs Instant Voice Clone) with the key only in the macOS Keychain; a pure edit-list builder fits the footage to the voice; Remotion renders it inset on a canvas in uform's tokens with a drawn cursor, hand-placed zooms, C1-C5 labels and captions; screen footage only, no title cards; the manual take stays as the fallback, with go/no-go at Tue 13:00 and 16:00 EET.
+- **Why:** a scripted take reruns identically, and the edit removes the LLM waits without talking over them; a stock voice reads as generated and the script is in first person; the tooling is TypeScript, my home stack. Trade-off: a day of tooling on the last full day, and a cloned voice to disclose (the README will say so).
+- **Agent's role:** I had the idea of making the video with agents and an ElevenLabs voiceover, and chose the cloned voice over a stock one, footage only, and a scripted director over live driving; the agent proposed the pipeline (CDP capture, the timeline, the edit list, Remotion) and the Keychain-only key; a fresh plan-review subagent found that the C5 readiness sheet is modal (Escape before Chaos), that an avfoundation fallback can't fit the 1440x932-point screen, and that the edit list must trim holds, not only freeze; the agent also found that the leak check's generic token rule misses an ElevenLabs key (lowercase hex) and added a rule.
+- **Commits:** `(none yet)`
+- **Looking back:** _to be written after the video_
+
 ## Anything else
 
-- **Coarse estimates:** level bands with a transfer discount capped at 60%, tuned on one persona and never calibrated against logged study time.
-- **Skill maps start from zero:** nothing transfers from a learner's stack into a drafted field, and the three newest call kinds are tested only against hand-written fixtures.
-- **Dates:** no stored time zone; "today" is the browser's date, calendar events use floating time, and the shared daily AI budget resets at midnight UTC.
-- **Five-day shortcuts:** light theme only; browser checks are manual (qa-verifier at gates); rate limits are in-memory counters on one node; guests lose their path after seven days unless they add an email.
-- **Next:** transfer into skill maps, spaced review that brings finished steps back for a readiness re-check, calendar sync instead of a one-off .ics, and bands calibrated from logged sessions.
+- **Coarse estimates:** level bands with a transfer discount capped at 60%, tuned on one persona and never calibrated against logged study time. **Skill maps start from zero:** nothing transfers from a learner's stack into a drafted field, and the three newest call kinds are tested only against hand-written fixtures. **Dates:** no stored time zone; "today" is the browser's date, calendar events use floating time, and the shared daily AI budget resets at midnight UTC. **Five-day shortcuts:** light theme only; browser checks are manual (qa-verifier at gates); rate limits are in-memory counters on one node; guests lose their path after seven days unless they add an email. **Next:** transfer into skill maps, spaced review that brings finished steps back for a readiness re-check, calendar sync instead of a one-off .ics, and bands calibrated from logged sessions.
