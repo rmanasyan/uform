@@ -75,6 +75,7 @@ export default async function c5(a: Act): Promise<void> {
   await a.hold(0.4, 0.4);
   await a.click('label[for="chaos-none"]');
   await a.click('#chaos-toggle');
+  await a.mark('c5.online');
   await a.click('#check-me');
   // Check me asks again by itself once the fault is off; Ask again shows only
   // if the sheet reopened on the kept fallback.
@@ -94,7 +95,8 @@ export default async function c5(a: Act): Promise<void> {
   const topic = Object.keys(PREPARED).find((k) => sheet.includes(`questions about ${k}`)) ?? 'OTP';
   const prompts = await a.page.locator('[id^="question-"][id$="-prompt"]').allTextContents();
   const answers = assignAnswers(prompts, PREPARED[topic]!);
-  for (const [i, text] of answers.entries()) await a.type(`#answer-${i + 1}`, text);
+  // Quick typing: three paragraphs at a reading pace would stall the beat.
+  for (const [i, text] of answers.entries()) await a.type(`#answer-${i + 1}`, text, { delayMs: 8 });
   await a.click('#submit-answers');
   await a.cut('ai: grading', async () => {
     await a.page.locator('#readiness-feedback').waitFor({ state: 'visible', timeout: 90_000 });

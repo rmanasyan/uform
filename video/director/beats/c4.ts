@@ -22,6 +22,7 @@ export default async function c4(a: Act): Promise<void> {
   await a.click('#step-goal');
   await a.settle();
   await a.page.locator('#goal-text').fill('');
+  await a.mark('c4.describe', '#goal-text');
   await a.type('#goal-text', GOAL);
   await a.click('#interpret-goal');
   await a.cut('ai: interpret goal', async () => {

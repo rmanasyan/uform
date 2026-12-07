@@ -140,12 +140,12 @@ export class Act {
     this.check();
   }
 
-  async type(target: Target, text: string): Promise<void> {
+  async type(target: Target, text: string, o: { delayMs?: number } = {}): Promise<void> {
     await this.click(target);
     const l = this.loc(target);
     const box = await this.reveal(l);
     const t0 = this.now();
-    await l.pressSequentially(text, { delay: 40 });
+    await l.pressSequentially(text, { delay: o.delayMs ?? 40 });
     this.push({ kind: 'type', t0, t1: this.now(), target: String(target), box });
   }
 

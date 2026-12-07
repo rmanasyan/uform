@@ -26,7 +26,9 @@ const warmup = process.argv.includes('--warmup');
 
 function reset(): void {
   const path = '$HOME/.elixir-install/installs/otp/29.1.3/bin:$HOME/.elixir-install/installs/elixir/1.20.5-otp-29/bin:$PATH';
-  execFileSync('bash', ['-c', `export PATH=${path} && mix uform.demo.reset`], { cwd: repo, stdio: 'inherit' });
+  // The task logs every query at debug level; print only its summary line.
+  const out = execFileSync('bash', ['-c', `export PATH=${path} && mix uform.demo.reset 2>&1`], { cwd: repo }).toString();
+  console.log(out.split('\n').find((l) => l.startsWith('Reset ')) ?? out.slice(-400));
 }
 
 async function chaosOff(page: Page): Promise<void> {
