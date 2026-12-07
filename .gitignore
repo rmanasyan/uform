@@ -58,3 +58,6 @@ npm-debug.log
 /video/.voice-id
 /video/**/*.m4a
 /video/**/*.wav
+
+# macOS Finder metadata
+.DS_Store
