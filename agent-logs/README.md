@@ -20,4 +20,5 @@ The Claude Code sessions that built uform, one JSONL file per session in `claude
 | 2026-12-06 | [85433a28](claude-code/85433a28-f02b-4c48-be89-68acbd1e0a26.jsonl) | Path step learning experience | 1017 | 27 |
 | 2026-12-06 | [07729445](claude-code/07729445-a536-4295-b566-2a62f09d356d.jsonl) | Make the layout width consistent across pages | 1063 | 2 |
 | 2026-12-06 | [1386c983](claude-code/1386c983-1a2a-46a2-81b3-4917f9d6b202.jsonl) | Coordinate three running sessions | 261 | 0 |
-| 2026-12-06 | [3ae46460](claude-code/3ae46460-21d7-4fd3-85c5-ae86db978429.jsonl) | M6 work (excluding video) | 551 | 10 |
+| 2026-12-06 | [3ae46460](claude-code/3ae46460-21d7-4fd3-85c5-ae86db978429.jsonl) | M6 work (excluding video) | 818 | 15 |
+| 2026-12-07 | [177d9c5e](claude-code/177d9c5e-91d6-4816-a6ed-9382a32049c3.jsonl) | Agent-driven presentation video | 1240 | 4 |
