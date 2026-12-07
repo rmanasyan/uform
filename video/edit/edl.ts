@@ -28,6 +28,7 @@ export const MAX_TOTAL = 178;
 const LEAD = 0.4; // a cue may start this long before its anchor
 const GAP = 0.15; // silence between cues
 const TAIL = 0.6; // footage after the last word
+const SPILL = 0.3; // a cue may run this far into the next action
 const EPS = 1e-9;
 
 type Range = [number, number];
@@ -81,49 +82,70 @@ export function buildEdl(tl: Timeline, beats: Beat[], audio: CueAudio, footage =
   let out = 0;
   let prevEnd = Number.NEGATIVE_INFINITY;
 
-  stretches.forEach(({ s, e, cue }, i) => {
-    const anchorOut = out;
-    let need = 0;
-    if (cue) {
-      const start = Math.max(anchorOut - LEAD, prevEnd + GAP, 0);
-      const end = start + cue.dur;
-      prevEnd = end;
-      placements.push({ cueId: cue.cue.id, file: audio[cue.cue.id]!.file, outFrom: start, dur: cue.dur });
-      const last = i === stretches.length - 1;
-      // The next anchor lands GAP + LEAD after this cue ends, so the next cue can lead it by LEAD.
-      need = Math.max(0, last ? end + TAIL - anchorOut : end + GAP + LEAD - anchorOut);
-    }
-    const inStretch = (t: number) => t >= s - EPS && t < e - EPS;
-    const stretchCuts = cuts.filter(([a, b]) => b > s && a < e);
-    const footageLen = length(subtract(s, e, stretchCuts));
-
-    // Trim the holds that start here, from their tails, proportionally.
+  /**
+   * Plays source [s, e) minus its cuts, trimming the holds that start in it
+   * (from their tails, proportionally) down to `need` seconds of output, and
+   * freezes `freezeSrc` for any shortfall. Returns the output length.
+   */
+  const emitRange = (s: number, e: number, need: number, freezeSrc: number): number => {
+    const start = out;
+    const rangeCuts = cuts.filter(([a, b]) => b > s && a < e);
+    const footageLen = length(subtract(s, e, rangeCuts));
     const mine = holds
-      .filter((h) => inStretch(h.t0))
+      .filter((h) => h.t0 >= s - EPS && h.t0 < e - EPS)
       .map((h) => ({ t0: h.t0, t1: Math.min(h.t1, e), minS: h.minS }))
       .map((h) => ({ ...h, room: Math.max(0, h.t1 - h.t0 - h.minS) }));
     const room = mine.reduce((n, h) => n + h.room, 0);
     const trim = Math.min(room, Math.max(0, footageLen - need));
     const trimmed: Range[] = room > EPS ? mine.filter((h) => h.room > EPS).map((h): Range => [h.t1 - (h.room * trim) / room, h.t1]) : [];
-
-    for (const [a, b] of subtract(s, e, [...stretchCuts, ...trimmed])) {
+    for (const [a, b] of subtract(s, e, [...rangeCuts, ...trimmed])) {
       segments.push({ kind: 'clip', srcFrom: a, srcTo: b, outFrom: out });
       map.push({ srcFrom: a, srcTo: b, outFrom: out });
       out += b - a;
     }
-    const shortfall = need - (out - anchorOut);
+    const shortfall = need - (out - start);
     if (shortfall > EPS) {
-      const lastClip = map.at(-1);
-      const srcAt = lastClip ? Math.max(lastClip.srcFrom, lastClip.srcTo - 1 / 30) : s;
-      segments.push({ kind: 'freeze', srcAt, outFrom: out, dur: shortfall });
+      segments.push({ kind: 'freeze', srcAt: freezeSrc, outFrom: out, dur: shortfall });
       freezeAt.push({ out, dur: shortfall });
       out += shortfall;
+    }
+    return out - start;
+  };
+  const frame = 1 / 30;
+  const settledAt = (e: number) => Math.max(0, Math.min(e, tl.endT - frame));
+  const actions = tl.events.flatMap((ev) => (ev.kind === 'click' || ev.kind === 'key' ? [ev.t] : []));
+
+  stretches.forEach(({ s, e, cue }, i) => {
+    const anchorOut = out;
+    if (!cue) {
+      emitRange(s, e, 0, settledAt(e));
+      return;
+    }
+    const start = Math.max(anchorOut - LEAD, prevEnd + GAP, 0);
+    const end = start + cue.dur;
+    prevEnd = end;
+    placements.push({ cueId: cue.cue.id, file: audio[cue.cue.id]!.file, outFrom: start, dur: cue.dur });
+    const last = i === stretches.length - 1;
+    // The next anchor lands GAP + LEAD after this cue ends, so the next cue can lead it by LEAD.
+    const need = Math.max(0, last ? end + TAIL - anchorOut : end + GAP + LEAD - anchorOut);
+    // The anchor's state stays on screen while its cue plays: up to the next
+    // click or key, the footage may freeze (on the frame before that action)
+    // but not move on; trims come from the holds after it first.
+    const act = actions.find((t) => t > s + 0.05 && t < e - EPS);
+    if (act === undefined) {
+      emitRange(s, e, need, settledAt(e));
+    } else {
+      const dwell = emitRange(s, act, Math.min(need, Math.max(0, end - SPILL - anchorOut)), Math.max(s, act - frame));
+      emitRange(act, e, Math.max(0, need - dwell), settledAt(e));
     }
   });
 
   const total = out;
+  // Half-open: a time on a boundary belongs to the clip that starts there
+  // (after any freeze), and only the very end falls back to a clip's end.
   const toOut = (t: number): number | null => {
-    for (const m of map) if (t >= m.srcFrom - EPS && t < m.srcTo + EPS) return m.outFrom + Math.min(t, m.srcTo) - m.srcFrom;
+    for (const m of map) if (t >= m.srcFrom - EPS && t < m.srcTo - EPS) return m.outFrom + t - m.srcFrom;
+    for (const m of map) if (Math.abs(t - m.srcTo) <= EPS) return m.outFrom + m.srcTo - m.srcFrom;
     return null;
   };
   const toOutOrNext = (t: number): number => {

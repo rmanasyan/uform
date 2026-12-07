@@ -78,6 +78,39 @@ describe('buildEdl', () => {
     expect(segDur(freezes[0]!)).toBeCloseTo(2.05, 6); // 2 + 0.15 + 0.4 − 0.5
   });
 
+  test('keeps the anchor on screen while its cue plays: it freezes before the next click, not after it', () => {
+    const edl = buildEdl(
+      tl(8, [
+        { kind: 'anchor', t: 0, id: 'a', box },
+        { kind: 'hold', t0: 0.05, t1: 1.05, minS: 0.4 },
+        { kind: 'click', t: 1.1, x: 10, y: 10, target: 'next', box },
+        { kind: 'hold', t0: 1.1, t1: 3.1, minS: 0.2 },
+        { kind: 'anchor', t: 6, id: 'b' },
+      ]),
+      [beat([['ka', 'a'], ['kb', 'b']])],
+      audio({ ka: 3, kb: 1 }),
+    );
+    const a = edl.audio[0]!;
+    const click = edl.cursor.find((k) => k.click)!;
+    expect(click.out).toBeGreaterThanOrEqual(a.outFrom + a.dur - 0.3 - 1e-6);
+    const freeze = edl.segments.find((s) => s.kind === 'freeze');
+    expect(freeze && freeze.kind === 'freeze' && freeze.srcAt < 1.1).toBe(true);
+  });
+
+  test('freezes the settled frame at the next anchor, not the last frame before a cut', () => {
+    const edl = buildEdl(
+      tl(6, [
+        { kind: 'anchor', t: 0, id: 'a' },
+        { kind: 'cut', t0: 0.4, t1: 1.9, why: 'page load' },
+        { kind: 'anchor', t: 2, id: 'b' },
+      ]),
+      [beat([['ka', 'a'], ['kb', 'b']])],
+      audio({ ka: 2, kb: 1 }),
+    );
+    const freeze = edl.segments.find((s) => s.kind === 'freeze');
+    expect(freeze && freeze.kind === 'freeze' ? freeze.srcAt : -1).toBeGreaterThanOrEqual(1.9);
+  });
+
   test('fails over 2:58 and lists the beats', () => {
     expect(() =>
       buildEdl(tl(200, [{ kind: 'beat', t: 0, beat: 'c1' }, { kind: 'anchor', t: 1, id: 'a' }]), [beat([['k', 'a']])], audio({ k: 1 })),

@@ -67,17 +67,27 @@ export class Act {
    * and cuts that wait from the footage. Non-LiveView pages: just load.
    */
   async settle(timeoutMs = 30_000): Promise<void> {
-    const live = await this.page.locator('[data-phx-main]').count();
-    if (live === 0) return;
-    await this.cut('page load', async () => {
-      await this.page.locator('[data-phx-main].phx-connected').waitFor({ timeout: timeoutMs });
-      await this.page.waitForFunction(
-        () => ![...document.querySelectorAll('[id$="-loading"]')].some((e) => (e as HTMLElement).offsetParent !== null),
-        undefined,
-        { timeout: timeoutMs },
-      );
-    });
+    await this.cut('page load', () => this.settleWait(timeoutMs));
     await this.guardSocket();
+  }
+
+  /**
+   * Connected, and no loading skeleton for two looks in a row: a page's async
+   * load starts after it connects, so one look can come too early.
+   */
+  private async settleWait(timeoutMs: number): Promise<void> {
+    if ((await this.page.locator('[data-phx-main]').count()) === 0) return;
+    await this.page.locator('[data-phx-main].phx-connected').waitFor({ timeout: timeoutMs });
+    const end = Date.now() + timeoutMs;
+    let calm = 0;
+    while (calm < 2) {
+      if (Date.now() > end) throw new TakeError(`page still loading in ${this.current}`);
+      await this.page.waitForTimeout(150);
+      const busy = await this.page.evaluate(() =>
+        [...document.querySelectorAll('[id$="-loading"], [id$="-skeleton"]')].some((e) => (e as HTMLElement).offsetParent !== null),
+      );
+      calm = busy ? 0 : calm + 1;
+    }
   }
 
   private async guardSocket(): Promise<void> {
@@ -92,9 +102,12 @@ export class Act {
   async goto(pathOrUrl: string): Promise<void> {
     this.check();
     await this.expectNavigation(async () => {
-      await this.cut('page load', () => this.page.goto(pathOrUrl));
-      await this.settle();
+      await this.cut('page load', async () => {
+        await this.page.goto(pathOrUrl);
+        await this.settleWait(30_000);
+      });
     });
+    await this.guardSocket();
   }
 
   /** Clicks a section tab in the visible header nav, like a person would. */

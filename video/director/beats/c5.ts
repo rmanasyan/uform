@@ -64,7 +64,7 @@ export default async function c5(a: Act): Promise<void> {
   await a.click('#chaos-toggle');
   await a.cut('ai: session card under fault', () => a.expectNoFallback('#session-card', [/overloaded/i]));
   await a.click('#check-me');
-  await a.expectText('#readiness-sheet', /overloaded/i, 30_000);
+  await a.cut('ai: the injected fault', () => a.expectText('#readiness-sheet', /overloaded/i, 30_000));
   await a.expectNoFallback('#readiness-sheet', [/overloaded/i]);
   await a.mark('c5.fallback', '#readiness-sheet-container');
   await a.hold(3, 1);
