@@ -52,6 +52,8 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
 
   @planted [
     {"anthropic-key", "a key", text.("use #{key} here"), key},
+    {"elevenlabs-key", "a key", text.("key sk_" <> String.duplicate("3f9a", 12)),
+     "sk_" <> String.duplicate("3f9a", 12)},
     {"url-credentials", "a password in a URL",
      text.("psql postgres://uform:hunter2pw@db.internal/uform"), "hunter2pw"},
     {"secret-assignment", "an env value", text.("export SMTP_PASSWORD=smtpsecret77"),
@@ -132,6 +134,7 @@ defmodule Uform.Tooling.CheckLogsCleanTest do
     lines = [
       JSON.encode!(%{"type" => "text", "text" => "[image removed] [document removed]"}),
       JSON.encode!(%{"text" => "key sk-ant-[redacted], db postgres://[redacted]@db/uform"}),
+      JSON.encode!(%{"text" => "voice key sk_[redacted]"}),
       JSON.encode!(%{"text" => "SMTP_PASSWORD=[redacted]\nKEY=$KEY TOKEN=<token> PASS= x"}),
       JSON.encode!(%{"text" => ~s(DB_PASSWORD="${DB_PASSWORD}" API_KEY="" ?token=&page=2)}),
       JSON.encode!(%{"text" => "x-api-key: [redacted]\nAuthorization: [redacted] $TOKEN"}),

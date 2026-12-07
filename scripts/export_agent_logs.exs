@@ -35,6 +35,8 @@ defmodule ExportAgentLogs do
 
     * `image`: base64 images and data URIs pasted into text
     * `anthropic-key`: `sk-ant-…` keys
+    * `elevenlabs-key`: `sk_…` keys (lowercase hex, which the `token` rule
+      misses)
     * `url-credentials`: `user:password@` in URLs
     * `secret-assignment`: `…KEY=`, `…SECRET=`, `…TOKEN=`, `…PASSWORD=`,
       `…PASS=`, `…DATABASE_URL=` and `…ACCESS_CODE=` values, and
@@ -477,6 +479,8 @@ defmodule ExportAgentLogs do
     [
       # anthropic-key
       replace_if("sk-ant-", ~r/sk-ant-[A-Za-z0-9_-]{10,}/, "sk-ant-[redacted]"),
+      # elevenlabs-key
+      replace_if("sk_", ~r/sk_[0-9a-f]{40,}/, "sk_[redacted]"),
       # url-credentials
       replace_if("://", ~r/([a-z][a-z0-9+.-]*:\/\/)[^\/\s:@]+:[^\/\s@]+@/, "\\1[redacted]@"),
       # secret-assignment: upper-case env names, then any-case parameter names

@@ -21,6 +21,7 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
   # Planted secrets, built at runtime so this file never contains a key-shaped
   # literal. None of them may survive the export.
   @anthropic_key "sk-" <> "ant-" <> "api03-" <> String.duplicate("q", 24)
+  @elevenlabs_key "sk_" <> String.duplicate("a1b2", 12)
   @db_password "hunter" <> "2-db-pw"
   @smtp_password "smtp" <> "-pw-77"
   @quoted_password "quoted" <> "-pw-03"
@@ -131,6 +132,9 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     # 1 anthropic-key
     refute text =~ @anthropic_key
     assert text =~ "sk-ant-[redacted]"
+    # 1b elevenlabs-key
+    refute text =~ @elevenlabs_key
+    assert text =~ "sk_[redacted]"
     # 2 url-credentials
     refute text =~ @db_password
     assert text =~ "postgres://[redacted]@db.internal:5432/uform"
@@ -480,7 +484,7 @@ defmodule Uform.Tooling.ExportAgentLogsTest do
     the logs are in ~/.claude/projects/-Users-adaq-Code-uform and CI runs in /home/adaq/work. \
     Ping someone@corp.io, #{@github_email}, noreply@anthropic.com or alex@example.com. \
     GitHub id 4242424, account #{@account_id}. Adapter stays. QUILL signed off. \
-    My key is #{@anthropic_key}. CI uses #{@token} today. A secret #{@base64_64} from phx.gen.secret, and #{@base64_44} too. \
+    My key is #{@anthropic_key}, the voice key #{@elevenlabs_key}. CI uses #{@token} today. A secret #{@base64_64} from phx.gen.secret, and #{@base64_44} too. \
     Keep KEY=$KEY, TOKEN=<token>, DB_PASSWORD="${DB_PASSWORD}" and token: $TOKEN. \
     I deployed from #{@hostname}.local, see open?file=%2FUsers%2Fadaq%2Fnotes.md.\
     """

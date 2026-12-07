@@ -289,6 +289,7 @@ identity_rules() {
 
 full_rules() {
   job anthropic-key dec "$1" '' 'sk-ant-[A-Za-z0-9_-]{10,}'
+  job elevenlabs-key dec "$1" '' 'sk_[0-9a-f]{40,}'
   job url-credentials dec "$1" '' \
     '[a-z][a-z0-9+.-]*://[^/[:space:]:@"]+:[^/[:space:]@"]+@' no_filter url_screen
   job secret-assignment dec "$1" '' \
